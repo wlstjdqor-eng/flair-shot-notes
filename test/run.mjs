@@ -72,6 +72,15 @@ ok('Claude를 여는 주소', () => {
   assert.ok(u.startsWith('https://claude.ai/new?q=') && u.length <= 6000, String(u.length)); assert.ok(q.includes('끝이 시었어요 & 100%?') && q.includes('이 샷:') && q.includes('[적용]') && !/undefined|NaN/.test(q)); console.log('   주소 길이', u.length, '· 이전 샷', q.split('이전:').length - 1);
 });
 
+ok('단축어 주소', () => {
+  const n = { bean: () => '원두', basket: () => '일반', grinder: () => '도무스' }, u = new URL(ai.shortcutLink('끝이 시었어요 & 1', { focus: store.db.shots[0], shots: store.db.shots, names: n }));
+  assert.equal(u.protocol, 'shortcuts:'); assert.equal(u.searchParams.get('name'), '샷코치'); assert.equal(u.searchParams.get('input'), 'text'); assert.ok(u.searchParams.get('text').includes('끝이 시었어요 & 1'));
+});
+ok('대화 속 제안을 코치 내역으로 옮긴다', () => {
+  const o = JSON.parse(store.dump()); o.scale = 3; delete o.advice; o.chat = [{ role: 'user', text: '시어요', shotId: 'ex-2' }, { role: 'assistant', text: '올려요', shotId: 'ex-2', change: { field: 'water', value: 96 } }, { role: 'assistant', text: '없음', shotId: 'ex-2', change: null }, { role: 'assistant', text: 'x', shotId: '지운샷', change: { field: 'water', value: 96 } }];
+  const d = store.migrate(o); assert.equal(d.advice.length, 1); assert.deepEqual([d.advice[0].q, d.advice[0].apply, d.advice[0].base.recipe.holdP, d.chat[1].adviceId], ['시어요', { setup: { water: 96 } }, 6, d.advice[0].id]);
+});
+
 // 가짜 블루투스 기기로 연결 흐름 확인
 const fake = (name, def) => {
   const listeners = {}, wrote = []; const ch = { addEventListener: (_, f) => (ch.f = f), startNotifications: async () => {} };

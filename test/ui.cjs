@@ -2,7 +2,7 @@ const { chromium } = require('playwright'); const http = require('http'), fs = r
 const root = path.join(__dirname, '..'), out = process.argv[2];
 const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
 // 인터넷이 막힌 환경에서도 실제 글꼴로 보도록 FONT 폴더의 파일을 대신 준다
-const font = async b => { const F = process.env.FONT, np = b.newPage.bind(b); b.newPage = async o => { const p = await np(o); if (F) await p.route('https://cdn.jsdelivr.net/npm/pretendard@1.3.9/**', r => r.fulfill({ path: path.join(F, new URL(r.request().url()).pathname.split('pretendard@1.3.9/')[1]), headers: { 'access-control-allow-origin': '*' } })); return p; }; return b; };
+const font = async b => { const F = process.env.FONT, np = b.newPage.bind(b); b.newPage = async o => { const p = await np(o); p.setDefaultTimeout(8000); if (F) await p.route('https://cdn.jsdelivr.net/npm/pretendard@1.3.9/**', r => r.fulfill({ path: path.join(F, new URL(r.request().url()).pathname.split('pretendard@1.3.9/')[1]), headers: { 'access-control-allow-origin': '*' } })); return p; }; return b; };
 const boot = async () => { const srv = http.createServer((q, r) => { const f = path.join(root, q.url.split('?')[0] === '/' ? 'index.html' : q.url.split('?')[0]); fs.readFile(f, (e, b) => { if (e) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'content-type': mime[path.extname(f)] || 'text/plain' }); r.end(b); }); }).listen(0); return { srv, url: `http://localhost:${srv.address().port}/`, b: await font(await chromium.launch()), errs: [] }; };
 const flow = async () => {
   const { url, b, errs, srv } = await boot();
@@ -58,9 +58,19 @@ const coach = async () => {
   await p.click('#ask-form button[type=submit]'); await p.waitForSelector('[data-act=fetch-answer]'); await p.waitForTimeout(400); await p.bringToFront();
   console.log('Claude 열림', opened.length, new URL(opened[0]).searchParams.get('q').slice(0, 40)); if (!new URL(opened[0]).searchParams.get('q').includes('끝이 시었어요')) errs.push('질문 없음');
   await p.click('[data-act=fetch-answer]'); await p.waitForSelector('.err'); console.log('질문이 남아 있을 때:', await p.textContent('.err'));
-  await p.evaluate(() => navigator.clipboard.writeText('30초에 42g이라 시간은 괜찮아요. <b>물</b>을 조금 낮춰 볼게요.\n\n[적용] 물 온도=96')); await p.click('[data-act=fetch-answer]'); await p.waitForSelector('[data-act=use-advice]'); await p.screenshot({ path: `${out}/c3-answer.png` });
+  await p.evaluate(() => navigator.clipboard.writeText('30초에 42g이라 시간은 괜찮아요. <b>물</b>을 조금 낮춰 볼게요.\n\n[적용] 물 온도=96')); await p.click('[data-act=fetch-answer]'); await p.waitForSelector('.msgs [data-act=set-advice]'); await p.screenshot({ path: `${out}/c3-answer.png` });
   if (await p.locator('.msg > p b').count()) errs.push('답변이 HTML로 해석됨');
-  await p.click('[data-act=use-advice]'); await p.waitForTimeout(300); if (await p.inputValue('#s-water') !== '96') errs.push('적용 실패');
+  const val = async (id, want, why) => { const v = await p.inputValue(id); if (v !== want) errs.push(`${why}: ${id} ${v}`); };
+  await p.click('.msgs [data-act=set-advice]'); await p.waitForSelector('.changed'); await val('#s-water', '96', '적용'); await val('#s-grind', '4.8', '적용'); await p.screenshot({ path: `${out}/a1-applied.png` });
+  // 도징을 직접 고친 뒤 취소하면 도징은 남고 물 온도만 돌아온다
+  await p.fill('#s-dose', '18.4'); await p.press('#s-dose', 'Tab'); await p.click('[data-act=drop-change]'); await val('#s-water', '94', '취소'); await val('#s-dose', '18.4', '취소');
+  // 대화를 지워도 내역에서 다시 고를 수 있다
+  await p.evaluate(() => { location.hash = '#coach'; }); await p.click('[data-act=clear-chat]'); await p.evaluate(() => { location.hash = '#brew'; }); await p.click('[data-act=advice]'); await p.waitForSelector('.adv'); await p.click('.adv summary'); await p.screenshot({ path: `${out}/a2-list.png` });
+  await p.click('.adv [data-act=set-advice]'); await p.waitForSelector('.changed'); await val('#s-water', '96', '내역에서 적용'); await val('#s-dose', '18', '내역에서 적용'); if (await p.evaluate(() => document.getElementById('dlg').open)) errs.push('창이 안 닫힘');
+  await p.click('[data-act=advice]'); console.log('내역 버튼:', await p.textContent('.adv .btn')); await p.click('.adv [data-act=drop-advice]'); await val('#s-water', '94', '내역에서 취소'); await p.click('#dlg [data-act=close]');
+  // 단축어로 묻기
+  await p.evaluate(() => { location.hash = '#coach'; window.__href = []; const c = HTMLAnchorElement.prototype.click; HTMLAnchorElement.prototype.click = function () { if (this.href.startsWith('shortcuts:')) window.__href.push(this.href); else c.call(this); }; });
+  await p.waitForSelector('[data-act=shortcut]'); await p.screenshot({ path: `${out}/a3-coach.png` }); await p.click('[data-act=shortcut]'); await p.click('[data-quick="시었어요"]'); await p.waitForSelector('[data-act=fetch-answer]'); console.log('단축어', (await p.evaluate(() => window.__href.map(h => decodeURIComponent(h).slice(0, 60)))).join()); if (!(await p.evaluate(() => window.__href.length))) errs.push('단축어 안 열림');
   await p.evaluate(() => { location.hash = '#coach'; window.__deny = true; }); await p.waitForTimeout(200); await p.click('.mic'); await p.waitForTimeout(200); console.log('음성이 막힐 때:', await p.textContent('#toast')); await p.click('.mic'); await p.waitForTimeout(100); console.log('다시 누르면:', await p.textContent('#toast'));
   // claude.ai 안에서 열렸을 때: 허용/거절
   for (const [name, use] of [['허용', `async () => async (m, o) => { window.__m = m; return { text: '{"reply":"좋아요","field":"grind","value":"4.6"}', truncated: false }; }`], ['거절', 'async () => null']]) {

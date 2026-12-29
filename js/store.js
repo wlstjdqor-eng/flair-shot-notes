@@ -1,17 +1,18 @@
 // 이 기기 안에만 저장 (localStorage). 백업은 글자로 내보내고 다시 붙여 넣는다.
 import { RECIPES, simShot } from './coach.js';
+import { toRecord } from './ai.js';
 const KEY = 'flair-shot-notes-1';
 const day = 864e5;
 export const localDate = (ms = Date.now()) => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
 function seed() {
   const s = {
-    v: 1, scale: 3,
+    v: 1, scale: 4,
     settings: { beep: true, look: 'auto', auto: true, drip: 1.6, ghost: true },
     grinders: [{ id: 'domus', name: 'WPM 도무스', step: 0.2, finer: 'down' }, { id: 'c40', name: '코만단테 C40', step: 1, finer: 'down' }],
     baskets: [{ id: 'convex', name: '아이카페 가변직경 18g', convex: true }, { id: 'flat', name: '일반 18g' }],
     beans: [{ id: 'ex-bean', name: '예시 블렌드', roaster: '', level: '중약배전', roast: localDate(Date.now() - 12 * day), cup: '딸기, 꿀, 밀크초콜릿', example: true }],
-    recipes: RECIPES.map(r => ({ ...r })), refs: {}, shots: [], chat: [],
+    recipes: RECIPES.map(r => ({ ...r })), refs: {}, shots: [], chat: [], advice: [],
   };
   s.setup = { beanId: 'ex-bean', basketId: 'flat', grinderId: 'domus', grind: 4.8, dose: 18, water: 94, preheat: 3, paper: false, recipe: { ...RECIPES[0] } };
   const mk = (ago, grind, sim, taste, water = 94) => ({ id: 'ex-' + ago, at: Date.now() - ago * day, example: true, setup: { ...s.setup, recipe: undefined, grind, water }, recipe: { ...RECIPES[0] }, ...simShot(RECIPES[0], sim), taste });
@@ -27,7 +28,17 @@ export function migrate(x) {
   if (!x.scale) toDialScale(x);
   if (x.scale < 2) toFlatBasket(x);
   if (x.scale < 3) toDegrees(x);
+  if (x.scale < 4) toAdviceList(x);
   return x;
+}
+// 대화 속 제안을 코치 내역으로 옮긴다
+function toAdviceList(x) {
+  x.advice = [];
+  (x.chat || []).forEach((m, i) => {
+    const s = m.change && x.shots.find(y => y.id === m.shotId); if (!s) return;
+    const a = toRecord(uid() + i, s.at, (x.chat[i - 1] || {}).text || '', m, s); if (a) { m.adviceId = a.id; x.advice.unshift(a); }
+  });
+  x.scale = 4;
 }
 // 물을 말로 고르던 때의 기록을 대략의 온도로 옮긴다(추정치)
 function toDegrees(x) {

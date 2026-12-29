@@ -1,7 +1,7 @@
 import { Gear, supported } from './ble.js';
 import { guideP, phase, analyze, advise, diff, simulator, channeled } from './coach.js';
 import { mount, spark, at } from './chart.js';
-import { ask, context, forPaste, claudeLink, parsePasted, embedded, toAdvice } from './ai.js';
+import { ask, context, forPaste, claudeLink, shortcutLink, SHORTCUT, parsePasted, embedded, toRecord } from './ai.js';
 import { db, load, save, dump, restore, uid, localDate } from './store.js';
 
 const $ = id => document.getElementById(id);
@@ -67,7 +67,7 @@ function finish() {
   const tail = d.w.filter((w, j) => w != null && d.t[j] >= run.endT && w <= (wEnd ?? 0) + 5);
   const keep = d.t.map((_, j) => j).filter(j => j % 2 === 0), pick = k => keep.map(j => (d[k][j] == null ? null : k === 'w' ? r1(d[k][j]) : r2(d[k][j])));
   const { recipe, changed, ...rest } = su;
-  const shot = { id: uid(), at: Date.now(), setup: { ...rest }, recipe: { ...recipe }, planned: changed || null, data: { t: pick('t').map(r1), p: pick('p'), f: pick('f'), w: pick('w') }, endT: r1(run.endT), finalW: tail.length ? r1(Math.max(...tail)) : null, taste: { notes: [], memo: '' } };
+  const shot = { id: uid(), at: Date.now(), setup: { ...rest }, recipe: { ...recipe }, planned: changed ? { title: changed.title, detail: changed.detail, adviceId: changed.adviceId } : null, data: { t: pick('t').map(r1), p: pick('p'), f: pick('f'), w: pick('w') }, endT: r1(run.endT), finalW: tail.length ? r1(Math.max(...tail)) : null, taste: { notes: [], memo: '' } };
   if (run.isSim) shot.demo = true;
   else if (shot.finalW != null) { // 레버를 푼 뒤 더 떨어지는 양을 학습
     let j = d.t.length - 1; while (j > 0 && !(d.p[j] != null && d.p[j] >= recipe.holdP * 0.6)) j--;
@@ -155,7 +155,8 @@ function renderSetup() {
   if (g.id === 'domus' && su.grind > 10) tip = '에스프레소에는 너무 굵은 값이에요. 핸드드립 분쇄도(22~24)가 아닌지 확인하세요.';
   if (age != null && age >= 0 && age < 7) tip += ` 로스팅 ${age}일째라 가스가 많아 시거나 거칠 수 있어요.`;
   $('setup').innerHTML = `
-  ${su.changed ? `<div class="changed">${esc(su.changed.title)}<small>${esc(su.changed.detail || '')}</small></div>` : ''}
+  ${su.changed ? `<div class="changed"><div>${su.changed.adviceId ? '<small>코치 제안 적용 중</small>' : ''}${esc(su.changed.title)}<small>${esc(su.changed.detail || '')}</small></div>${su.changed.undo ? '<button type="button" data-act="drop-change">적용 안 함</button>' : ''}</div>` : ''}
+  <button type="button" class="btn coach-list" data-act="advice">코치 내역<span>${(db.advice || []).length || '없음'}</span></button>
   ${stepper('s-grind', '분쇄도', su.grind, g.step < 1 ? 0.1 : 1, '', 'dial')}
   <p class="tip">${tip}</p>
   <div class="lines">${stepper('s-dose', '도징', su.dose, 0.1, 'g')}${stepper('s-yield', '추출량', r.yield, 1, 'g')}
@@ -247,9 +248,31 @@ function renderNext() {
   $('next').innerHTML = `<div class="next"><h3>${esc(x.title)}</h3>${x.detail ? `<div class="to">${esc(x.detail)}</div>` : ''}<p>${esc(x.why)}</p>${x.wait ? '' : `<button class="btn" data-act="apply">${x.good ? '같은 설정으로 내리기' : '다음 샷에 적용'}</button>`}<button class="btn ghost" data-act="talk">Claude에게 물어보기</button></div>`;
 }
 function useShot(s, x) {
-  const ap = (x && x.apply) || {}, keep = { ...s.setup, ...(ap.setup || {}) };
-  db.setup = { ...keep, recipe: { ...s.recipe, ...(ap.recipe || {}) }, changed: x && Object.keys(ap).length ? { title: x.title, detail: x.detail } : null };
-  persist(); location.hash = '#brew';
+  const ap = (x && x.apply) || {}, old = db.setup, { recipe, changed, ...from } = s.setup;
+  const next = { ...from, ...(ap.setup || {}), recipe: { ...s.recipe, ...(ap.recipe || {}) } }, undo = [];
+  for (const k of new Set([...Object.keys(old), ...Object.keys(next)])) if (k !== 'recipe' && k !== 'changed' && old[k] !== next[k]) undo.push(['', k, old[k], next[k]]);
+  for (const k of new Set([...Object.keys(old.recipe), ...Object.keys(next.recipe)])) if (old.recipe[k] !== next.recipe[k]) undo.push(['recipe', k, old.recipe[k], next.recipe[k]]);
+  db.setup = { ...next, changed: x && Object.keys(ap).length ? { title: x.title, detail: x.detail, adviceId: x.id, undo } : null };
+  persist(); if (view === 'brew') { renderSetup(); drawLive(); } location.hash = '#brew';
+}
+// 적용을 취소한다. 적용한 뒤 직접 고친 값은 그대로 둔다
+function dropChange() {
+  const su = db.setup;
+  for (const [at, k, from, to] of (su.changed && su.changed.undo) || []) { const o = at ? su.recipe : su; if ((o[k] ?? null) !== (to ?? null)) continue; if (from == null) delete o[k]; else o[k] = from; }
+  su.changed = null; persist(); renderSetup(); drawLive();
+}
+const setLine = a => { const u = { ...a.base.setup, ...(a.apply.setup || {}) }, r = { ...a.base.recipe, ...(a.apply.recipe || {}) }; return `분쇄도 ${u.grind} · ${u.dose}g → ${r.yield}g · ${u.water}℃ · 예열 ${u.preheat}단계 · 적시기 ${r.piP}바 ${r.piT}초 · 유지 ${r.holdP}바`; };
+function openAdvice() {
+  const list = db.advice || [], now = db.setup.changed && db.setup.changed.adviceId;
+  $('dlg-form').dataset.kind = 'advice';
+  $('dlg-form').innerHTML = `<h3>코치 내역</h3>${list.length ? `<p class="tip">고르면 그때 이야기한 샷의 설정에 제안을 더해 한 번에 맞춰요.</p><div class="advs">${list.map(a => {
+    const got = db.shots.find(s => s.planned && s.planned.adviceId === a.id), u = a.base.setup;
+    return `<article class="adv${a.id === now ? ' on' : ''}"><div><p class="tip">${esc(when(a.at))} · ${esc(beanName(u.beanId))} · ${esc(basketOf(u.basketId).name)}</p><h4>${esc(a.title)}</h4><p>${esc(a.detail)}</p></div>
+      ${a.id === now ? '<button type="button" class="btn" data-act="drop-advice">적용 안 함</button>' : `<button type="button" class="btn main" data-act="set-advice" data-id="${esc(a.id)}">이대로 세팅</button>`}
+      <p class="tip wide">${esc(setLine(a))}${got ? `<br>이대로 내린 샷: ${esc(tasteWord(got.taste))}${got.taste && got.taste.overall != null ? ` · ${got.taste.overall}점` : ''}` : ''}</p>
+      <details class="wide"><summary>조언 읽기</summary><p>${a.q ? `<span class="mute">“${esc(a.q)}”</span>\n` : ''}${esc(a.text)}</p></details></article>`; }).join('')}</div>` : '<p class="tip">아직 받은 조언이 없어요. 코치에게 물어본 뒤 제안을 받으면 여기에 쌓여요.</p>'}
+    <div class="acts2">${list.length ? '' : '<button class="btn main" type="button" data-act="go-coach">코치에게 묻기</button>'}<button class="btn" type="button" data-act="close">닫기</button></div>`;
+  if (!$('dlg').open) $('dlg').showModal();
 }
 
 /* ───── 원두 ───── */
@@ -286,12 +309,14 @@ function talkInfo() {
 function renderCoach() {
   const s = talkShot(), on = !noAI && embedded(), chat = db.chat || (db.chat = []);
   const last = chat[chat.length - 1], waiting = !on && last && last.role === 'user';
-  const box = `<div class="link-box"><h3>Claude 연결</h3><p class="tip">${on ? '로그인한 Claude 계정으로 여기서 바로 답해요. 처음 보낼 때 사용 허용을 물어봐요.' : '로그인해 둔 Claude에서 답해요. API 요금 없이 지금 요금제의 사용량을 써요. 물어볼 때 추출 기록과 메모가 Claude로 전달돼요.'}</p></div>`;
+  const box = `<div class="link-box"><h3>Claude 연결</h3><p class="tip">${on ? '로그인한 Claude 계정으로 여기서 바로 답해요. 처음 보낼 때 사용 허용을 물어봐요.' : '로그인해 둔 Claude에서 답해요. API 요금 없이 지금 요금제의 사용량을 써요. 물어볼 때 추출 기록과 메모가 Claude로 전달돼요.'}</p>${on ? '' : `
+    <label class="check">단축어로 답 받기<input type="checkbox" data-act="shortcut"${db.settings.shortcut ? ' checked' : ''}></label>
+    <details${db.settings.shortcut ? '' : ' open'}><summary>처음 한 번 만들기</summary><ol><li>아이패드 <b>단축어</b> 앱에서 새 단축어를 만들고 이름을 <b>${SHORTCUT}</b>로 정해요.</li><li>동작 검색에서 <b>Claude</b>의 묻기(Ask Claude)를 넣고, 질문 칸에 <b>단축어 입력</b>을 골라요.</li><li>그 아래에 <b>클립보드에 복사</b>를 넣어요.</li><li>마지막에 <b>앱 열기</b>를 넣고 <b>Bluefy</b>를 골라요.</li></ol></details>`}</div>`;
   $('view-coach').innerHTML = `<div class="talk">
     <div class="top"><h2>코치</h2>${chat.length ? '<button class="btn" data-act="clear-chat">대화 지우기</button>' : ''}</div>
-    <div class="msgs" id="msgs" aria-live="polite">${chat.length ? chat.map((m, i) => { const sh = by(db.shots, m.shotId), ad = m.change && sh ? toAdvice(m.change, sh) : null;
-      return `<div class="msg ${m.role === 'user' ? 'me' : ''}"><p>${esc(m.text)}</p>${ad ? `<div class="sug"><div><b>${esc(ad.title)}</b><span>${esc(ad.detail)}</span></div><button class="btn main" data-act="use-advice" data-id="${i}">다음 샷에 적용</button></div>` : ''}</div>`; }).join('') : `<div class="hello"><h3>방금 내린 샷은 어땠나요?</h3><p class="mute">한마디만 적어도 돼요. Claude가 추출 곡선과 지난 기록을 함께 보고 다음에 바꿀 한 가지를 알려 줘요.</p></div>`}
-      ${waiting ? '<div class="sug"><div><b>Claude의 답을 가져올까요?</b><span>답 아래 복사 버튼을 누르고 돌아와 주세요.</span></div><button class="btn main" data-act="fetch-answer">답 가져오기</button></div>' : ''}${busy ? '<div class="msg"><p class="mute">기록을 살펴보는 중이에요…</p></div>' : ''}${chatErr ? `<p class="err" role="alert">${esc(chatErr)}</p>` : ''}</div>
+    <div class="msgs" id="msgs" aria-live="polite">${chat.length ? chat.map(m => { const ad = m.adviceId && by(db.advice, m.adviceId);
+      return `<div class="msg ${m.role === 'user' ? 'me' : ''}"><p>${esc(m.text)}</p>${ad ? `<div class="sug"><div><b>${esc(ad.title)}</b><span>${esc(ad.detail)}</span></div><button class="btn main" data-act="set-advice" data-id="${esc(ad.id)}">다음 샷에 적용</button></div>` : ''}</div>`; }).join('') : `<div class="hello"><h3>방금 내린 샷은 어땠나요?</h3><p class="mute">한마디만 적어도 돼요. Claude가 추출 곡선과 지난 기록을 함께 보고 다음에 바꿀 한 가지를 알려 줘요.</p></div>`}
+      ${waiting ? '<div class="sug"><div><b>Claude의 답을 가져올까요?</b><span>' + (db.settings.shortcut ? '단축어가 끝나면 답이 복사돼 있어요.' : '답 아래 복사 버튼을 누르고 돌아와 주세요.') + '</span></div><button class="btn main" data-act="fetch-answer">답 가져오기</button></div>' : ''}${busy ? '<div class="msg"><p class="mute">기록을 살펴보는 중이에요…</p></div>' : ''}${chatErr ? `<p class="err" role="alert">${esc(chatErr)}</p>` : ''}</div>
     <div class="ask"><div class="chips">${QUICK.map(q => `<button type="button" data-quick="${q}">${q}</button>`).join('')}<button type="button" data-act="plan">앞으로의 계획</button></div>
       <form id="ask-form"><textarea id="ask" rows="2" aria-label="피드백" placeholder="예: 향은 좋은데 끝이 시었어요">${esc(draft)}</textarea><button class="btn mic" type="button" data-act="mic" aria-label="음성으로 입력" aria-pressed="${!!mic}"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg></button>${busy ? '<button class="btn" type="button" data-act="stop-ask">멈추기</button>' : `<button class="btn main" type="submit">${on ? '보내기' : 'Claude에 묻기'}</button>`}</form></div>
   </div>
@@ -305,10 +330,16 @@ function renderCoach() {
   $('ask').onpaste = e => { const t = e.clipboardData && e.clipboardData.getData('text'); if (t && t.includes('[적용]')) { e.preventDefault(); takeAnswer(t); } };
   const m = $('msgs'); m.scrollTop = m.scrollHeight;
 }
+function addAnswer(r, s, q) {
+  const a = toRecord(uid(), Date.now(), q || '', r, s || { setup: db.setup, recipe: db.setup.recipe });
+  if (a) { db.advice = [a, ...(db.advice || [])].slice(0, 40); }
+  db.chat.push({ role: 'assistant', text: r.text, change: r.change, shotId: s && s.id, adviceId: a ? a.id : undefined });
+  if (db.chat.length > 60) db.chat.splice(0, db.chat.length - 60);
+}
 function takeAnswer(raw) {
   try {
     const r = parsePasted(raw), chat = db.chat, q = chat[chat.length - 1], s = by(db.shots, q && q.shotId) || talkShot();
-    chat.push({ role: 'assistant', text: r.text, change: r.change, shotId: s && s.id }); chatErr = ''; persist();
+    addAnswer(r, s, q && q.role === 'user' ? q.text : ''); chatErr = ''; persist();
   } catch (e) { chatErr = e.message; }
   renderCoach();
 }
@@ -330,11 +361,14 @@ function toggleMic() {
 const showMic = () => { const b = document.querySelector('.mic'); if (b) b.setAttribute('aria-pressed', !!mic); if ($('ask')) $('ask').placeholder = mic ? '듣고 있어요…' : '예: 향은 좋은데 끝이 시었어요'; };
 // 누른 순간에 열어야 앱으로 넘어가므로 복사가 끝나기를 기다리지 않는다
 function openClaude(text) {
-  const info = talkInfo(), a = document.createElement('a');
+  const info = talkInfo(), a = document.createElement('a'), short = db.settings.shortcut;
+  if (short) { a.href = shortcutLink(text, info); setTimeout(() => { if (!document.hidden && document.hasFocus()) toast(`단축어가 열리지 않았다면 이름이 "${SHORTCUT}"인지 확인해 주세요.`); }, 3000); }
+  else {
   try { navigator.clipboard.writeText(forPaste(text, context(info))).catch(() => {}); } catch { /* 복사가 막힌 화면 */ }
-  a.href = claudeLink(text, info); a.target = '_blank'; a.rel = 'noopener'; document.body.append(a); a.click(); a.remove();
+  a.href = claudeLink(text, info); a.target = '_blank'; a.rel = 'noopener'; }
+  document.body.append(a); a.click(); a.remove();
   db.chat.push({ role: 'user', text, shotId: info.focus && info.focus.id }); if (db.chat.length > 60) db.chat.splice(0, db.chat.length - 60);
-  draft = ''; chatErr = ''; persist(); renderCoach(); toast('Claude를 열었어요. 입력칸이 비어 있으면 붙여 넣고 보내 주세요.');
+  draft = ''; chatErr = ''; persist(); renderCoach(); toast(short ? 'Claude에게 묻는 중이에요. 돌아오면 답 가져오기를 눌러 주세요.' : 'Claude를 열었어요. 입력칸이 비어 있으면 붙여 넣고 보내 주세요.');
 }
 async function send(text) {
   stopMic();
@@ -345,7 +379,7 @@ async function send(text) {
   chat.push(mine); draft = ''; chatErr = ''; busy = ctl; renderCoach();
   try {
     const r = await ask(chat, data, ctl.signal);
-    chat.push({ role: 'assistant', text: r.text, change: r.change, shotId: s && s.id }); if (chat.length > 60) chat.splice(0, chat.length - 60);
+    addAnswer(r, s, text);
   } catch (e) { const i = chat.indexOf(mine); if (i >= 0) chat.splice(i, 1); if (!draft) draft = text; if (e.code === 'none') noAI = true; chatErr = ctl.signal.aborted ? '' : e.code ? e.message : 'Claude에 연결하지 못했어요. 다시 보내 주세요.'; }
   if (busy === ctl) busy = null; persist(); if (view === 'coach') renderCoach();
 }
@@ -393,7 +427,9 @@ const acts = {
   plan: () => send(PLAN), 'stop-ask': () => busy && busy.abort(), mic: toggleMic,
   'fetch-answer': async () => { let t; try { t = await navigator.clipboard.readText(); } catch { $('ask').focus(); return toast('아래 글 칸에 답을 붙여 넣어 주세요.'); } takeAnswer(t); },
   'clear-chat': () => { if (busy) busy.abort(); const old = db.chat; db.chat = []; chatErr = ''; persist(); renderCoach(); toast('대화를 지웠어요.', () => { db.chat = old; persist(); if (view === 'coach') renderCoach(); }); },
-  'use-advice': el => { const m = db.chat[+el.dataset.id], sh = by(db.shots, m.shotId); useShot(sh, toAdvice(m.change, sh)); },
+  'set-advice': el => { const a = by(db.advice, el.dataset.id); if (!a) return; $('dlg').close(); useShot(a.base, a); toast('코치 제안대로 맞췄어요. 그라인더와 물 온도도 확인하세요.'); },
+  advice: openAdvice, 'drop-change': dropChange, 'drop-advice': () => { dropChange(); openAdvice(); }, 'go-coach': () => { $('dlg').close(); location.hash = '#coach'; },
+  shortcut: () => { db.settings.shortcut = !db.settings.shortcut; persist(); renderCoach(); },
   talk: () => { talkId = shotId; location.hash = '#coach'; },
   connect: () => connect(false), 'connect-any': () => connect(true), sim: () => arm(true), arm: () => arm(false), start, cancel, stop: () => stop(now() - run.t0),
   tare: () => gear.tare(), off: el => gear.disconnect(el.dataset.id === 'em' ? 'em' : 'scale'),

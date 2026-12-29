@@ -75,6 +75,13 @@ export function toAdvice(change, shot) {
   return { title: `${name} 바꾸기`, detail: `${from}${unit} → ${change.value}${unit}`, apply: { [where]: { [change.field]: change.value } } };
 }
 
+// 코치 내역 한 줄. 샷이나 대화를 지워도 다시 세팅할 수 있게 기준 설정을 함께 담는다
+export function toRecord(id, at, q, r, shot) {
+  const a = toAdvice(r.change, shot); if (!a) return null;
+  const { recipe, changed, ...setup } = shot.setup;
+  return { id, at, q, text: r.text, ...a, base: { setup, recipe: { ...shot.recipe } } };
+}
+
 // history: [{role, text}] 마지막은 user. 데이터는 마지막 질문에만 붙인다.
 export const turns = (history, data) => { const h = history.slice(-12); while (h.length && h[0].role !== 'user') h.shift(); return h.map((m, i) => ({ role: m.role, content: i === h.length - 1 ? `${data}\n\n${m.text}` : m.text })); };
 
@@ -106,12 +113,15 @@ function brief(s, names) {
   const taste = [T.overall != null && `${T.overall}/5`, T.balance != null && BAL[T.balance + 2], T.body && BODY[T.body + 2], T.spurt != null && `물총 ${SPURT[T.spurt]}`, ...(T.notes || []), T.memo && `"${T.memo.slice(0, 40)}"`].filter(Boolean).join(' ');
   return `${d.getMonth() + 1}/${d.getDate()}${s.example || s.demo ? '(예시)' : ''} ${names.basket(u.basketId)}${u.paper ? '+종이' : ''} 분쇄${u.grind} ${u.dose}g>${v(s.finalW)}g ${v(s.endT)}초 ${u.water}℃ 예열${u.preheat} | 적시기${r.piP}바${r.piT}초 가압${r.ramp}초 유지${r.holdP} 끝${r.endP} | 첫방울${v(a.firstDrop)}초 ${v(a.avgF)}g/s 급증${a.flags.length ? a.flags.map(t => Math.round(t)).join(',') + '초' : '없음'} | ${taste || '맛 기록 없음'}`;
 }
-export function claudeLink(question, { focus, shots, bean, grinder, names }) {
+// 아이패드 단축어로 보낼 때는 주소 길이에 여유가 있어 더 많은 샷을 담는다
+export const SHORTCUT = '샷코치';
+export const shortcutLink = (question, info) => claudeLink(question, info, `shortcuts://run-shortcut?name=${encodeURIComponent(SHORTCUT)}&input=text&text=`, 20000);
+export function claudeLink(question, { focus, shots, bean, grinder, names }, base = 'https://claude.ai/new?q=', limit = LIMIT) {
   const head = `플레어 58 추출 코치가 되어 주세요. 쉬운 한국어로 3~6문장, 이유와 다음 샷에서 바꿀 한 가지만. 딸기 같은 과일향을 좋아하고 신맛과 채널링이 고민이에요. ${TAG}\n\n질문: ${question}\n`;
   const lines = [bean && `원두: ${bean.name} ${bean.level || ''}`, grinder && `${grinder.name}: 한 단계 ${grinder.step}, 숫자를 ${grinder.finer === 'up' ? '늘리면' : '줄이면'} 고움`, focus && `이 샷: ${brief(focus, names)}`].filter(Boolean);
-  const url = q => 'https://claude.ai/new?q=' + encodeURIComponent(q);
+  const url = q => base + encodeURIComponent(q);
   let text = `${head}\n${lines.join('\n')}`;
-  shots.filter(s => s !== focus).slice(0, 8).every(s => { const next = `${text}\n이전: ${brief(s, names)}`; return url(next).length <= LIMIT && (text = next); });
+  shots.filter(s => s !== focus).slice(0, 12).every(s => { const next = `${text}\n이전: ${brief(s, names)}`; return url(next).length <= limit && (text = next); });
   return url(text);
 }
 // Claude 앱에서 복사해 온 답

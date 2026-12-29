@@ -55,7 +55,10 @@ main{height:100%;overflow:hidden}
 .panel svg{width:100%;height:100%;display:block;overflow:visible;touch-action:pan-y}
 
 .side{background:var(--pane);overflow-y:auto;height:100%;padding:max(26px,env(safe-area-inset-top)) max(26px,env(safe-area-inset-right)) 28px 26px}
-.changed{background:var(--ink);color:var(--on);border-radius:16px;padding:14px 18px;font-weight:600;margin-bottom:20px}.changed small{display:block;font-size:14px;font-weight:400;opacity:.75}
+.changed{background:var(--ink);color:var(--on);border-radius:16px;padding:14px 18px;font-weight:600;margin-bottom:20px}.changed{display:flex;justify-content:space-between;align-items:center;gap:12px}.changed button{flex:none;min-height:44px;padding:0 14px;border:0;border-radius:22px;background:color-mix(in srgb,var(--on) 18%,transparent);color:inherit;font:inherit;font-size:14px}
+.coach-list{width:100%;display:flex;justify-content:space-between;margin-bottom:20px}.coach-list span{color:var(--mute);font-weight:500}
+.advs{display:grid}.adv{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 16px;align-items:center;padding:18px 0;border-top:1px solid var(--line)}.adv h4{font-size:18px;font-weight:600;margin:2px 0}.adv .wide{grid-column:1/-1;margin:0}.adv details p{white-space:pre-line;line-height:1.6;padding-bottom:4px}
+.changed small{display:block;font-size:14px;font-weight:400;opacity:.75}
 .dial{display:grid;gap:2px}.dial>label{font-size:15px;color:var(--mute)}
 .dial .step{grid-template-columns:52px minmax(0,1fr) 52px;width:100%}.dial .step input{font-size:64px;font-weight:300;letter-spacing:-.05em;height:76px}.dial .step button{width:52px;height:52px;font-size:26px}
 .tip{font-size:14px;color:var(--mute);line-height:1.45}
@@ -119,7 +122,7 @@ fieldset{border:0;margin:0;padding:0}legend{font-weight:600;padding:0;margin-bot
 .hello{margin:auto 0;max-width:520px;display:grid;gap:10px}.hello h3{font-size:34px;line-height:1.2;font-weight:650;letter-spacing:-.03em}.err{color:var(--red);font-weight:550}
 .ask{display:grid;gap:12px}.ask form{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:10px;align-items:end}.mic{padding:0;width:48px;display:grid;place-items:center}.mic svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round}.mic[aria-pressed=true]{background:var(--red);color:#fff}.ask textarea{min-height:64px;resize:none}
 #view-coach .side select{margin-top:6px}.mini{display:block;padding:18px 0 4px}.mini svg{width:100%;height:auto;display:block}.line b{font-weight:550;text-align:right}
-.link-box{margin-top:26px;display:grid;gap:8px;justify-items:start}
+.link-box ol{margin:4px 0 0;padding-left:20px;display:grid;gap:8px;font-size:14px;line-height:1.5;color:var(--mute)}.link-box ol b{color:var(--ink);font-weight:600}.link-box .check,.link-box details{width:100%}.link-box{margin-top:26px;display:grid;gap:8px;justify-items:start}
 .next .btn.ghost{background:#ffffff1f;color:#fff;margin-top:0}
 
 /* 원두 · 기기 */
