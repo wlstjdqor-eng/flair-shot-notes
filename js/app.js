@@ -1,7 +1,7 @@
 import { Gear, supported } from './ble.js';
 import { guideP, phase, analyze, advise, diff, simulator, channeled } from './coach.js';
 import { mount, spark, at } from './chart.js';
-import { ask, context, forPaste, getKey, setKey, embedded, toAdvice } from './ai.js';
+import { ask, context, forPaste, claudeLink, parsePasted, embedded, toAdvice } from './ai.js';
 import { db, load, save, dump, restore, uid, localDate } from './store.js';
 
 const $ = id => document.getElementById(id);
@@ -279,35 +279,68 @@ const QUICK = ['시었어요', '물총이 튀었어요', '향이 약했어요', 
 let talkId = null, draft = '', busy = null, chatErr = '', noAI = false;
 const recent = () => { const all = [...db.shots].sort((a, b) => b.at - a.at), mine = all.filter(real); return mine.length ? mine : all; };
 const talkShot = () => by(db.shots, talkId) || recent()[0] || null;
-function talkData() {
+function talkInfo() {
   const s = talkShot(), su = s ? s.setup : db.setup;
-  return context({ focus: s, shots: recent(), bean: by(db.beans, su.beanId), grinder: grinderOf(su.grinderId), names: { bean: beanName, basket: id => basketOf(id).name, grinder: id => grinderOf(id).name } });
+  return { focus: s, shots: recent(), bean: by(db.beans, su.beanId), grinder: grinderOf(su.grinderId), names: { bean: beanName, basket: id => basketOf(id).name, grinder: id => grinderOf(id).name } };
 }
 function renderCoach() {
-  const s = talkShot(), key = getKey(), on = !noAI && (embedded() || !!key), chat = db.chat || (db.chat = []);
-  const box = `<div class="link-box"><h3>Claude 연결</h3>${noAI ? '<p class="tip">이 화면에서는 Claude를 바로 쓸 수 없어요. 질문을 복사해 Claude 앱에 붙여 넣어 주세요.</p>' : embedded() ? '<p class="tip">로그인한 Claude 계정으로 답해요. 처음 보낼 때 사용 허용을 물어봐요.</p>' : key ? `<p class="tip">연결됨. 키 끝자리 ${esc(key.slice(-4))}. 질문할 때 추출 기록과 메모가 Anthropic으로 전송되고, 사용한 만큼 API 요금이 나와요.</p><button class="link" data-act="drop-key">키 지우기</button>` : `<p class="tip">API 키를 넣으면 여기서 바로 답을 받아요. 키는 이 아이패드의 브라우저에만 저장돼요. 키 없이도 질문을 복사해 Claude 앱에 붙여 넣을 수 있어요.</p><form id="key-form"><label>API 키<input id="api-key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="sk-ant-…"></label><button class="btn" type="submit">연결</button></form>`}</div>`;
+  const s = talkShot(), on = !noAI && embedded(), chat = db.chat || (db.chat = []);
+  const last = chat[chat.length - 1], waiting = !on && last && last.role === 'user';
+  const box = `<div class="link-box"><h3>Claude 연결</h3><p class="tip">${on ? '로그인한 Claude 계정으로 여기서 바로 답해요. 처음 보낼 때 사용 허용을 물어봐요.' : '로그인해 둔 Claude에서 답해요. API 요금 없이 지금 요금제의 사용량을 써요. 물어볼 때 추출 기록과 메모가 Claude로 전달돼요.'}</p></div>`;
   $('view-coach').innerHTML = `<div class="talk">
     <div class="top"><h2>코치</h2>${chat.length ? '<button class="btn" data-act="clear-chat">대화 지우기</button>' : ''}</div>
     <div class="msgs" id="msgs" aria-live="polite">${chat.length ? chat.map((m, i) => { const sh = by(db.shots, m.shotId), ad = m.change && sh ? toAdvice(m.change, sh) : null;
       return `<div class="msg ${m.role === 'user' ? 'me' : ''}"><p>${esc(m.text)}</p>${ad ? `<div class="sug"><div><b>${esc(ad.title)}</b><span>${esc(ad.detail)}</span></div><button class="btn main" data-act="use-advice" data-id="${i}">다음 샷에 적용</button></div>` : ''}</div>`; }).join('') : `<div class="hello"><h3>방금 내린 샷은 어땠나요?</h3><p class="mute">한마디만 적어도 돼요. Claude가 추출 곡선과 지난 기록을 함께 보고 다음에 바꿀 한 가지를 알려 줘요.</p></div>`}
-      ${busy ? '<div class="msg"><p class="mute">기록을 살펴보는 중이에요…</p></div>' : ''}${chatErr ? `<p class="err" role="alert">${esc(chatErr)}</p>` : ''}</div>
+      ${waiting ? '<div class="sug"><div><b>Claude의 답을 가져올까요?</b><span>답 아래 복사 버튼을 누르고 돌아와 주세요.</span></div><button class="btn main" data-act="fetch-answer">답 가져오기</button></div>' : ''}${busy ? '<div class="msg"><p class="mute">기록을 살펴보는 중이에요…</p></div>' : ''}${chatErr ? `<p class="err" role="alert">${esc(chatErr)}</p>` : ''}</div>
     <div class="ask"><div class="chips">${QUICK.map(q => `<button type="button" data-quick="${q}">${q}</button>`).join('')}<button type="button" data-act="plan">앞으로의 계획</button></div>
-      <form id="ask-form"><textarea id="ask" rows="2" aria-label="피드백" placeholder="예: 향은 좋은데 끝이 시었어요">${esc(draft)}</textarea>${busy ? '<button class="btn" type="button" data-act="stop-ask">멈추기</button>' : `<button class="btn main" type="submit">${on ? '보내기' : '질문 복사'}</button>`}</form></div>
+      <form id="ask-form"><textarea id="ask" rows="2" aria-label="피드백" placeholder="예: 향은 좋은데 끝이 시었어요">${esc(draft)}</textarea><button class="btn mic" type="button" data-act="mic" aria-label="음성으로 입력" aria-pressed="${!!mic}"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg></button>${busy ? '<button class="btn" type="button" data-act="stop-ask">멈추기</button>' : `<button class="btn main" type="submit">${on ? '보내기' : 'Claude에 묻기'}</button>`}</form></div>
   </div>
-  <aside class="side">${on ? '' : box}<label class="lbl" for="talk-shot">이야기할 샷</label>${s ? `<select id="talk-shot">${opts([...db.shots].sort((a, b) => b.at - a.at).slice(0, 30).map(x => [x.id, `${when(x.at)} ${beanName(x.setup.beanId)}${x.example ? ' (예시)' : x.demo ? ' (시연)' : ''}`]), s.id)}</select>
+  <aside class="side"><label class="lbl" for="talk-shot">이야기할 샷</label>${s ? `<select id="talk-shot">${opts([...db.shots].sort((a, b) => b.at - a.at).slice(0, 30).map(x => [x.id, `${when(x.at)} ${beanName(x.setup.beanId)}${x.example ? ' (예시)' : x.demo ? ' (시연)' : ''}`]), s.id)}</select>
     <a class="mini" href="#shot" data-shot="${esc(s.id)}" aria-label="샷 자세히 보기">${spark(s.data, s.endT)}</a>
     <div class="lines">${[['결과', `${n1(s.finalW)}g · ${Math.round(s.endT)}초`], ['분쇄도', s.setup.grind], ['물 온도', s.setup.water + '℃'], ['바스켓', basketOf(s.setup.basketId).name], ['맛', tasteWord(s.taste)]].map(([k, v]) => `<div class="line"><span>${k}</span><b>${esc(v)}</b></div>`).join('')}</div>` : '<p class="tip">아직 기록된 샷이 없어요.</p>'}
-    ${on ? box : ''}</aside>`;
+    ${box}</aside>`;
   $('ask').oninput = e => (draft = e.target.value);
   $('ask-form').onsubmit = e => { e.preventDefault(); send(draft); };
   if ($('talk-shot')) $('talk-shot').onchange = e => { talkId = e.target.value; renderCoach(); };
-  if ($('key-form')) $('key-form').onsubmit = e => { e.preventDefault(); const k = $('api-key').value.trim(); if (!/^sk-ant-/.test(k)) return toast('sk-ant-로 시작하는 Claude API 키를 넣어 주세요.'); if (!setKey(k)) return toast('이 화면에서는 키를 저장할 수 없어요.'); chatErr = ''; renderCoach(); toast('Claude를 연결했어요. 첫 질문에서 키가 맞는지 확인돼요.'); };
+  $('ask').onpaste = e => { const t = e.clipboardData && e.clipboardData.getData('text'); if (t && t.includes('[적용]')) { e.preventDefault(); takeAnswer(t); } };
   const m = $('msgs'); m.scrollTop = m.scrollHeight;
 }
+function takeAnswer(raw) {
+  try {
+    const r = parsePasted(raw), chat = db.chat, q = chat[chat.length - 1], s = by(db.shots, q && q.shotId) || talkShot();
+    chat.push({ role: 'assistant', text: r.text, change: r.change, shotId: s && s.id }); chatErr = ''; persist();
+  } catch (e) { chatErr = e.message; }
+  renderCoach();
+}
+// 음성 입력. 브라우저가 음성 인식을 막으면 아이패드 키보드의 받아쓰기를 쓴다.
+let mic = null;
+const Speech = globalThis.SpeechRecognition || globalThis.webkitSpeechRecognition;
+const stopMic = () => { if (mic) { const m = mic; mic = null; m.stop(); } };
+function toggleMic() {
+  if (mic) { stopMic(); return showMic(); }
+  if (!Speech || db.settings.keyMic) { $('ask').focus(); return toast('키보드 아래쪽의 마이크를 누르고 말씀하세요.'); }
+  const r = new Speech(), base = draft ? draft.trimEnd() + ' ' : ''; let heard = false;
+  r.lang = 'ko-KR'; r.interimResults = true; r.continuous = true;
+  r.onresult = e => { if (mic !== r) return; heard = true; draft = base + [...e.results].map(x => x[0].transcript).join(''); if ($('ask')) $('ask').value = draft; };
+  r.onerror = e => { if (e.error === 'service-not-allowed' || e.error === 'language-not-supported') { db.settings.keyMic = true; persist(); } if (e.error !== 'aborted' && e.error !== 'no-speech') toast(e.error === 'not-allowed' ? '마이크 사용이 꺼져 있어요. 키보드의 마이크로 말씀하셔도 돼요.' : '이 브라우저는 음성 인식을 지원하지 않아요. 글 칸을 누르고 키보드의 마이크로 말씀하세요.'); };
+  r.onend = () => { if (mic === r) { mic = null; showMic(); if (!heard && view === 'coach') $('ask').focus(); } };
+  mic = r; showMic();
+  try { r.start(); } catch { mic = null; showMic(); $('ask').focus(); }
+}
+const showMic = () => { const b = document.querySelector('.mic'); if (b) b.setAttribute('aria-pressed', !!mic); if ($('ask')) $('ask').placeholder = mic ? '듣고 있어요…' : '예: 향은 좋은데 끝이 시었어요'; };
+// 누른 순간에 열어야 앱으로 넘어가므로 복사가 끝나기를 기다리지 않는다
+function openClaude(text) {
+  const info = talkInfo(), a = document.createElement('a');
+  try { navigator.clipboard.writeText(forPaste(text, context(info))).catch(() => {}); } catch { /* 복사가 막힌 화면 */ }
+  a.href = claudeLink(text, info); a.target = '_blank'; a.rel = 'noopener'; document.body.append(a); a.click(); a.remove();
+  db.chat.push({ role: 'user', text, shotId: info.focus && info.focus.id }); if (db.chat.length > 60) db.chat.splice(0, db.chat.length - 60);
+  draft = ''; chatErr = ''; persist(); renderCoach(); toast('Claude를 열었어요. 입력칸이 비어 있으면 붙여 넣고 보내 주세요.');
+}
 async function send(text) {
+  stopMic();
   text = String(text || '').trim(); if (!text || busy) { if (!text) $('ask').focus(); return; }
-  const s = talkShot(), data = talkData();
-  if (noAI || (!embedded() && !getKey())) { try { await navigator.clipboard.writeText(forPaste(text, data)); toast('기록과 질문을 복사했어요. Claude 앱에 붙여 넣으세요.'); } catch { toast('복사하지 못했어요. 다시 눌러 주세요.'); } return; }
+  if (noAI || !embedded()) return openClaude(text);
+  const s = talkShot(), data = context(talkInfo());
   const chat = db.chat, mine = { role: 'user', text, shotId: s && s.id }, ctl = new AbortController();
   chat.push(mine); draft = ''; chatErr = ''; busy = ctl; renderCoach();
   try {
@@ -357,7 +390,8 @@ async function connect(any) {
 
 /* ───── 입력 처리 ───── */
 const acts = {
-  plan: () => send(PLAN), 'stop-ask': () => busy && busy.abort(), 'drop-key': () => { setKey(''); renderCoach(); toast('이 기기에서 키를 지웠어요. 더 쓰지 않을 키는 Claude Console에서도 삭제하세요.'); },
+  plan: () => send(PLAN), 'stop-ask': () => busy && busy.abort(), mic: toggleMic,
+  'fetch-answer': async () => { let t; try { t = await navigator.clipboard.readText(); } catch { $('ask').focus(); return toast('아래 글 칸에 답을 붙여 넣어 주세요.'); } takeAnswer(t); },
   'clear-chat': () => { if (busy) busy.abort(); const old = db.chat; db.chat = []; chatErr = ''; persist(); renderCoach(); toast('대화를 지웠어요.', () => { db.chat = old; persist(); if (view === 'coach') renderCoach(); }); },
   'use-advice': el => { const m = db.chat[+el.dataset.id], sh = by(db.shots, m.shotId); useShot(sh, toAdvice(m.change, sh)); },
   talk: () => { talkId = shotId; location.hash = '#coach'; },
@@ -395,6 +429,7 @@ document.addEventListener('change', e => {
 });
 
 function route() {
+  stopMic();
   const h = location.hash.slice(1); view = ['brew', 'log', 'shot', 'coach', 'beans', 'gear'].includes(h) ? h : 'brew';
   if (view === 'shot' && !by(db.shots, shotId)) view = 'log';
   if (run.mode !== 'idle' && view !== 'brew') cancel();

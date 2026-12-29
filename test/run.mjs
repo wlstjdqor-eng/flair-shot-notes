@@ -57,6 +57,21 @@ ok('제안을 다음 샷 설정으로 바꾼다', () => { const s = store.db.sho
 ok('Claude에게 보내는 기록', () => { const n = { bean: () => '원두', basket: () => '일반', grinder: () => '도무스' }, d = ai.context({ focus: store.db.shots[0], shots: store.db.shots, bean: store.db.beans[0], grinder: store.db.grinders[0], names: n }); assert.ok(d.includes('물 98℃') && d.includes('[예시]') && !/undefined|NaN/.test(d), d); console.log('   기록 길이', d.length, '자'); });
 ok('대화는 사용자 말로 시작하고 기록은 마지막에만', () => { const t = ai.turns([{ role: 'assistant', text: 'x' }, { role: 'user', text: 'a' }, { role: 'assistant', text: 'b' }, { role: 'user', text: 'c' }], 'DATA'); assert.deepEqual(t, [{ role: 'user', content: 'a' }, { role: 'assistant', content: 'b' }, { role: 'user', content: 'DATA\n\nc' }]); });
 
+ok('Claude 앱에서 복사해 온 답', () => {
+  const g = ai.parsePasted;
+  assert.deepEqual(g('시간은 괜찮아요.\n\n[적용] 물 온도=96'), { text: '시간은 괜찮아요.', change: { field: 'water', value: 96 } });
+  assert.deepEqual(g('좋아요.\n**[적용] 분쇄도 = 4.6**').change, { field: 'grind', value: 4.6 });
+  assert.deepEqual(g('[적용] 물 온도: 96℃').change, { field: 'water', value: 96 });
+  assert.equal(g('a\n[적용] 퍽 준비=WDT 20초').change.value, 'WDT 20초');
+  for (const x of ['그냥 답', 'a\n[적용] 없음', 'a\n[적용] 물 온도=200', 'a\n[적용] 분쇄도=4.6에서 4.4', 'a\n[적용] 비밀=1']) assert.equal(g(x).change, null, x);
+  assert.throws(() => g('  ')); assert.throws(() => g(ai.forPaste('q', '<추출_데이터>\n</추출_데이터>')));
+});
+ok('Claude를 여는 주소', () => {
+  const n = { bean: () => '원두', basket: () => '아이카페 가변직경 18g', grinder: () => '도무스' }, many = Array.from({ length: 12 }, () => ({ ...store.db.shots[2], taste: { ...store.db.shots[2].taste, memo: '가'.repeat(500) } }));
+  const u = ai.claudeLink('끝이 시었어요 & 100%?', { focus: many[0], shots: many, bean: store.db.beans[0], grinder: store.db.grinders[0], names: n }), q = new URL(u).searchParams.get('q');
+  assert.ok(u.startsWith('https://claude.ai/new?q=') && u.length <= 6000, String(u.length)); assert.ok(q.includes('끝이 시었어요 & 100%?') && q.includes('이 샷:') && q.includes('[적용]') && !/undefined|NaN/.test(q)); console.log('   주소 길이', u.length, '· 이전 샷', q.split('이전:').length - 1);
+});
+
 // 가짜 블루투스 기기로 연결 흐름 확인
 const fake = (name, def) => {
   const listeners = {}, wrote = []; const ch = { addEventListener: (_, f) => (ch.f = f), startNotifications: async () => {} };

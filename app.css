@@ -117,9 +117,9 @@ fieldset{border:0;margin:0;padding:0}legend{font-weight:600;padding:0;margin-bot
 .msgs{overflow-y:auto;display:flex;flex-direction:column;gap:22px;padding:8px 0 20px}.msg{max-width:620px;white-space:pre-line;font-size:17px;line-height:1.65}.msg.me{align-self:flex-end;background:var(--fill);border-radius:20px;padding:10px 18px}
 .sug{margin-top:14px;background:var(--pane);border-radius:18px;padding:14px 14px 14px 20px;display:flex;align-items:center;justify-content:space-between;gap:16px;white-space:normal;line-height:1.4}.sug span{display:block;color:var(--mute);font-size:15px}.sug b{font-weight:600}
 .hello{margin:auto 0;max-width:520px;display:grid;gap:10px}.hello h3{font-size:34px;line-height:1.2;font-weight:650;letter-spacing:-.03em}.err{color:var(--red);font-weight:550}
-.ask{display:grid;gap:12px}.ask form{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:end}.ask textarea{min-height:64px;resize:none}
+.ask{display:grid;gap:12px}.ask form{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:10px;align-items:end}.mic{padding:0;width:48px;display:grid;place-items:center}.mic svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round}.mic[aria-pressed=true]{background:var(--red);color:#fff}.ask textarea{min-height:64px;resize:none}
 #view-coach .side select{margin-top:6px}.mini{display:block;padding:18px 0 4px}.mini svg{width:100%;height:auto;display:block}.line b{font-weight:550;text-align:right}
-.link-box{margin-top:26px;display:grid;gap:8px;justify-items:start}.link-box:first-child{margin:0 0 26px;padding-bottom:26px;border-bottom:1px solid var(--line)}.link-box form{display:grid;gap:10px;width:100%}
+.link-box{margin-top:26px;display:grid;gap:8px;justify-items:start}
 .next .btn.ghost{background:#ffffff1f;color:#fff;margin-top:0}
 
 /* 원두 · 기기 */

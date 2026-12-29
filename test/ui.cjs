@@ -47,27 +47,26 @@ const device = async () => {
   const s = await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('flair-shot-notes-1')), x = d.shots[0]; return { end: x.endT, w: x.finalW, demo: x.demo, drip: d.settings.drip, n: x.data.t.length, kb: JSON.stringify(x).length / 1024 }; });
   console.log('저장된 샷', JSON.stringify(s)); if (s.demo || Math.abs(s.w - 42) > 1.5 || Math.abs(s.end - 29) > 1) errs.push('측정값 이상'); await b.close(); srv.close(); done(errs);
 };
-// 코치: 가짜 Claude 서버로 실제 SDK 요청을 확인 (돈이 들지 않는다)
+// 코치: Claude 열기, 답 가져오기, 음성 입력 (claude.ai에는 접속하지 않는다)
 const coach = async () => {
-  const { url, b, errs, srv } = await boot(), p = await b.newPage({ viewport: { width: 1194, height: 760 } }), sent = []; let mode = 'ok';
-  p.on('pageerror', e => errs.push(e.stack));
-  await p.route('https://api.anthropic.com/**', async r => { const q = r.request(), cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
-    if (q.method() === 'OPTIONS') return r.fulfill({ status: 200, headers: cors });
-    sent.push({ h: q.headers(), body: q.postDataJSON() });
-    if (mode === 'bad') return r.fulfill({ status: 401, headers: cors, json: { type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } } });
-    await r.fulfill({ status: 200, headers: cors, json: { id: 'm', type: 'message', role: 'assistant', model: 'claude-opus-5-6', stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify({ reply: '30초에 42g으로 시간은 목표와 비슷해요. 그래서 분쇄도보다 물 온도를 먼저 볼게요.\n<b>다음 샷</b>은 96℃로 올려 보세요.', field: 'water', value: '96' }) }], usage: { input_tokens: 1, output_tokens: 1 } } }); });
-  await p.goto(url + '#coach'); await p.waitForTimeout(300); await p.screenshot({ path: `${out}/c1-empty.png` });
-  await p.fill('#api-key', 'sk-ant-test-1234'); await p.click('#key-form button'); await p.fill('#ask', '끝이 시었어요'); await p.click('#ask-form button[type=submit]'); await p.waitForSelector('.sug'); await p.screenshot({ path: `${out}/c2-reply.png` });
-  const q = sent[0]; console.log('요청', q.body.model, JSON.stringify(q.body.output_config).slice(0, 60), q.body.fallbacks, q.h['anthropic-beta']);
-  if (!/끝이 시었어요$/.test(q.body.messages[0].content) || !(q.h['x-api-key'] === 'sk-ant-test-1234' || q.h.authorization === 'Bearer sk-ant-test-1234')) errs.push('요청 내용 ' + JSON.stringify([Object.keys(q.h), q.body.messages[0].content.slice(-60)])); if (await p.locator('.msg b >> text=다음 샷').count()) errs.push('답변이 HTML로 해석됨');
-  if (await p.evaluate(() => localStorage.getItem('flair-shot-notes-1').includes('sk-ant'))) errs.push('백업에 키 포함');
-  mode = 'bad'; await p.click('[data-quick="시었어요"]'); await p.waitForSelector('.err'); console.log('오류 안내:', await p.textContent('.err')); if (await p.inputValue('#ask') !== '시었어요') errs.push('질문이 사라짐');
-  await p.click('.sug button'); await p.waitForTimeout(300); console.log('적용된 온도', await p.inputValue('#s-water')); if (await p.inputValue('#s-water') !== '96') errs.push('적용 실패'); await p.screenshot({ path: `${out}/c3-applied.png` });
+  const { url, b, errs, srv } = await boot(), ctx = await b.newContext({ viewport: { width: 1194, height: 760 }, permissions: ['clipboard-read', 'clipboard-write'] }), opened = [];
+  await ctx.route('https://claude.ai/**', r => { opened.push(r.request().url()); return r.fulfill({ status: 200, body: 'claude' }); });
+  ctx.setDefaultTimeout(8000); const p = await ctx.newPage(); p.on('pageerror', e => errs.push(e.stack));
+  await p.addInitScript(() => { window.webkitSpeechRecognition = window.SpeechRecognition = class { start() { setTimeout(() => window.__deny ? (this.onerror({ error: 'service-not-allowed' }), this.onend()) : this.onresult({ results: [[{ transcript: '끝이 시었어요' }]] }), 30); } stop() { setTimeout(() => this.onend(), 10); } }; });
+  await p.goto(url + '#coach'); await p.waitForSelector('#ask'); await p.screenshot({ path: `${out}/c1-empty.png` });
+  await p.click('.mic'); await p.waitForFunction(() => document.getElementById('ask').value === '끝이 시었어요'); await p.screenshot({ path: `${out}/c2-mic.png` });
+  await p.click('#ask-form button[type=submit]'); await p.waitForSelector('[data-act=fetch-answer]'); await p.waitForTimeout(400); await p.bringToFront();
+  console.log('Claude 열림', opened.length, new URL(opened[0]).searchParams.get('q').slice(0, 40)); if (!new URL(opened[0]).searchParams.get('q').includes('끝이 시었어요')) errs.push('질문 없음');
+  await p.click('[data-act=fetch-answer]'); await p.waitForSelector('.err'); console.log('질문이 남아 있을 때:', await p.textContent('.err'));
+  await p.evaluate(() => navigator.clipboard.writeText('30초에 42g이라 시간은 괜찮아요. <b>물</b>을 조금 낮춰 볼게요.\n\n[적용] 물 온도=96')); await p.click('[data-act=fetch-answer]'); await p.waitForSelector('[data-act=use-advice]'); await p.screenshot({ path: `${out}/c3-answer.png` });
+  if (await p.locator('.msg > p b').count()) errs.push('답변이 HTML로 해석됨');
+  await p.click('[data-act=use-advice]'); await p.waitForTimeout(300); if (await p.inputValue('#s-water') !== '96') errs.push('적용 실패');
+  await p.evaluate(() => { location.hash = '#coach'; window.__deny = true; }); await p.waitForTimeout(200); await p.click('.mic'); await p.waitForTimeout(200); console.log('음성이 막힐 때:', await p.textContent('#toast')); await p.click('.mic'); await p.waitForTimeout(100); console.log('다시 누르면:', await p.textContent('#toast'));
   // claude.ai 안에서 열렸을 때: 허용/거절
   for (const [name, use] of [['허용', `async () => async (m, o) => { window.__m = m; return { text: '{"reply":"좋아요","field":"grind","value":"4.6"}', truncated: false }; }`], ['거절', 'async () => null']]) {
     const x = await b.newPage({ viewport: { width: 1194, height: 760 } }); x.on('pageerror', e => errs.push(e.stack)); await x.addInitScript(`window.claude = { use: ${use} }`);
     await x.goto(url + '#coach'); await x.fill('#ask', '시었어요'); await x.click('#ask-form button[type=submit]'); await x.waitForSelector(name === '허용' ? '.sug' : '.err');
-    console.log('미리보기', name, await x.textContent('#ask-form button')); if (name === '거절' && (await x.textContent('#ask-form button')) !== '질문 복사') errs.push('복사로 안 넘어감');
+    console.log('미리보기', name, await x.textContent('#ask-form button[type=submit]')); if (name === '거절' && (await x.textContent('#ask-form button[type=submit]')) !== 'Claude에 묻기') errs.push('복사로 안 넘어감');
   }
   await b.close(); srv.close(); done(errs);
 };
