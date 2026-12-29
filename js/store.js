@@ -61,8 +61,12 @@ function toDialScale(x) {
   x.scale = 1;
 }
 export let db;
-export function load() { try { db = JSON.parse(localStorage.getItem(KEY)); } catch { db = null; } if (!db || db.v !== 1) db = seed(); else migrate(db); return db; }
-export function save() { try { localStorage.setItem(KEY, JSON.stringify(db)); return true; } catch { return false; } }
+let last = null; // 이 화면이 마지막으로 읽거나 쓴 내용
+// 다른 탭에서 답을 받아 저장했는지
+export const changed = () => { try { const x = localStorage.getItem(KEY); return x != null && x !== last; } catch { return false; } };
+export const peek = () => { try { return JSON.parse(localStorage.getItem(KEY)); } catch { return null; } };
+export function load() { try { db = JSON.parse(last = localStorage.getItem(KEY)); } catch { db = null; } if (!db || db.v !== 1) db = seed(); else migrate(db); return db; }
+export function save() { try { const x = JSON.stringify(db); localStorage.setItem(KEY, x); last = x; return true; } catch { return false; } }
 export const dump = () => JSON.stringify(db);
 export function restore(text) {
   const x = JSON.parse(text);

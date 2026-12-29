@@ -72,6 +72,12 @@ ok('Claude를 여는 주소', () => {
   assert.ok(u.startsWith('https://claude.ai/new?q=') && u.length <= 6000, String(u.length)); assert.ok(q.includes('끝이 시었어요 & 100%?') && q.includes('이 샷:') && q.includes('[적용]') && !/undefined|NaN/.test(q)); console.log('   주소 길이', u.length, '· 이전 샷', q.split('이전:').length - 1);
 });
 
+const aiMod = await import('../js/ai.js');
+ok('답이 실려 돌아온 주소', () => {
+  const t = '물을 1% 낮춰요 & 천천히.\n\n[적용] 물 온도=96', base = 'https://x.io/app/?a=', e = encodeURIComponent(t);
+  for (const u of [base + e, base + encodeURIComponent(e), base + e + '#coach']) assert.ok(aiMod.fromBack(u).startsWith(t)); assert.equal(aiMod.fromBack('https://x.io/app/#coach'), null);
+  const raw = '기록 & 분쇄 #2\n[적용] 분쇄도=4.6'; assert.equal(aiMod.fromBack(base + raw), raw); assert.equal(aiMod.parsePasted(aiMod.fromBack(base + e)).change.value, 96);
+});
 ok('단축어 주소', () => {
   const n = { bean: () => '원두', basket: () => '일반', grinder: () => '도무스' }, u = new URL(ai.shortcutLink('끝이 시었어요 & 1', { focus: store.db.shots[0], shots: store.db.shots, names: n }));
   assert.equal(u.protocol, 'shortcuts:'); assert.equal(u.searchParams.get('name'), '샷코치'); assert.equal(u.searchParams.get('input'), 'text'); assert.ok(u.searchParams.get('text').includes('끝이 시었어요 & 1'));

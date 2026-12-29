@@ -2,8 +2,8 @@ import { Gear, supported, CMD } from './ble.js';
 import { Follow, grounds, nearest } from './follow.js';
 import { guideP, phase, analyze, measure, advise, diff, simulator, channeled } from './coach.js';
 import { mount, spark, at } from './chart.js';
-import { ask, context, forPaste, claudeLink, shortcutLink, SHORTCUT, parsePasted, embedded, toRecord } from './ai.js';
-import { db, load, save, dump, restore, uid, localDate } from './store.js';
+import { ask, context, forPaste, claudeLink, shortcutLink, backLink, fromBack, SHORTCUT, parsePasted, embedded, toRecord } from './ai.js';
+import { db, load, save, changed as storeChanged, peek, dump, restore, uid, localDate } from './store.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -412,14 +412,14 @@ function renderCoach() {
   const last = chat[chat.length - 1], waiting = !on && last && last.role === 'user';
   const box = `<div class="link-box"><h3>Claude 연결</h3><p class="tip">${on ? '로그인한 Claude 계정으로 여기서 바로 답해요. 처음 보낼 때 사용 허용을 물어봐요.' : '로그인해 둔 Claude에서 답해요. API 요금 없이 지금 요금제의 사용량을 써요. 물어볼 때 추출 기록과 메모가 Claude로 전달돼요.'}</p>${on ? '' : `
     <label class="check">단축어로 답 받기<input type="checkbox" data-act="shortcut"${db.settings.shortcut ? ' checked' : ''}></label>
-    <details${db.settings.shortcut ? '' : ' open'}><summary>처음 한 번 만들기</summary><ol><li>아이패드 <b>단축어</b> 앱에서 새 단축어를 만들고 이름을 <b>${SHORTCUT}</b>로 정해요.</li><li>동작 검색에서 <b>Claude</b>의 묻기(Ask Claude)를 넣고, 질문 칸에 <b>단축어 입력</b>을 골라요.</li><li>그 아래에 <b>클립보드에 복사</b>를 넣어요.</li><li>마지막에 <b>앱 열기</b>를 넣고 <b>Bluefy</b>를 골라요.</li></ol></details>`}</div>`;
+    ${db.settings.back ? `<details${db.settings.backOk ? '' : ' open'}><summary>처음 한 번 만들기</summary><ol><li>아이패드 <b>단축어</b> 앱에서 새 단축어를 만들고 이름을 <b>${SHORTCUT}</b>로 정해요.</li><li><b>Claude</b>의 묻기(Ask Claude)를 넣고, 질문 칸에 <b>단축어 입력</b>을 골라요.</li><li>그 아래에 <b>URL 인코딩</b>을 넣어요.</li><li>마지막에 <b>URL 열기</b>를 넣고, 주소 칸에 아래에서 복사한 주소를 붙인 다음 바로 뒤에 <b>URL 인코딩된 텍스트</b>를 골라 넣어요.<button class="btn" data-act="copy-back">주소 복사</button></li><li>위의 <b>단축어로 답 받기</b>를 켜요.</li></ol><p class="tip">Claude의 답은 앱 주소에 실려 돌아와요. 그래서 이 앱을 올려 둔 GitHub에도 전달돼요.</p></details>` : `<p class="tip"><b>답이 저절로 돌아오게 하기</b><br>먼저 이 아이패드에서 되는지 눌러 보세요. Bluefy가 이 앱을 다시 열면 되는 거예요.</p><button class="btn" data-act="try-back">돌아오기 시험</button>`}`}</div>`;
   $('view-coach').innerHTML = `<div class="talk">
     <div class="top"><h2>코치</h2>${chat.length ? '<button class="btn" data-act="clear-chat">대화 지우기</button>' : ''}</div>
     <div class="msgs" id="msgs" aria-live="polite">${chat.length ? chat.map(m => { const ad = m.adviceId && by(db.advice, m.adviceId);
       return `<div class="msg ${m.role === 'user' ? 'me' : ''}"><p>${esc(m.text)}</p>${ad ? `<div class="sug"><div><b>${esc(ad.title)}</b><span>${esc(ad.detail)}</span></div><button class="btn main" data-act="set-advice" data-id="${esc(ad.id)}">다음 샷에 적용</button></div>` : ''}</div>`; }).join('') : `<div class="hello"><h3>방금 내린 샷은 어땠나요?</h3><p class="mute">한마디만 적어도 돼요. Claude가 추출 곡선과 지난 기록을 함께 보고 다음에 바꿀 한 가지를 알려 줘요.</p></div>`}
-      ${waiting ? '<div class="sug"><div><b>Claude의 답을 가져올까요?</b><span>' + (db.settings.shortcut ? '단축어가 끝나면 답이 복사돼 있어요.' : '답 아래 복사 버튼을 누르고 돌아와 주세요.') + '</span></div><button class="btn main" data-act="fetch-answer">답 가져오기</button></div>' : ''}${busy ? '<div class="msg"><p class="mute">기록을 살펴보는 중이에요…</p></div>' : ''}${chatErr ? `<p class="err" role="alert">${esc(chatErr)}</p>` : ''}</div>
+      ${waiting ? '<div class="sug"><div><b>' + (db.settings.shortcut && db.settings.backOk ? 'Claude의 답을 기다리는 중' : 'Claude의 답을 가져올까요?') + '</b><span>' + (db.settings.shortcut && db.settings.backOk ? '답이 오면 여기에 저절로 나타나요.' : db.settings.shortcut ? '단축어가 끝나면 답이 들어오거나 복사돼 있어요.' : '답 아래 복사 버튼을 누르고 돌아와 주세요.') + '</span></div><button class="btn' + (db.settings.shortcut && db.settings.backOk ? '' : ' main') + '" data-act="fetch-answer">' + (db.settings.shortcut && db.settings.backOk ? '직접 붙여 넣기' : '답 가져오기') + '</button></div>' : ''}${busy ? '<div class="msg"><p class="mute">기록을 살펴보는 중이에요…</p></div>' : ''}${chatErr ? `<p class="err" role="alert">${esc(chatErr)}</p>` : ''}</div>
     <div class="ask"><div class="chips">${QUICK.map(q => `<button type="button" data-quick="${q}">${q}</button>`).join('')}<button type="button" data-act="plan">앞으로의 계획</button></div>
-      <form id="ask-form"><textarea id="ask" rows="2" aria-label="피드백" placeholder="예: 향은 좋은데 끝이 시었어요">${esc(draft)}</textarea><button class="btn mic" type="button" data-act="mic" aria-label="음성으로 입력" aria-pressed="${!!mic}"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg></button>${busy ? '<button class="btn" type="button" data-act="stop-ask">멈추기</button>' : `<button class="btn main" type="submit">${on ? '보내기' : 'Claude에 묻기'}</button>`}</form></div>
+      <form id="ask-form"><textarea id="ask" rows="2" aria-label="피드백" placeholder="예: 향은 좋은데 끝이 시었어요">${esc(draft)}</textarea>${canTalk() ? `<button class="btn mic" type="button" data-act="mic" aria-label="음성으로 입력" aria-pressed="${!!mic}"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg></button>` : ''}${busy ? '<button class="btn" type="button" data-act="stop-ask">멈추기</button>' : `<button class="btn main" type="submit">${on ? '보내기' : 'Claude에 묻기'}</button>`}</form></div>
   </div>
   <aside class="side"><label class="lbl" for="talk-shot">이야기할 샷</label>${s ? `<select id="talk-shot">${opts([...db.shots].sort((a, b) => b.at - a.at).slice(0, 30).map(x => [x.id, `${when(x.at)} ${beanName(x.setup.beanId)}${x.example ? ' (예시)' : x.demo ? ' (시연)' : ''}`]), s.id)}</select>
     <a class="mini" href="#shot" data-shot="${esc(s.id)}" aria-label="샷 자세히 보기">${spark(s.data, s.endT)}</a>
@@ -447,20 +447,40 @@ function takeAnswer(raw) {
 // 음성 입력. 브라우저가 음성 인식을 막으면 아이패드 키보드의 받아쓰기를 쓴다.
 let mic = null;
 const Speech = globalThis.SpeechRecognition || globalThis.webkitSpeechRecognition;
+// 아이패드에서는 사파리 말고는 음성 인식이 막혀 있다. 안 되는 곳에서는 버튼을 아예 보이지 않는다
+const ios = /iPad|iPhone/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+const canTalk = () => !!Speech && !db.settings.keyMic && !(ios && (navigator.bluetooth || !/Version\/[\d.]+.*Safari\//.test(navigator.userAgent)));
 const stopMic = () => { if (mic) { const m = mic; mic = null; m.stop(); } };
 function toggleMic() {
   if (mic) { stopMic(); return showMic(); }
-  if (!Speech || db.settings.keyMic) { $('ask').focus(); return toast('키보드 아래쪽의 마이크를 누르고 말씀하세요.'); }
-  const r = new Speech(), base = draft ? draft.trimEnd() + ' ' : ''; let heard = false;
+  if (!canTalk()) return;
+  const r = new Speech(), base = draft ? draft.trimEnd() + ' ' : '';
   r.lang = 'ko-KR'; r.interimResults = true; r.continuous = true;
-  r.onresult = e => { if (mic !== r) return; heard = true; draft = base + [...e.results].map(x => x[0].transcript).join(''); if ($('ask')) $('ask').value = draft; };
-  r.onerror = e => { if (e.error === 'service-not-allowed' || e.error === 'language-not-supported') { db.settings.keyMic = true; persist(); } if (e.error !== 'aborted' && e.error !== 'no-speech') toast(e.error === 'not-allowed' ? '마이크 사용이 꺼져 있어요. 키보드의 마이크로 말씀하셔도 돼요.' : '이 브라우저는 음성 인식을 지원하지 않아요. 글 칸을 누르고 키보드의 마이크로 말씀하세요.'); };
-  r.onend = () => { if (mic === r) { mic = null; showMic(); if (!heard && view === 'coach') $('ask').focus(); } };
+  r.onresult = e => { if (mic !== r) return; draft = base + [...e.results].map(x => x[0].transcript).join(''); if ($('ask')) $('ask').value = draft; };
+  r.onerror = e => { if (e.error === 'service-not-allowed' || e.error === 'language-not-supported') { db.settings.keyMic = true; persist(); draft = $('ask') ? $('ask').value : draft; mic = null; if (view === 'coach') renderCoach(); return toast('여기서는 음성 버튼을 쓸 수 없어 숨겼어요.'); } if (e.error !== 'aborted' && e.error !== 'no-speech') toast(e.error === 'not-allowed' ? '마이크 사용이 꺼져 있어요. 브라우저 설정에서 허용해 주세요.' : '음성을 알아듣지 못했어요. 다시 눌러 주세요.'); };
+  r.onend = () => { if (mic === r) { mic = null; showMic(); } };
   mic = r; showMic();
-  try { r.start(); } catch { mic = null; showMic(); $('ask').focus(); }
+  try { r.start(); } catch { mic = null; showMic(); }
 }
 const showMic = () => { const b = document.querySelector('.mic'); if (b) b.setAttribute('aria-pressed', !!mic); if ($('ask')) $('ask').placeholder = mic ? '듣고 있어요…' : '예: 향은 좋은데 끝이 시었어요'; };
 // 누른 순간에 열어야 앱으로 넘어가므로 복사가 끝나기를 기다리지 않는다
+// 단축어가 이 앱을 다시 열며 가져온 답
+const PAGE = location.origin + location.pathname, PROBE = '돌아오기 시험 100% & 확인\n[적용] 없음';
+function receive() {
+  const t = fromBack(location.href); if (t == null) return;
+  history.replaceState(null, '', location.pathname + '#coach');
+  if (t.startsWith('돌아오기 시험')) {
+    if (t.replace(/\s+/g, ' ') === PROBE.replace(/\s+/g, ' ')) { db.settings.back = true; persist(); setTimeout(() => toast('잘 돌아왔어요. 오른쪽 순서대로 단축어를 만들면 답이 저절로 들어와요.')); }
+    else setTimeout(() => toast('돌아왔지만 글자가 달라졌어요: ' + t.slice(0, 60)));
+  } else if (t.trim()) { view = 'coach'; db.settings.backOk = true; takeAnswer(t); }
+}
+// 답이 다른 탭으로 돌아왔을 때 이 탭의 옛 기록이 덮어쓰지 않게 맞춘다
+function syncTabs() {
+  if (!storeChanged()) return;
+  if (run.mode === 'idle') { load(); flowUse(); if (!$('dlg').open) route(); }
+  else { const x = peek(); if (x && x.chat) { db.chat = x.chat; db.advice = x.advice || []; } }
+}
+window.addEventListener('storage', syncTabs);
 function openClaude(text) {
   const info = talkInfo(), a = document.createElement('a'), short = db.settings.shortcut;
   if (short) { a.href = shortcutLink(text, info); setTimeout(() => { if (!document.hidden && document.hasFocus()) toast(`단축어가 열리지 않았다면 이름이 "${SHORTCUT}"인지 확인해 주세요.`); }, 3000); }
@@ -469,7 +489,7 @@ function openClaude(text) {
   a.href = claudeLink(text, info); a.target = '_blank'; a.rel = 'noopener'; }
   document.body.append(a); a.click(); a.remove();
   db.chat.push({ role: 'user', text, shotId: info.focus && info.focus.id }); if (db.chat.length > 60) db.chat.splice(0, db.chat.length - 60);
-  draft = ''; chatErr = ''; persist(); renderCoach(); toast(short ? 'Claude에게 묻는 중이에요. 돌아오면 답 가져오기를 눌러 주세요.' : 'Claude를 열었어요. 입력칸이 비어 있으면 붙여 넣고 보내 주세요.');
+  draft = ''; chatErr = ''; persist(); renderCoach(); toast(short ? db.settings.backOk ? 'Claude에게 묻는 중이에요. 답이 오면 이 앱이 다시 열려요.' : 'Claude에게 묻는 중이에요. 돌아오면 답 가져오기를 눌러 주세요.' : 'Claude를 열었어요. 입력칸이 비어 있으면 붙여 넣고 보내 주세요.');
 }
 async function send(text) {
   stopMic();
@@ -550,6 +570,8 @@ const acts = {
   'clear-chat': () => { if (busy) busy.abort(); const old = db.chat; db.chat = []; chatErr = ''; persist(); renderCoach(); toast('대화를 지웠어요.', () => { db.chat = old; persist(); if (view === 'coach') renderCoach(); }); },
   'set-advice': el => { const a = by(db.advice, el.dataset.id); if (!a) return; $('dlg').close(); useShot(a.base, a); toast('코치 제안대로 맞췄어요. 그라인더와 물 온도도 확인하세요.'); },
   advice: openAdvice, 'drop-change': dropChange, 'drop-advice': () => { dropChange(); openAdvice(); }, 'go-coach': () => { $('dlg').close(); location.hash = '#coach'; },
+  'try-back': () => { const a = document.createElement('a'); a.href = backLink(PAGE) + encodeURIComponent(PROBE); document.body.append(a); a.click(); a.remove(); setTimeout(() => { if (!document.hidden && !db.settings.back) toast('아무 일도 없었다면 이 방법은 쓸 수 없는 거예요. 그대로 알려 주세요.'); }, 4000); },
+  'copy-back': () => copy(backLink(PAGE), '주소를 복사했어요. 단축어의 URL 열기에 붙여 넣으세요.'),
   shortcut: () => { db.settings.shortcut = !db.settings.shortcut; persist(); renderCoach(); },
   talk: () => { talkId = shotId; location.hash = '#coach'; },
   connect: () => connect(false), 'connect-any': () => connect(true), sim: () => arm(true), arm: () => { if (!following()) return arm(false); run.follow = true; flow.glass = null; got.cup = null; flow.tare(flow.load); arm(false).then(() => flow.zeroed()); }, start, cancel, stop: () => stop(now() - run.t0),
@@ -604,5 +626,5 @@ function route() {
   ({ brew: () => { renderSetup(); strip(); drawLive(); }, log: renderLog, shot: renderShot, coach: renderCoach, beans: renderBeans, gear: renderGear })[view]();
 }
 addEventListener('hashchange', route);
-document.addEventListener('visibilitychange', () => { if (!document.hidden && run.mode !== 'idle') awake(true); });
-route(); setInterval(tick, 100);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) syncTabs(); if (!document.hidden && run.mode !== 'idle') awake(true); });
+receive(); route(); setInterval(tick, 100); gear.resume();

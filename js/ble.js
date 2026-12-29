@@ -51,6 +51,12 @@ export class Gear {
     return this.attach(device);
   }
 
+  // 전에 연결을 허락한 기기는 묻지 않고 다시 연결한다. 브라우저가 지원할 때만
+  async resume() {
+    let list = []; try { list = await navigator.bluetooth.getDevices(); } catch { return; }
+    for (const d of list || []) this.attach(d).catch(() => {});
+  }
+
   // 고른 기기가 저울인지 압력계인지는 서비스로 구분한다
   async attach(device) {
     const server = await device.gatt.connect();

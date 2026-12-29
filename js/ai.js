@@ -123,6 +123,15 @@ function brief(s, names) {
 // 아이패드 단축어로 보낼 때는 주소 길이에 여유가 있어 더 많은 샷을 담는다
 export const SHORTCUT = '샷코치';
 export const shortcutLink = (question, info) => claudeLink(question, info, `shortcuts://run-shortcut?name=${encodeURIComponent(SHORTCUT)}&input=text&text=`, 20000);
+// 단축어가 답을 들고 앱으로 돌아오는 주소. 뒤에 URL 인코딩한 답을 붙인다
+export const backLink = page => `bluefy://open?url=${page}?a=`;
+// 돌아온 주소에서 답을 꺼낸다. 여는 앱이 글자를 한 번 풀거나 다시 감싸도 읽을 수 있게 한다
+export function fromBack(href) {
+  const i = href.indexOf('?a='); if (i < 0) return null;
+  let t = href.slice(i + 3);
+  for (let n = 0; n < 3 && /%[0-9a-f]{2}/i.test(t); n++) { try { t = decodeURIComponent(t); } catch { break; } }
+  return t;
+}
 export function claudeLink(question, { focus, shots, bean, grinder, names }, base = 'https://claude.ai/new?q=', limit = LIMIT) {
   const head = `플레어 58 추출 코치가 되어 주세요. 쉬운 한국어로 3~6문장, 이유와 다음 샷에서 바꿀 한 가지만. 딸기 같은 과일향을 좋아하고 신맛과 채널링이 고민이에요. ${TAG}\n\n질문: ${question}\n`;
   const lines = [bean && `원두: ${bean.name} ${bean.level || ''}`, grinder && `${grinder.name}: 한 단계 ${grinder.step}, 숫자를 ${grinder.finer === 'up' ? '늘리면' : '줄이면'} 고움`, focus && `이 샷: ${brief(focus, names)}`].filter(Boolean);
