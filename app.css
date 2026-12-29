@@ -36,7 +36,7 @@ main{height:100%;overflow:hidden}
 .running #view-brew{grid-template-columns:minmax(0,1fr)}.running #setup{display:none}
 .seq{grid-row:2;list-style:none;margin:0;padding:0 32px 26px;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:20px}.seq[hidden]{display:none}.seq li{border-top:3px solid var(--line);padding-top:10px;display:flex;justify-content:space-between;gap:8px;font-size:15px;color:var(--mute);white-space:nowrap}.seq b{color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums}.seq .ok{border-color:var(--ink)}.seq .on{border-color:var(--red);color:var(--ink);font-weight:600}#live{grid-row:3}
 .did{display:flex;align-items:center;justify-content:space-between;gap:16px;font-size:16px;line-height:1.5}.did p span{display:block;font-size:14px}.did .btn{flex:none}
-.kit{display:grid;grid-template-columns:1.2fr 1.2fr .8fr;gap:12px;padding:18px 0;border-top:1px solid var(--line)}.kit .acts2{grid-column:1/-1;column-gap:22px}.did .acts2{flex:none;justify-content:flex-end}
+.kit{display:grid;grid-template-columns:1.2fr 1.2fr .8fr;gap:12px;padding:18px 0;border-top:1px solid var(--line)}.kit+h4,.tip+h4,.acts2+h4{margin-top:22px}.kit .acts2{grid-column:1/-1;column-gap:22px}.did .acts2{flex:none;justify-content:flex-end}
 .stage{display:grid;grid-template-rows:auto auto minmax(0,1fr);min-height:0;height:100%}
 .strip{display:flex;align-items:center;gap:28px;padding:max(24px,env(safe-area-inset-top)) max(32px,env(safe-area-inset-right)) 18px 32px;min-height:104px}
 .strip.now{background:var(--cue);color:#fff}.strip.now p,.strip.now small{color:#fff}.strip.now .btn{background:#ffffff2e;color:#fff}.strip.now .btn.main{background:#fff;color:var(--cue)}

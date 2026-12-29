@@ -49,18 +49,29 @@ function beep(f = 880, n = 1) {
 // 저울을 따라가는 순서. 끄면 예전처럼 직접 준비를 누른다
 const following = () => db.settings.follow !== false && gear.live('scale');
 const guided = () => db.settings.follow === false; // 목표 곡선으로 안내할지, 하는 대로 따라 적을지
-// 내 포터필터와 컵. 예전에는 바스켓별 빈 무게만 있었다
+// 내 포터필터와 컵. 포터필터의 basketId는 무게를 잴 때 끼워 둔 바스켓(빈 글자면 바스켓을 뺀 무게)
 function kit() {
   const k = db.kit = db.kit || {};
-  if (!Array.isArray(k.pf)) { const old = k.pf || {}; k.pf = db.baskets.map(b => ({ id: b.id, name: b.convex ? '가변직경 포터필터' : '일반 포터필터', basketId: b.id, g: old[b.id] || null })); }
+  if (!Array.isArray(k.pf)) { const old = k.pf || {}; k.pf = db.baskets.map(b => ({ id: b.id, name: '', basketId: b.id, g: old[b.id] || null })); k.v = 1; }
+  if (k.v !== 2) { k.pf.forEach((p, i) => { if (!p.g) p.basketId = ''; if (['', '가변직경 포터필터', '일반 포터필터'].includes(p.name)) p.name = `포터필터 ${i + 1}`; }); k.v = 2; }
   k.cups = k.cups || []; return k;
 }
-const flow = new Follow(); const flowUse = () => (flow.use = { dose: db.settings.seqDose !== false, pf: db.settings.seqPf !== false, pfs: kit().pf, cups: kit().cups });
+const listOf = key => (key === 'baskets' ? db.baskets : kit()[key]);
+// 포터필터와 바스켓을 어떻게 짝지어도 빈 무게를 알 수 있게 모든 조합을 만든다
+function combos() {
+  const w = id => (basketOf(id).g > 0 ? basketOf(id).g : null), all = [];
+  for (const p of kit().pf) for (const b of db.baskets) {
+    const g = !(p.g > 0) ? null : p.basketId === b.id ? p.g : w(b.id) == null || (p.basketId && w(p.basketId) == null) ? null : p.g - (p.basketId ? w(p.basketId) : 0) + w(b.id);
+    all.push({ id: p.id + '|' + b.id, name: `${p.name} + ${b.name}`, pfName: p.name, basketId: b.id, g: g && r1(g) });
+  }
+  return all;
+}
+const flow = new Follow(); const flowUse = () => (flow.use = { dose: db.settings.seqDose !== false, pf: db.settings.seqPf !== false, pfs: combos(), pfAll: combos().every(c => c.g), cups: kit().cups });
 flowUse(); flow.reset();
 let got = {};
 function usePf(m) {
-  const su = db.setup, pf = by(kit().pf, m.id); got.grounds = m.g; got.pfId = m.id; su.dose = m.g; db.settings.pfId = m.id;
-  if (pf && pf.basketId !== su.basketId) { su.basketId = pf.basketId; if (!basketOf(pf.basketId).convex) su.paper = false; toast(`${pf.name}라서 바스켓을 ${basketOf(pf.basketId).name}로 바꿔 뒀어요. 분쇄도도 맞는지 확인하세요.`); }
+  const su = db.setup, pf = by(combos(), m.id); got.grounds = m.g; got.pfId = m.id; su.dose = m.g; db.settings.pfId = m.id;
+  if (pf && pf.basketId !== su.basketId) { su.basketId = pf.basketId; if (!basketOf(pf.basketId).convex) su.paper = false; toast(`무게로 보아 ${basketOf(pf.basketId).name} 바스켓이라 설정을 바꿔 뒀어요. 분쇄도도 맞는지 확인하세요.`); }
 }
 function onFlow(ev) {
   if (ev.type !== 'zero') awake(true); // 분쇄하는 동안 화면이 꺼지면 연결도 끊긴다
@@ -69,9 +80,13 @@ function onFlow(ev) {
   if (ev.type === 'tare') { beep(660); got = {}; gear.tare().then(() => flow.zeroed()); }
   if (ev.type === 'zero') gear.tare().then(() => flow.zeroed());
   if (ev.type === 'beans') { got = { beans: ev.g }; su.dose = ev.g; beep(880); persist(); renderSetup(); }
+  if (ev.type === 'pf' && ev.more && got.grounds != null) { // 커피를 더 담거나 덜어 냈을 때만. 퍽스크린이나 탬퍼를 얹은 무게는 무시한다
+    const m = grounds(ev.total, combos().filter(c => c.id === got.pfId), got.pfId, got.beans, su.dose); if (m.g == null || m.g === got.grounds) return;
+    got.pf = ev.total; got.alts = null; usePf(m); persist(); renderSetup(); return;
+  }
   if (ev.type === 'pf') {
-    const mine = kit().pf.filter(p => p.basketId === su.basketId), cur = by(mine, db.settings.pfId) || mine[0];
-    const m = grounds(ev.total, kit().pf, cur && cur.id, got.beans, su.dose); Object.assign(got, { pf: ev.total, grounds: m.g, off: m.off, alt: m.alt, pfId: null }); beep(880);
+    const all = combos(), mine = all.filter(p => p.basketId === su.basketId), cur = by(mine, db.settings.pfId) || mine[0];
+    const m = grounds(ev.total, all, cur && cur.id, got.beans, su.dose); Object.assign(got, { pf: ev.total, grounds: m.g, off: m.off, alts: m.alts, pfId: null }); beep(880);
     if (m.g != null) usePf(m);
     persist(); renderSetup();
   }
@@ -108,7 +123,7 @@ function finish() {
   const tail = d.w.filter((w, j) => w != null && d.t[j] >= run.endT && w <= (wEnd ?? 0) + 5);
   const keep = d.t.map((_, j) => j).filter(j => j % 2 === 0), pick = k => keep.map(j => (d[k][j] == null ? null : k === 'w' ? r1(d[k][j]) : r2(d[k][j])));
   const { recipe, changed, ...rest } = su;
-  const m = !run.isSim && run.follow ? Object.fromEntries(Object.entries({ beans: got.beans, grounds: got.grounds, pf: got.pf, pfName: (by(kit().pf, got.pfId) || {}).name, glass: flow.glass, cup: (by(kit().cups, got.cup) || {}).name }).filter(([, x]) => x != null)) : null;
+  const m = !run.isSim && run.follow ? Object.fromEntries(Object.entries({ beans: got.beans, grounds: got.grounds, pf: got.pf, pfName: (by(combos(), got.pfId) || {}).pfName, glass: flow.glass, cup: (by(kit().cups, got.cup) || {}).name }).filter(([, x]) => x != null)) : null;
   const shot = { id: uid(), at: Date.now(), setup: { ...rest }, recipe: { ...recipe }, planned: changed ? { title: changed.title, detail: changed.detail, adviceId: changed.adviceId } : null, data: { t: pick('t').map(r1), p: pick('p'), f: pick('f'), w: pick('w') }, endT: r1(run.endT), finalW: tail.length ? r1(Math.max(...tail)) : null, taste: { notes: [], memo: '' } };
   if (m) shot.measured = m;
   if (run.isSim) shot.demo = true;
@@ -169,8 +184,8 @@ function flowText() {
   if (st === 'cup') return ['도징 컵을 올려 주세요', '영점은 저절로 잡아요.', two];
   if (st === 'beans') return ['원두를 담아 주세요', flow.hold ? '영점 잡는 중이에요.' : flow.beans != null ? `컵을 들면 ${flow.beans.toFixed(1)}g으로 기록돼요.` : `${su.changed ? '코치 제안을 반영한 목표' : '지난 도징'} ${su.dose}g`, re + two];
   if (st === 'pf') return ['갈아서 담은 포터필터를 올려 주세요', `${basketOf(su.basketId).name} · 분쇄도 ${su.grind}${got.beans != null ? ` · 원두 ${got.beans.toFixed(1)}g 기록됨` : ''}`, re + two];
-  const pf = by(kit().pf, got.pfId), swap = got.alt && by(kit().pf, got.alt.id);
-  if (st === 'lift') return [got.grounds != null ? `커피 ${got.grounds.toFixed(1)}g 담겼어요` : '포터필터를 확인했어요', got.grounds != null ? (pf ? pf.name + ' · ' : '') + (loss >= 0.3 ? `원두보다 ${loss.toFixed(1)}g 줄었어요. 포터필터를 머신에 끼우세요.` : '포터필터를 머신에 끼우세요.') : got.off != null ? '등록한 빈 무게와 맞지 않아 원두 무게로 기록해요.' : '기기 화면에 빈 무게를 등록하면 담긴 양도 계산해요.', re + (swap ? `<button class="btn" data-act="pf-swap">${esc(swap.name)}예요</button>` : '')];
+  const pf = by(combos(), got.pfId), swap = (got.alts || []).map(a => by(combos(), a.id)).filter(Boolean);
+  if (st === 'lift') return [got.grounds != null ? `커피 ${got.grounds.toFixed(1)}g 담겼어요` : '포터필터를 확인했어요', got.grounds != null ? (pf ? pf.name + ' · ' : '') + (loss >= 0.3 ? `원두보다 ${loss.toFixed(1)}g 줄었어요.` : '퍽스크린을 얹고 머신에 끼우세요.') : got.off != null ? '등록한 빈 무게와 맞지 않아 원두 무게로 기록해요.' : '기기 화면에 빈 무게를 등록하면 담긴 양도 계산해요.', re + swap.map(x => `<button class="btn" data-act="pf-swap" data-id="${esc(x.id)}">${esc(x.name)}</button>`).join('')];
   return ['추출할 컵을 올려 주세요', `${put}물 ${su.water}℃ · 컵을 올리면 바로 추출을 기다려요.`, re + '<button class="btn main" data-act="arm">바로 준비</button>'];
 }
 function strip() {
@@ -182,7 +197,7 @@ function strip() {
     else if (anyLive()) { const miss = !gear.live('em') ? '압력계' : !gear.live('scale') ? '저울' : ''; say = miss ? `${miss}가 연결되지 않았어요`.replace('저울가', '저울이') : '두 기기 모두 준비됐어요'; sub = '빈 컵을 저울에 올리고 준비를 누르세요.'; acts = '<button class="btn" data-act="connect">기기 추가</button><button class="btn main" data-act="arm">준비</button>'; }
     else { say = '저울과 압력계를 연결하세요'; sub = '기기 없이 시연 샷으로 먼저 볼 수도 있어요.'; acts = '<button class="btn" data-act="sim">시연 샷</button><button class="btn main" data-act="connect">기기 연결</button>'; }
   } else if (m === 'tare') { say = '영점 잡는 중'; sub = '컵을 건드리지 마세요.'; acts = '<button class="btn" data-act="cancel">취소</button>'; }
-  else if (m === 'ready') { const cup = run.follow && by(kit().cups, got.cup); say = '레버를 내리세요'; sub = (cup ? cup.name + ' · ' : '') + (db.settings.auto || run.isSim ? '압력이 오르면 시간이 저절로 시작돼요.' : '레버를 내리면서 시작을 누르세요.'); acts = '<button class="btn" data-act="cancel">취소</button><button class="btn main" data-act="start">시작</button>'; }
+  else if (m === 'ready') { const cup = run.follow && by(kit().cups, got.cup); say = run.follow ? '물을 채우고 레버를 내리세요' : '레버를 내리세요'; sub = [cup && cup.name, run.follow && `물 ${db.setup.water}℃`].filter(Boolean).map(x => x + ' · ').join('') + (db.settings.auto || run.isSim ? '압력이 오르면 시간이 저절로 시작돼요.' : '레버를 내리면서 시작을 누르세요.'); acts = '<button class="btn" data-act="cancel">취소</button><button class="btn main" data-act="start">시작</button>'; }
   else if (m === 'run') {
     const c = run.cue, left = r.yield - (s.w || 0);
     if (!guided()) {
@@ -472,17 +487,22 @@ async function send(text) {
 
 /* ───── 기기 ───── */
 const seen = { w: [Infinity, -Infinity], p: 0 };
+const LEAST = { pf: 100, baskets: 8, cups: 15 };
 const KINDS = [['drink', '마시는 컵'], ['dose', '도징 컵']];
 function kitRows(key) {
-  const list = kit()[key], pf = key === 'pf', close = list.some((a, i) => list.some((b, j) => j > i && a.g && b.g && Math.abs(a.g - b.g) < (pf ? 3 : 2)));
-  return list.map((x, i) => { const at = `data-kit="${key}" data-i="${i}"`; return `<div class="kit"><label>이름<input ${at} data-k="name" value="${esc(x.name)}"></label><label>${pf ? '바스켓' : '쓰임'}<select ${at} data-k="${pf ? 'basketId' : 'kind'}">${opts(pf ? db.baskets.map(b => [b.id, b.name]) : KINDS, pf ? x.basketId : x.kind)}</select></label><label>빈 무게 (g)<input type="number" inputmode="decimal" step="0.1" ${at} data-k="g" value="${esc(x.g || '')}" placeholder="등록 전"></label><div class="acts2"><button class="btn" data-act="kit-now" ${at}>지금 저울 무게로</button><button class="link" data-act="kit-del" ${at}>삭제</button></div></div>`; }).join('')
-    + (close ? `<p class="tip">무게가 거의 같은 ${pf ? '포터필터' : '컵'}가 있어 서로 헷갈릴 수 있어요.</p>`.replace('컵가', '컵이') : '') + `<div class="acts2"><button class="btn" data-act="kit-add" data-kit="${key}">${pf ? '포터필터 추가' : '컵 추가'}</button></div>`;
+  const list = listOf(key), pf = key === 'pf', cup = key === 'cups', all = combos();
+  const close = pf ? all.some((a, i) => all.some((b, j) => j > i && a.g && b.g && a.basketId !== b.basketId && Math.abs(a.g - b.g) < 3)) : cup && list.some((a, i) => list.some((b, j) => j > i && a.g && b.g && Math.abs(a.g - b.g) < 2));
+  return list.map((x, i) => { const at = `data-kit="${key}" data-i="${i}"`, pick = pf ? ['basketId', '잴 때 바스켓', [['', '뺀 상태'], ...db.baskets.map(b => [b.id, b.name])]] : ['kind', '쓰임', KINDS];
+    return `<div class="kit"><label>이름<input ${at} data-k="name" value="${esc(x.name)}"></label>${pf || cup ? `<label>${pick[1]}<select ${at} data-k="${pick[0]}">${opts(pick[2], x[pick[0]])}</select></label>` : ''}<label>빈 무게 (g)<input type="number" inputmode="decimal" step="0.1" ${at} data-k="g" value="${esc(x.g || '')}" placeholder="등록 전"></label><div class="acts2"><button class="btn" data-act="kit-now" ${at}>지금 저울 무게로</button>${pf || cup ? `<button class="link" data-act="kit-del" ${at}>삭제</button>` : ''}</div></div>`; }).join('')
+    + (close ? `<p class="tip">${pf ? '빈 무게가 거의 같은 조합이 있어 헷갈릴 수 있어요. 다르게 알아보면 추출 화면에서 바로 고를 수 있어요.' : '무게가 거의 같은 컵이 있어 서로 헷갈릴 수 있어요.'}</p>` : '')
+    + (pf || cup ? `<div class="acts2"><button class="btn" data-act="kit-add" data-kit="${key}">${pf ? '포터필터 추가' : '컵 추가'}</button></div>` : '');
 }
 // 저울에 가만히 올려 둔 물건의 무게. 재는 중이던 순서는 저울을 비우면 처음부터 다시 시작한다
 function onScale(min) {
   const w = flow.load; if (!following() || !flow.still || w < min) return null;
   flow.reset(true); got = {}; flow.load = w; flow.still = true; return r1(w);
 }
+const knownText = () => { const all = combos(), n = all.filter(c => c.g).length; return n === all.length ? `조합 ${n}가지를 모두 알아볼 수 있어요.` : `조합 ${all.length}가지 중 ${n}가지를 알아볼 수 있어요.`; };
 function renderGear() {
   const card = (role, title) => { const d = gear[role]; return `<div class="dev${d.status === 'on' ? ' on' : ''}" id="dev-${role}"><h3>${title}</h3><div class="val" data-live="${role}">–</div><p class="mute" data-info="${role}"></p><div>${d.status === 'on' ? `<button class="link" data-act="off" data-id="${role}">연결 끊기</button>${role === 'scale' ? ' <button class="link" data-act="tare" style="margin-left:20px">영점</button> <button class="link" data-act="stay" style="margin-left:20px">30분 뒤 꺼지게</button>' : ''}` : ''}</div></div>`; };
   const su = db.settings;
@@ -492,7 +512,7 @@ function renderGear() {
   <div class="block"><h3>연결 확인</h3><div><ul class="checks" id="checks"></ul><div class="acts2"><button class="btn" data-act="copy-test">결과 복사</button></div><details><summary>받은 신호 보기</summary><pre id="raw"></pre></details></div></div>
   <div class="block"><h3>저울 순서</h3><div><label class="check">저울에 올리는 순서를 따라가며 기록<input type="checkbox" data-seq="follow"${su.follow !== false ? ' checked' : ''}></label>
     ${su.follow !== false ? `<label class="check">도징 컵으로 원두 재기<input type="checkbox" data-seq="seqDose"${su.seqDose !== false ? ' checked' : ''}></label><label class="check">커피 담은 포터필터 재기<input type="checkbox" data-seq="seqPf"${su.seqPf !== false ? ' checked' : ''}></label>
-    ${su.seqPf !== false ? `<p class="tip">포터필터마다 빈 무게를 등록하면 어느 것인지 알아보고 담긴 커피 양을 계산해요. 순서 중에 잴 때와 똑같이 끼우고, 커피만 뺀 상태로 재세요. 저울에서 기울면 받침대에 올리고, 두 번 모두 받침대째 재면 돼요.</p>${kitRows('pf')}` : ''}` : '<p class="tip">끄면 직접 입력한 값과 목표 곡선을 따라 안내해요.</p>'}</div></div>
+    ${su.seqPf !== false ? `<p class="tip">포터필터와 바스켓을 따로 재 두면, 어떻게 바꿔 끼워도 어떤 조합인지 알아보고 담긴 커피 양을 계산해요. 퍽스크린은 빼고 재세요. 포터필터가 저울에서 기울어 받침대를 쓴다면, 등록할 때와 커피를 담아 잴 때 모두 받침대째 재면 돼요.</p><h4>포터필터</h4>${kitRows('pf')}<h4>바스켓</h4>${kitRows('baskets')}<p class="tip" id="known">${knownText()}</p>` : ''}` : '<p class="tip">끄면 직접 입력한 값과 목표 곡선을 따라 안내해요.</p>'}</div></div>
   ${su.follow !== false ? `<div class="block"><h3>내 컵</h3><div><p class="tip">컵을 하나씩 저울에 올리고 컵 추가를 누르세요. 다음부터는 무게로 알아봐요. 도징 컵도 등록하면 원두를 미리 담아 올려도 원두 양을 계산해요.</p>${kitRows('cups')}</div></div>` : ''}
   <div class="block"><h3>그라인더 한 단계</h3><div>${db.grinders.map((g, i) => `<div class="two"><label>${esc(g.name)}<input id="g-step-${i}" data-grinder="${i}" data-k="step" type="number" inputmode="decimal" step="any" min="0.01" value="${esc(g.step)}"></label><label>곱게 가려면<select id="g-finer-${i}" data-grinder="${i}" data-k="finer">${opts([['down', '숫자를 줄인다'], ['up', '숫자를 늘린다']], g.finer)}</select></label></div>`).join('')}<p class="tip">맛 제안이 분쇄도를 바꿀 때 한 번에 움직일 크기예요.</p></div></div>
   <div class="block"><h3>화면</h3><div><label>밝기<select id="o-look" data-opt="look" style="max-width:240px">${opts([['auto', '아이패드 설정 따르기'], ['light', '밝게'], ['dark', '어둡게']], su.look || 'auto')}</select></label></div></div>
@@ -534,10 +554,10 @@ const acts = {
   talk: () => { talkId = shotId; location.hash = '#coach'; },
   connect: () => connect(false), 'connect-any': () => connect(true), sim: () => arm(true), arm: () => { if (!following()) return arm(false); run.follow = true; flow.glass = null; got.cup = null; flow.tare(flow.load); arm(false).then(() => flow.zeroed()); }, start, cancel, stop: () => stop(now() - run.t0),
   'seq-skip': () => { flow.skip(); strip(); }, 'seq-reset': () => { flow.reset(flow.load > 5); got = {}; strip(); },
-  'kit-now': el => { const { kit: key, i } = el.dataset, x = kit()[key][+i], w = onScale(key === 'pf' ? 100 : 15); if (w == null) return toast(following() ? '저울을 비웠다가 빈 채로 올리고, 숫자가 멈추면 눌러 주세요.' : '저울을 먼저 연결해 주세요.'); x.g = w; flowUse(); persist(); renderGear(); toast(`${x.name} ${w}g으로 등록했어요.`); },
-  'kit-add': el => { const key = el.dataset.kit, list = kit()[key], w = onScale(key === 'pf' ? 100 : 15); list.push(key === 'pf' ? { id: uid(), name: `포터필터 ${list.length + 1}`, basketId: db.setup.basketId, g: w } : { id: uid(), name: `컵 ${list.length + 1}`, kind: 'drink', g: w }); flowUse(); persist(); renderGear(); toast(w == null ? '칸을 추가했어요. 이름과 무게를 적어 주세요.' : `${w}g으로 추가했어요. 이름을 적어 주세요.`); },
+  'kit-now': el => { const { kit: key, i } = el.dataset, x = listOf(key)[+i], w = onScale(LEAST[key]); if (w == null) return toast(following() ? '저울을 비웠다가 빈 채로 올리고, 숫자가 멈추면 눌러 주세요.' : '저울을 먼저 연결해 주세요.'); x.g = w; flowUse(); persist(); renderGear(); toast(`${x.name} ${w}g으로 등록했어요.`); },
+  'kit-add': el => { const key = el.dataset.kit, list = listOf(key), w = onScale(LEAST[key]); list.push(key === 'pf' ? { id: uid(), name: `포터필터 ${list.length + 1}`, basketId: '', g: w } : { id: uid(), name: `컵 ${list.length + 1}`, kind: 'drink', g: w }); flowUse(); persist(); renderGear(); toast(w == null ? '칸을 추가했어요. 이름과 무게를 적어 주세요.' : `${w}g으로 추가했어요. 이름을 적어 주세요.`); },
   'kit-del': el => { const { kit: key, i } = el.dataset, list = kit()[key], [x] = list.splice(+i, 1), re = () => { flowUse(); persist(); if (view === 'gear') renderGear(); }; re(); toast(`${x.name}을(를) 지웠어요.`, () => { list.splice(+i, 0, x); re(); }); },
-  'pf-swap': () => { const was = { id: got.pfId, g: got.grounds }, m = got.alt; got.alt = was; usePf(m); persist(); renderSetup(); strip(); },
+  'pf-swap': el => { const m = got.alts.find(a => a.id === el.dataset.id); got.alts = [{ id: got.pfId, g: got.grounds }, ...got.alts.filter(a => a !== m)]; usePf(m); persist(); renderSetup(); strip(); },
   'name-cup': () => { $('dlg-form').innerHTML = `<h3>컵 이름 붙이기</h3><p class="tip">빈 무게 ${n1(by(db.shots, shotId).measured.glass)}g으로 기억해 두고, 다음부터 알아볼게요.</p><label>이름<input id="cn" required placeholder="예: 흰색 데미타세"></label><div class="acts2"><button class="btn main" type="submit">저장</button><button class="btn" type="button" data-act="close">취소</button></div>`; $('dlg-form').dataset.kind = 'cup'; $('dlg').showModal(); },
   stay: async () => toast(gear.live('scale') && await gear.write('scale', CMD.offAfter30) ? '저울에 30분 자동 꺼짐을 보냈어요.' : '저울에 보내지 못했어요. 연결을 확인해 주세요.'),
   'use-did': () => { const s = by(db.shots, shotId), d = measure(s), r = { ...s.recipe, ...d, id: uid(), name: `${when(s.at)} 내 추출` }; db.recipes.push(r); useShot({ setup: s.setup, recipe: r }); toast('실제로 한 추출을 레시피로 저장하고 골라 뒀어요.'); },
@@ -571,7 +591,7 @@ document.addEventListener('change', e => {
   else if (d.filter) { filter[d.filter] = el.type === 'checkbox' ? el.checked : el.value; renderLog(); }
   else if (d.grinder) { const g = db.grinders[+d.grinder]; if (d.k === 'step') { const v = parseFloat(el.value); if (v > 0) g.step = v; else el.value = g.step; } else g.finer = el.value; persist(); }
   else if (d.seq) { db.settings[d.seq] = el.checked; flowUse(); flow.reset(); got = {}; persist(); renderGear(); }
-  else if (d.kit) { const x = kit()[d.kit][+d.i]; if (d.k === 'g') { const v = parseFloat(el.value); x.g = v >= (d.kit === 'pf' ? 100 : 5) && v < 3000 ? r1(v) : null; el.value = x.g || ''; } else x[d.k] = el.value.trim() || x[d.k]; flowUse(); persist(); }
+  else if (d.kit) { const x = listOf(d.kit)[+d.i]; if (d.k === 'g') { const v = parseFloat(el.value); x.g = v >= LEAST[d.kit] && v < 3000 ? r1(v) : null; el.value = x.g || ''; } else x[d.k] = d.k === 'basketId' ? el.value : el.value.trim() || x[d.k]; flowUse(); persist(); if ($('known')) $('known').textContent = knownText(); }
   else if (d.opt) { if (el.type === 'checkbox') db.settings[d.opt] = el.checked; else if (d.opt === 'look') { db.settings.look = el.value; look(); } else { const v = parseFloat(el.value); if (v >= 0 && v <= 10) db.settings.drip = v; else el.value = db.settings.drip; } persist(); }
 });
 

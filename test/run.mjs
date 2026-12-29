@@ -111,10 +111,14 @@ ok('담긴 커피 계산과 포터필터 알아채기', () => {
   const A = { id: 'a', g: 502 }, B = { id: 'b', g: 510 };
   assert.deepEqual(grounds(520, [A], 'a', 18.2), { id: 'a', g: 18 }); assert.deepEqual(grounds(528, [A, B], 'a', 18.2), { id: 'b', g: 18 }); assert.deepEqual(grounds(520, [A, B], 'b', 18.2), { id: 'a', g: 18 });
   assert.deepEqual(grounds(545, [A], 'a', 18.2), { g: null, off: 43 }); assert.equal(grounds(520, [{ id: 'a', g: null }], 'a', 18.2).g, null);
-  assert.deepEqual(grounds(520, [A, { id: 'c', g: 502.8 }], 'a', 18), { id: 'a', g: 18, alt: { id: 'c', g: 17.2 } }); assert.equal(grounds(520, [A, { id: 'c', g: 503.2 }], 'c', 18).id, 'a'); // 비슷하면 지금 것, 차이가 나면 원두에 가까운 것
+  assert.deepEqual(grounds(520, [A, { id: 'c', g: 502.8 }], 'a', 18), { id: 'a', g: 18, alts: [{ id: 'c', g: 17.2 }] }); assert.equal(grounds(520, [A, { id: 'c', g: 503.2 }], 'c', 18).id, 'a'); // 비슷하면 지금 것, 차이가 나면 원두에 가까운 것
   assert.equal(grounds(520, [A, { id: 'c', g: 507 }], 'c', null, 18).id, 'a');
 });
-const mine = { pfs: [{ id: 'a', g: 502 }, { id: 'b', g: 530 }], cups: [{ id: 'd', g: 82, kind: 'dose' }, { id: 'x', g: 160, kind: 'drink' }, { id: 'y', g: 163, kind: 'drink' }] };
+ok('저울 순서: 빈 도징 컵을 잠깐 내려놓거나 퍽스크린을 얹어도 그대로', () => {
+  const o = scale().sec(1).sec(1.5, 82).sec(1.5, 100).sec(1.8, 0).sec(1.5, 82); assert.equal(o.f.step, 'beans'); o.sec(1.8, 0); assert.equal(o.f.step, 'pf'); near(o.f.beans, 18);
+  o.sec(1.5, 520).sec(1.5, 535); assert.equal(o.f.step, 'lift'); assert.ok(/^pf53/.test(o.ev[o.ev.length - 1])); o.sec(1.8, 0); assert.equal(o.f.step, 'glass'); o.sec(1.5, 82); assert.equal(o.f.step, 'glass'); o.sec(1.5, 0).sec(1.5, 160); assert.equal(o.f.step, 'ready');
+});
+const mine = { pfAll: true, pfs: [{ id: 'a', g: 502 }, { id: 'b', g: 530 }], cups: [{ id: 'd', g: 82, kind: 'dose' }, { id: 'x', g: 160, kind: 'drink' }, { id: 'y', g: 163, kind: 'drink' }] };
 ok('컵을 무게로 알아본다', () => {
   let last; const go = (use, ...w) => { const o = scale(use).sec(1); const t = o.f.toGlass.bind(o.f); o.f.toGlass = L => (last = t(L)); w.forEach(x => o.sec(1.8, x)); return o; };
   let o = go(mine, 100.2); assert.equal(o.f.step, 'beans'); near(o.f.beans, 18.2); // 도징 컵에 원두를 미리 담아 옴
