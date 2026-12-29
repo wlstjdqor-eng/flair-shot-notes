@@ -123,9 +123,13 @@ export class Gear {
   async tare() {
     this.offset = 0;
     if (!this.live('scale')) return;
+    const before = this.weight;
     await this.write('scale', CMD.tare);
-    await new Promise(r => setTimeout(r, 900));
-    this.offset = Math.abs(this.weight) > 0.3 ? this.weight : 0;
+    for (let i = 0; i < 18; i++) {
+      await new Promise(r => setTimeout(r, 50));
+      if (Math.abs(before) > 0.3 && Math.abs(this.weight) < Math.abs(before) * 0.5) return; // 저울이 영점을 잡았다
+    }
+    this.offset = Math.abs(before) > 0.3 ? before : 0; // 기다리는 사이 담긴 원두까지 빼지 않도록 명령 전 무게를 쓴다
   }
   read() {
     return {

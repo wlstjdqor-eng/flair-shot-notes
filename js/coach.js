@@ -14,6 +14,19 @@ export function guideP(r, t) {
   const main = Math.max(1, r.total - r.piT - r.ramp), k = Math.min(1, (t - r.piT - r.ramp) / main);
   return r.holdP + (r.endP - r.holdP) * k;
 }
+// 실제로 누른 압력 곡선에서 적시기, 가압, 유지, 끝 압력을 읽어 낸다. 압력 기록이 없으면 null
+const mid = a => { const b = [...a].sort((x, y) => x - y); return b.length ? b[b.length >> 1] : null; };
+export function measure({ data: { t, p }, endT, finalW }) {
+  const ix = t.map((_, i) => i).filter(i => p[i] != null && t[i] <= endT); if (ix.length < 20) return null;
+  const top = Math.max(...ix.map(i => p[i])); if (top < 2) return null;
+  const holdP = mid(ix.filter(i => p[i] >= top * 0.85).map(i => p[i])), full = ix.find(i => p[i] >= holdP * 0.92), half = ix.find(i => p[i] >= holdP * 0.6);
+  const soak = ix.filter(i => t[i] >= 1 && t[i] <= t[half] - 1).map(i => p[i]), piP = t[half] >= 4 && soak.length > 4 ? mid(soak) : 0;
+  let from = ix[0]; if (piP) for (const i of ix) { if (i >= half) break; if (p[i] <= piP + (holdP - piP) * 0.12) from = i; }
+  // 레버를 놓아 압력이 빠르게 떨어지기 직전의 압력
+  let rel = ix[ix.length - 1]; while (rel > full && !(p[rel] >= holdP * 0.45)) rel--;
+  const last = ix.filter(i => i >= full && t[i] >= t[rel] - 2.5 && t[i] <= t[rel] - 0.6).map(i => p[i]);
+  return { piP: r1(piP), piT: piP ? Math.round(t[from]) : 0, ramp: Math.max(1, Math.round(t[full] - (piP ? t[from] : 0))), holdP: r1(holdP), endP: r1(mid(last) ?? holdP), total: Math.round(endT), ...(finalW != null ? { yield: Math.round(finalW) } : {}) };
+}
 export function phase(r, t) { return t < r.piT ? 'pi' : t < r.piT + r.ramp ? 'ramp' : 'hold'; }
 
 const mean = a => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
@@ -59,6 +72,12 @@ const FIELDS = [
 ];
 export function diff(prev, cur) {
   if (!prev) return [];
+  // 둘 다 압력 기록이 있으면 설정이 아니라 실제로 한 추출을 견준다
+  const A = measure(prev), B = measure(cur);
+  if (A && B) {
+    const did = [['프리인퓨전', 'piT', '초', 2], ['가압 시간', 'ramp', '초', 2], ['유지 압력', 'holdP', '바', 0.5], ['끝 압력', 'endP', '바', 0.8], ['추출량', 'yield', 'g', 2]];
+    return [...FIELDS.slice(0, 5).filter(([, g]) => String(g(prev)) !== String(g(cur))).map(([n, g, u = '']) => `${n} ${g(prev)}${u} → ${g(cur)}${u}`), ...did.filter(([, k, , min]) => A[k] != null && B[k] != null && Math.abs(A[k] - B[k]) >= min).map(([n, k, u]) => `${n} ${A[k]}${u} → ${B[k]}${u}`)];
+  }
   return FIELDS.filter(([, g]) => String(g(prev)) !== String(g(cur))).map(([n, g, u = '']) => `${n} ${g(prev)}${u} → ${g(cur)}${u}`);
 }
 

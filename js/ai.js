@@ -1,7 +1,7 @@
 // Claude 코치. 로그인한 Claude 계정(요금제) 안에서만 쓴다. API 키는 쓰지 않는다.
 // 1) 이 앱을 직접 열었을 때: 질문을 채운 Claude를 열고, 답을 복사해 돌아오면 읽어 들인다
 // 2) claude.ai 안의 미리보기로 열었을 때: 화면 안에서 바로 답을 받는다
-import { analyze, diff } from './coach.js';
+import { analyze, diff, measure } from './coach.js';
 export const embedded = () => !!(globalThis.window && window.claude && window.claude.use);
 
 // Claude가 바꾸자고 할 수 있는 항목과 허용 범위. 범위를 벗어난 제안은 적용하지 않는다.
@@ -16,6 +16,7 @@ const system = (rule, none) => `당신은 수동 레버 머신 플레어 58로 �
 
 데이터 읽는 법:
 - 총 시간은 압력이 오르기 시작한 때부터이며 적시기(프리인퓨전)를 포함합니다.
+- "설정"은 목표이고 "실제"는 저울과 압력계로 잰, 사용자가 실제로 한 추출입니다. 둘이 다르면 실제를 기준으로 판단합니다.
 - 물 온도는 주전자에서 붓는 물의 온도입니다. 예열 단계는 추출 헤드 온도로, 3단계가 가장 뜨겁습니다.
 - 유량 급증은 압력이 그대로인데 유량이 갑자기 뛴 순간입니다. 채널링일 가능성이 있을 뿐 확정은 아니며, 사용자가 눈으로 본 물총을 더 믿습니다.
 - "예시" 또는 "시연"이라고 적힌 샷은 실제로 내린 샷이 아닙니다. 그런 샷뿐이면 그렇다고 말합니다.
@@ -33,11 +34,17 @@ const TAG = `맨 마지막 줄에 "[적용] 항목=값" 한 줄을 씁니다. �
 
 const v = (x, u = '') => (x == null ? '기록 없음' : `${Math.round(x * 10) / 10}${u}`);
 const BAL = ['찌르는 신맛', '살짝 심', '균형', '살짝 씀', '씀'], BODY = ['묽음', '살짝 묽음', '적당', '살짝 진함', '진함'], SPURT = ['없음', '조금', '많음'];
+// 저울과 압력계로 잰, 사용자가 실제로 한 추출
+function didLine(s) {
+  const d = measure(s), m = s.measured || {};
+  return [m.beans && `원두 ${m.beans}g`, m.grounds && `담긴 커피 ${m.grounds}g`, d && `적시기 ${d.piP}바 ${d.piT}초, 가압 ${d.ramp}초, 유지 ${d.holdP}바, 끝 ${d.endP}바`].filter(Boolean).join(', ');
+}
 function describe(s, prev, names) {
   const a = analyze(s), T = s.taste || {}, u = s.setup, r = s.recipe, d = new Date(s.at);
   const taste = [T.overall != null && `총점 ${T.overall}/5`, T.balance != null && BAL[T.balance + 2], T.body != null && `농도 ${BODY[T.body + 2]}`, T.aroma != null && `향 ${T.aroma}/5`, T.spurt != null && `물총 ${SPURT[T.spurt]}`, T.notes && T.notes.length && `느낀 맛 ${T.notes.join(', ')}`, T.memo && `메모 "${T.memo.slice(0, 300)}"`].filter(Boolean).join(', ');
   return [`${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}시${s.example ? ' [예시]' : s.demo ? ' [시연]' : ''} · ${names.bean(u.beanId)} · ${names.basket(u.basketId)}${u.paper ? '+종이필터' : ''} · ${names.grinder(u.grinderId)} ${u.grind}`,
     `  설정: 도징 ${u.dose}g, 물 ${u.water}℃, 예열 ${u.preheat}단계, 적시기 ${r.piP}바 ${r.piT}초, 가압 ${r.ramp}초, 유지 ${r.holdP}바, 끝 ${r.endP}바, 목표 ${r.yield}g/${r.total}초`,
+    didLine(s) && `  실제: ${didLine(s)}`,
     `  결과: ${v(s.endT, '초')}, ${v(s.finalW, 'g')}, 첫 방울 ${v(a.firstDrop, '초')}, 평균 압력 ${v(a.avgP, '바')}, 평균 유량 ${v(a.avgF, 'g/초')}, 유량 급증 ${a.flags.length ? a.flags.map(t => Math.round(t) + '초').join(', ') : '없음'}`,
     `  맛: ${taste || '기록 없음'}`, prev ? `  직전 샷에서 바꾼 것: ${diff(prev, s).join(', ') || '없음'}` : ''].filter(Boolean).join('\n');
 }
@@ -109,7 +116,7 @@ export const forPaste = (question, data) => `${system(TAG, '마지막 줄은 [�
 // 주소에 담는 짧은 질문. 주소가 너무 길면 열리지 않을 수 있어 최근 샷부터 들어가는 만큼만 담는다.
 const LIMIT = 6000;
 function brief(s, names) {
-  const a = analyze(s), T = s.taste || {}, u = s.setup, r = s.recipe, d = new Date(s.at);
+  const a = analyze(s), T = s.taste || {}, u = s.setup, r = { ...s.recipe, ...measure(s) }, d = new Date(s.at);
   const taste = [T.overall != null && `${T.overall}/5`, T.balance != null && BAL[T.balance + 2], T.body && BODY[T.body + 2], T.spurt != null && `물총 ${SPURT[T.spurt]}`, ...(T.notes || []), T.memo && `"${T.memo.slice(0, 40)}"`].filter(Boolean).join(' ');
   return `${d.getMonth() + 1}/${d.getDate()}${s.example || s.demo ? '(예시)' : ''} ${names.basket(u.basketId)}${u.paper ? '+종이' : ''} 분쇄${u.grind} ${u.dose}g>${v(s.finalW)}g ${v(s.endT)}초 ${u.water}℃ 예열${u.preheat} | 적시기${r.piP}바${r.piT}초 가압${r.ramp}초 유지${r.holdP} 끝${r.endP} | 첫방울${v(a.firstDrop)}초 ${v(a.avgF)}g/s 급증${a.flags.length ? a.flags.map(t => Math.round(t)).join(',') + '초' : '없음'} | ${taste || '맛 기록 없음'}`;
 }
