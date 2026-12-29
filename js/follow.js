@@ -4,6 +4,10 @@
 const r1 = x => Math.round(x * 10) / 10;
 export const NAMES = { cup: '원두', beans: '원두', pf: '포터필터', lift: '포터필터', glass: '컵' };
 
+// 등록한 무게 가운데 가장 가까운 것. 물기 등을 생각해 2g까지 같은 것으로 본다
+export const nearest = (list, g, tol = 2) => (list || []).filter(x => x.g > 0 && Math.abs(x.g - g) <= tol).sort((a, b) => Math.abs(a.g - g) - Math.abs(b.g - g))[0] || null;
+
+// use: {dose, pf: 단계를 쓸지, pfs: [{id, g}] 빈 포터필터, cups: [{id, g, kind: 'drink'|'dose'}]}
 export class Follow {
   constructor(use = {}) { this.use = use; this.empty = null; this.reset(); }
   first() { return this.use.dose === false ? (this.use.pf === false ? 'glass' : 'pf') : 'cup'; }
@@ -15,6 +19,10 @@ export class Follow {
   // 영점을 잡은 뒤 호출. 저울 눈금 0 = 지금 올라가 있는 무게
   zeroed() { this.empty = -this.tareLoad; this.win = []; this.hold = false; }
   tare(load, type) { this.tareLoad = load; this.hold = true; this.win = []; return { type }; }
+  isPf(L) { return (this.use.pfs || []).some(p => p.g > 0 && L > p.g - 2 && L < p.g + 30); }
+  drink(L) { const c = nearest(this.use.cups, L); return c && c.kind !== 'dose' && !this.isPf(L) ? c : null; }
+  toPf(L) { this.pf = r1(L); this.go('lift'); return { type: 'pf', total: this.pf }; }
+  toGlass(L) { this.glass = r1(L); const c = this.drink(L); this.go('ready'); return { ...this.tare(L, 'glass'), g: this.glass, cup: c && c.id }; }
   net() { return this.step === 'beans' ? this.load - this.cup : this.load; }
 
   // 저울이 다시 연결되면 눈금 기준이 바뀌었을 수 있다
@@ -52,9 +60,14 @@ export class Follow {
     if (this.step === 'lift') { if (this.low >= 2) { this.go('glass'); return { type: 'step' }; } if (still && L > this.pf + 0.3) { this.pf = r1(L); return { type: 'pf', total: this.pf }; } return null; }
     if (!still) return null;
     const cupBack = this.cup != null && L > this.cup - 1.5 && L < this.cup + 30;
-    if (this.step === 'cup' && L >= 350 && this.use.pf !== false) { this.pf = r1(L); this.go('lift'); return { type: 'pf', total: this.pf }; } // 원두를 재지 않고 바로 포터필터
+    const doses = (this.use.cups || []).filter(c => c.kind === 'dose' && c.g > 0), pfs = (this.use.pfs || []);
     if (this.step === 'cup' && L > 5) {
-      if (cupBack && L > this.cup + 5) { this.beans = r1(L - this.cup); this.go('beans'); return { type: 'step' }; } // 컵을 들고 원두를 담아 온 경우
+      if (this.use.pf !== false && (L >= 350 || this.isPf(L))) return this.toPf(L); // 원두를 재지 않고 바로 포터필터
+      // 아는 잔이면 원두와 포터필터를 건너뛴 것. 도징 컵을 등록해 둔 때만 확신할 수 있다
+      if (doses.length && this.drink(L)) return this.toGlass(L);
+      const full = !cupBack && !nearest(this.use.cups, L) && doses.find(c => L - c.g >= 8 && L - c.g <= 30);
+      if (full) this.cup = full.g;
+      if (full || cupBack && L > this.cup + 5) { this.beans = r1(L - this.cup); this.go('beans'); return { type: 'step' }; } // 컵에 원두를 담아 온 경우
       this.cup = L; this.go('beans'); return this.tare(L, 'tare');
     }
     if (this.step === 'pf') {
@@ -64,11 +77,14 @@ export class Follow {
         if (this.beans != null && Math.abs(g - this.beans) >= 1) { this.beans = r1(g); return { type: 'beans', g: this.beans }; }
         return null;
       }
-      if (L >= 100) { this.pf = r1(L); this.go('lift'); return { type: 'pf', total: this.pf }; }
+      if (this.drink(L)) return this.toGlass(L);
+      const known = pfs.length > 0 && pfs.every(p => p.g > 0), min = known ? Math.min(...pfs.map(p => p.g)) - 5 : 100;
+      if (L >= min) return this.toPf(L);
     }
     if (this.step === 'glass' && L >= 15) {
-      if (this.pf != null && Math.abs(L - this.pf) < 5) { this.pf = r1(L); this.go('lift'); return { type: 'pf', total: this.pf }; }
-      this.glass = r1(L); this.go('ready'); return this.tare(L, 'glass');
+      if (this.pf != null && Math.abs(L - this.pf) < 5) return this.toPf(L);
+      const c = nearest(this.use.cups, L); if (c && c.kind === 'dose') return null; // 도징 컵을 잠깐 올린 것
+      return this.toGlass(L);
     }
     return null;
   }
@@ -76,11 +92,12 @@ export class Follow {
   glassGone(w) { this.low = this.glass != null && w != null && w < -this.glass * 0.5 ? this.low + 1 : 0; return this.low >= 2; }
 }
 
-// 포터필터 무게에서 담긴 커피 양을 구한다. empties: 바스켓별 빈 포터필터 무게
-export function grounds(total, empties, basketId, beans) {
-  const calc = id => (empties[id] > 0 ? r1(total - empties[id]) : null), fits = g => g != null && (beans != null ? Math.abs(g - beans) <= 1.5 : g >= 12 && g <= 24);
-  const cur = calc(basketId); if (cur == null && !Object.values(empties).some(x => x > 0)) return { g: null };
-  if (fits(cur)) return { g: cur, basketId };
-  const other = beans != null && Object.keys(empties).find(id => id !== basketId && fits(calc(id)));
-  return other ? { g: calc(other), basketId: other } : { g: null, off: cur };
+// 포터필터 무게에서 어떤 포터필터인지, 커피가 얼마나 담겼는지 구한다. pfs: [{id, g: 빈 무게}], cur: 지금 고른 것, near: 원두를 재지 않았을 때 견줄 양
+// alt: 무게가 비슷해 헷갈릴 수 있는 다른 포터필터
+export function grounds(total, pfs, cur, beans, near = 18) {
+  const known = pfs.filter(p => p.g > 0).map(p => ({ id: p.id, g: r1(total - p.g) })), want = beans ?? near;
+  const fit = known.filter(x => (beans != null ? Math.abs(x.g - beans) <= 1.5 : x.g >= 12 && x.g <= 24)).sort((a, b) => Math.abs(a.g - want) - Math.abs(b.g - want));
+  if (!fit.length) return { g: null, off: known.length ? (known.find(x => x.id === cur) || known[0]).g : undefined };
+  const same = fit.find(x => x.id === cur), best = same && Math.abs(same.g - want) - Math.abs(fit[0].g - want) < 0.5 ? same : fit[0], alt = fit.find(x => x !== best);
+  return { ...best, ...(alt ? { alt } : {}) };
 }

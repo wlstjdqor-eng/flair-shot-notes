@@ -8,6 +8,7 @@ const xor = b => b.reduce((a, x) => a ^ x, 0);
 export const withSum = arr => new Uint8Array([...arr, xor(arr)]);
 export const CMD = {
   tare: withSum([0x03, 0x0a, 0x01, 0, 0]),
+  offAfter30: withSum([0x03, 0x0a, 0x03, 0, 0x1e]), // 자동 꺼짐 30분(가장 긴 값)
   emStart: withSum([0x02, 0x0c, 0x01, 0, 0, 0]),
   emStop: withSum([0x02, 0x0c, 0x00, 0, 0, 0]),
 };
@@ -127,8 +128,10 @@ export class Gear {
     await this.write('scale', CMD.tare);
     for (let i = 0; i < 18; i++) {
       await new Promise(r => setTimeout(r, 50));
-      if (Math.abs(before) > 0.3 && Math.abs(this.weight) < Math.abs(before) * 0.5) return; // 저울이 영점을 잡았다
+      if (Math.abs(before) > 0.3 && Math.abs(this.weight) < Math.abs(before) * 0.5) { this.missed = false; return; } // 저울이 영점을 잡았다
     }
+    // 자동 모드로 추출 중이거나 끝난 뒤에는 저울이 영점 명령을 무시한다(부쿠 규격)
+    if (Math.abs(before) > 0.3) this.missed = true;
     this.offset = Math.abs(before) > 0.3 ? before : 0; // 기다리는 사이 담긴 원두까지 빼지 않도록 명령 전 무게를 쓴다
   }
   read() {

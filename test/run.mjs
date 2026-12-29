@@ -107,9 +107,20 @@ ok('저울 순서: 껐다 켜도 이어진다', () => { const o = scale().sec(1)
 ok('저울 순서: 다른 화면에 다녀와도 컵과 원두를 잃지 않는다', () => { const o = scale().sec(1).sec(1.5, 82).sec(1.5, 100); o.t += 40; o.sec(1.5); assert.equal(o.f.step, 'beans'); near(o.f.beans, 18); near(o.f.load, 100); });
 ok('저울 순서: 비우면 저절로 0으로 돌아가 영점을 눌러도 틀어지지 않는다', () => { const o = scale().sec(1).sec(1.5, 82).sec(1.5, 100).sec(3, 0); assert.ok(o.ev.includes('zero')); near(o.off, 0); o.press().sec(2); assert.equal(o.f.step, 'pf'); o.sec(1.5, 520); near(o.f.pf, 520); });
 ok('저울 순서: 원두를 재지 않고 바로 포터필터', () => { const o = scale().sec(1).sec(1.5, 520); assert.equal(o.f.step, 'lift'); near(o.f.pf, 520); });
-ok('담긴 커피 계산과 바스켓 알아채기', () => {
-  assert.deepEqual(grounds(520, { flat: 502 }, 'flat', 18.2), { g: 18, basketId: 'flat' }); assert.deepEqual(grounds(520, { flat: 510, convex: 502.1 }, 'flat', 18.2), { g: 17.9, basketId: 'convex' });
-  assert.deepEqual(grounds(545, { flat: 502 }, 'flat', 18.2), { g: null, off: 43 }); assert.deepEqual(grounds(520, {}, 'flat', 18.2), { g: null });
+ok('담긴 커피 계산과 포터필터 알아채기', () => {
+  const A = { id: 'a', g: 502 }, B = { id: 'b', g: 510 };
+  assert.deepEqual(grounds(520, [A], 'a', 18.2), { id: 'a', g: 18 }); assert.deepEqual(grounds(528, [A, B], 'a', 18.2), { id: 'b', g: 18 }); assert.deepEqual(grounds(520, [A, B], 'b', 18.2), { id: 'a', g: 18 });
+  assert.deepEqual(grounds(545, [A], 'a', 18.2), { g: null, off: 43 }); assert.equal(grounds(520, [{ id: 'a', g: null }], 'a', 18.2).g, null);
+  assert.deepEqual(grounds(520, [A, { id: 'c', g: 502.8 }], 'a', 18), { id: 'a', g: 18, alt: { id: 'c', g: 17.2 } }); assert.equal(grounds(520, [A, { id: 'c', g: 503.2 }], 'c', 18).id, 'a'); // 비슷하면 지금 것, 차이가 나면 원두에 가까운 것
+  assert.equal(grounds(520, [A, { id: 'c', g: 507 }], 'c', null, 18).id, 'a');
+});
+const mine = { pfs: [{ id: 'a', g: 502 }, { id: 'b', g: 530 }], cups: [{ id: 'd', g: 82, kind: 'dose' }, { id: 'x', g: 160, kind: 'drink' }, { id: 'y', g: 163, kind: 'drink' }] };
+ok('컵을 무게로 알아본다', () => {
+  let last; const go = (use, ...w) => { const o = scale(use).sec(1); const t = o.f.toGlass.bind(o.f); o.f.toGlass = L => (last = t(L)); w.forEach(x => o.sec(1.8, x)); return o; };
+  let o = go(mine, 100.2); assert.equal(o.f.step, 'beans'); near(o.f.beans, 18.2); // 도징 컵에 원두를 미리 담아 옴
+  o = go(mine, 82, 100, 0, 520, 0, 162.6); assert.equal(o.f.step, 'ready'); assert.equal(last.cup, 'y'); o = go(mine, 82, 100, 0, 160.4); assert.equal(o.f.step, 'ready'); assert.equal(last.cup, 'x'); // 포터필터를 건너뜀
+  o = go(mine, 160); assert.equal(o.f.step, 'ready'); o = go({ cups: [{ id: 'x', g: 160, kind: 'drink' }] }, 160); assert.equal(o.f.step, 'beans');
+  o = go(mine, 82, 100, 0, 240); assert.equal(o.f.step, 'pf'); o.sec(1.8, 0).sec(1.8, 548); assert.equal(o.f.step, 'lift'); o.sec(1.8, 0).sec(1.8, 82); assert.equal(o.f.step, 'glass'); o.sec(1.8, 0).sec(1.8, 240); assert.equal(o.f.step, 'ready'); assert.equal(last.cup, null);
 });
 ok('실제로 한 추출 읽기', () => {
   const { measure, simShot } = coachMod;
