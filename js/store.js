@@ -1,0 +1,54 @@
+// 이 기기 안에만 저장 (localStorage). 백업은 글자로 내보내고 다시 붙여 넣는다.
+import { RECIPES, simShot } from './coach.js';
+const KEY = 'flair-shot-notes-1';
+const day = 864e5;
+export const localDate = (ms = Date.now()) => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+
+function seed() {
+  const s = {
+    v: 1, scale: 2,
+    settings: { beep: true, look: 'auto', auto: true, drip: 1.6, ghost: true },
+    grinders: [{ id: 'domus', name: 'WPM 도무스', step: 0.2, finer: 'down' }, { id: 'c40', name: '코만단테 C40', step: 1, finer: 'down' }],
+    baskets: [{ id: 'convex', name: '아이카페 가변직경 18g', convex: true }, { id: 'flat', name: '일반 18g' }],
+    beans: [{ id: 'ex-bean', name: '예시 블렌드', roaster: '', level: '중약배전', roast: localDate(Date.now() - 12 * day), cup: '딸기, 꿀, 밀크초콜릿', example: true }],
+    recipes: RECIPES.map(r => ({ ...r })), refs: {}, shots: [],
+  };
+  s.setup = { beanId: 'ex-bean', basketId: 'flat', grinderId: 'domus', grind: 4.8, dose: 18, water: 'rest', preheat: 3, paper: false, recipe: { ...RECIPES[0] } };
+  const mk = (ago, grind, sim, taste, water = 'rest') => ({ id: 'ex-' + ago, at: Date.now() - ago * day, example: true, setup: { ...s.setup, recipe: undefined, grind, water }, recipe: { ...RECIPES[0] }, ...simShot(RECIPES[0], sim), taste });
+  s.shots = [
+    mk(1, 4.8, { seed: 5, k: 1.02 }, { balance: 0, body: 0, aroma: 4, overall: 4, spurt: 0, notes: ['딸기', '꿀'], memo: '물을 끓인 직후에 부었더니 신맛이 줄고 단맛이 올라왔다.' }, 'boil'),
+    mk(2, 4.8, { seed: 9, k: 1 }, { balance: -1, body: 0, aroma: 3, overall: 3, spurt: 0, notes: ['베리'], memo: '' }),
+    mk(3, 5.2, { seed: 3, k: 0.8, channelAt: 17 }, { balance: -2, body: -1, aroma: 2, overall: 2, spurt: 2, notes: ['풋내'], memo: '왼쪽에서 물총.' }),
+  ];
+  return s;
+}
+// 첫 버전은 도무스 눈금을 임시로 12, 한 단계를 1로 두었다. 직접 바꾼 값은 건드리지 않고 임시 값만 실제 눈금으로 옮긴다.
+export function migrate(x) {
+  if (!x.scale) toDialScale(x);
+  if (x.scale < 2) toFlatBasket(x);
+  return x;
+}
+// 4.8은 일반 바스켓 값이었다. 손대지 않은 기본 설정과 예시만 일반 바스켓으로 옮긴다.
+function toFlatBasket(x) {
+  const move = s => { if (s.basketId === 'convex') { s.basketId = 'flat'; s.paper = false; } }, su = x.setup;
+  if (su.grinderId === 'domus' && su.grind === 4.8) move(su);
+  for (const s of x.shots.filter(s => s.example || s.demo)) { for (const k of Object.keys(x.refs || {})) if (x.refs[k] === s.id) { delete x.refs[k]; x.refs[s.setup.beanId + '|flat'] = s.id; } move(s.setup); }
+  x.scale = 2;
+}
+function toDialScale(x) {
+  const g = (x.grinders || []).find(y => y.id === 'domus'), fix = s => { if (s.grinderId === 'domus') s.grind = { 12: 4.8, 13: 5.2 }[s.grind] ?? s.grind; };
+  if (g && g.step === 1) g.step = 0.2;
+  fix(x.setup); x.shots.filter(s => s.example || s.demo).forEach(s => fix(s.setup));
+  if (x.setup.changed) x.setup.changed = null;
+  x.scale = 1;
+}
+export let db;
+export function load() { try { db = JSON.parse(localStorage.getItem(KEY)); } catch { db = null; } if (!db || db.v !== 1) db = seed(); else migrate(db); return db; }
+export function save() { try { localStorage.setItem(KEY, JSON.stringify(db)); return true; } catch { return false; } }
+export const dump = () => JSON.stringify(db);
+export function restore(text) {
+  const x = JSON.parse(text);
+  if (!x || x.v !== 1 || !Array.isArray(x.shots) || !Array.isArray(x.beans) || !x.setup || !x.settings) throw new Error('bad');
+  db = migrate(x); return save();
+}
+export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);

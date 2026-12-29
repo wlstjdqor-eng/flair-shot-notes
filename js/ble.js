@@ -1,0 +1,137 @@
+// 부쿠 미니 저울 / 에스프레소 모니터(EM) 블루투스 통신
+// 규격: https://github.com/BooKooCode/OpenSource
+const uuid = n => `0000${n}-0000-1000-8000-00805f9b34fb`;
+export const SCALE = { svc: uuid('0ffe'), data: uuid('ff11'), cmd: uuid('ff12') };
+export const EM = { svc: uuid('0fff'), data: uuid('ff02'), cmd: uuid('ff01') };
+
+const xor = b => b.reduce((a, x) => a ^ x, 0);
+export const withSum = arr => new Uint8Array([...arr, xor(arr)]);
+export const CMD = {
+  tare: withSum([0x03, 0x0a, 0x01, 0, 0]),
+  emStart: withSum([0x02, 0x0c, 0x01, 0, 0, 0]),
+  emStop: withSum([0x02, 0x0c, 0x00, 0, 0, 0]),
+};
+
+export function parseScale(b) {
+  if (b.length < 20 || b[0] !== 0x03 || b[1] !== 0x0b) return null;
+  if (xor(Array.from(b.slice(0, 19))) !== b[19]) return null;
+  const neg = x => (x === 0x2d ? -1 : 1);
+  return {
+    ms: (b[2] << 16) | (b[3] << 8) | b[4],
+    weight: neg(b[6]) * ((b[7] << 16) | (b[8] << 8) | b[9]) / 100,
+    flow: neg(b[10]) * ((b[11] << 8) | b[12]) / 100,
+    battery: b[13],
+  };
+}
+export function parseEM(b) {
+  if (b.length < 7 || b[0] !== 0x02 || b[1] !== 0x1b) return null;
+  return { pressure: ((b[4] << 8) | b[5]) / 100, battery: b[6] };
+}
+export const hex = b => Array.from(b, x => x.toString(16).padStart(2, '0')).join(' ');
+export const supported = () => !!(globalThis.navigator && navigator.bluetooth && navigator.bluetooth.requestDevice);
+
+const blank = role => ({ role, status: 'off', name: '', battery: null, last: 0, count: 0, bad: 0, drops: 0, raw: [], since: 0 });
+
+export class Gear {
+  constructor(onChange) {
+    this.scale = blank('scale'); this.em = blank('em');
+    this.weight = 0; this.flow = 0; this.pressure = 0;
+    this.offset = 0; this.bothMs = 0;
+    this.onChange = onChange || (() => {});
+    this.devices = new Map();
+  }
+  live(role) { const d = this[role]; return d.status === 'on' && Date.now() - d.last < 1500; }
+
+  async connect(any = false) {
+    const opt = { optionalServices: [SCALE.svc, EM.svc] };
+    if (any) opt.acceptAllDevices = true;
+    else opt.filters = [{ namePrefix: 'BOOKOO' }, { namePrefix: 'bookoo' }, { namePrefix: 'Bookoo' }, { services: [SCALE.svc] }, { services: [EM.svc] }];
+    const device = await navigator.bluetooth.requestDevice(opt);
+    return this.attach(device);
+  }
+
+  // 고른 기기가 저울인지 압력계인지는 서비스로 구분한다
+  async attach(device) {
+    const server = await device.gatt.connect();
+    let role, svc, def;
+    for (const [r, d] of [['scale', SCALE], ['em', EM]]) {
+      try { svc = await server.getPrimaryService(d.svc); role = r; def = d; break; } catch { /* 다음 후보 */ }
+    }
+    if (!role) { try { device.gatt.disconnect(); } catch {} throw new Error('부쿠 저울이나 압력계가 아닌 것 같아요.'); }
+    const s = this[role];
+    const ch = await svc.getCharacteristic(def.data);
+    s.cmd = await svc.getCharacteristic(def.cmd);
+    await ch.startNotifications();
+    if (s.ch && s.ch.removeEventListener) s.ch.removeEventListener('characteristicvaluechanged', s.on);
+    s.ch = ch;
+    s.on = e => {
+      const v = e.target.value;
+      this.receive(role, new Uint8Array(v.buffer, v.byteOffset, v.byteLength));
+    };
+    ch.addEventListener('characteristicvaluechanged', s.on);
+    s.name = device.name || (role === 'em' ? '압력계' : '저울');
+    s.status = 'on'; s.since = Date.now(); s.device = device;
+    if (!this.devices.has(device)) {
+      this.devices.set(device, role);
+      device.addEventListener('gattserverdisconnected', () => this.lost(device));
+    }
+    if (role === 'em') await this.write('em', CMD.emStart);
+    this.onChange();
+    return role;
+  }
+
+  receive(role, b) {
+    const s = this[role], v = role === 'scale' ? parseScale(b) : parseEM(b);
+    s.raw.push({ at: Date.now(), hex: hex(b), ok: !!v });
+    if (s.raw.length > 60) s.raw.shift();
+    if (!v) { s.bad++; return; }
+    const now = Date.now(), other = role === 'scale' ? 'em' : 'scale';
+    if (this.live(other) && s.last && now - s.last < 1500) this.bothMs += (now - s.last) / 2;
+    s.count++; s.last = now; s.battery = v.battery;
+    if (role === 'scale') { this.weight = v.weight; this.flow = v.flow; } else this.pressure = v.pressure;
+  }
+
+  async write(role, bytes) {
+    const c = this[role].cmd; if (!c) return false;
+    for (const m of ['writeValueWithResponse', 'writeValueWithoutResponse', 'writeValue']) {
+      if (typeof c[m] !== 'function') continue;
+      try { await c[m](bytes); return true; } catch { /* 다른 방식으로 재시도 */ }
+    }
+    return false;
+  }
+
+  async lost(device) {
+    const role = this.devices.get(device), s = this[role];
+    if (s.manual) { s.manual = false; return; }
+    s.drops++; s.status = 'retry'; this.onChange();
+    for (let i = 0; i < 6; i++) {
+      await new Promise(r => setTimeout(r, 600 * (i + 1)));
+      if (s.status !== 'retry') return;
+      try { await this.attach(device); return; } catch { /* 계속 */ }
+    }
+    s.status = 'off'; this.onChange();
+  }
+
+  async disconnect(role) {
+    const s = this[role]; s.manual = s.status === 'on';
+    if (role === 'em') await this.write('em', CMD.emStop);
+    try { s.device && s.device.gatt.disconnect(); } catch {}
+    s.status = 'off'; this.onChange();
+  }
+
+  // 저울에 영점 명령을 보내고, 저울이 무시하는 모드라면 앱에서 빼 준다
+  async tare() {
+    this.offset = 0;
+    if (!this.live('scale')) return;
+    await this.write('scale', CMD.tare);
+    await new Promise(r => setTimeout(r, 900));
+    this.offset = Math.abs(this.weight) > 0.3 ? this.weight : 0;
+  }
+  read() {
+    return {
+      p: this.live('em') ? this.pressure : null,
+      f: this.live('scale') ? Math.max(0, this.flow) : null,
+      w: this.live('scale') ? this.weight - this.offset : null,
+    };
+  }
+}

@@ -1,0 +1,65 @@
+import assert from 'node:assert/strict';
+import { parseScale, parseEM, CMD, hex, withSum, Gear, SCALE, EM } from '../js/ble.js';
+import { RECIPES, simShot, analyze, advise, guideP } from '../js/coach.js';
+let n = 0; const ok = (name, f) => { const r = f(); n++; console.log('ok', name); return r; };
+
+ok('명령 체크섬이 공식 문서와 같다', () => { assert.equal(hex(CMD.emStart), '02 0c 01 00 00 00 0f'); assert.equal(hex(CMD.emStop), '02 0c 00 00 00 00 0e'); assert.equal(hex(CMD.tare), '03 0a 01 00 00 08'); });
+const pkt = (g, fl, neg) => { const W = Math.round(g * 100), F = Math.round(fl * 100); return withSum([3, 0x0b, 0, 0x30, 0x39, 1, neg ? 0x2d : 0x2b, W >> 16, (W >> 8) & 255, W & 255, 0x2b, F >> 8, F & 255, 88, 0, 50, 1, 1, 0]); };
+ok('저울 패킷', () => { const v = parseScale(pkt(36.52, 2.15)); assert.deepEqual(v, { ms: 12345, weight: 36.52, flow: 2.15, battery: 88 }); assert.equal(parseScale(pkt(700.25, 0)).weight, 700.25); assert.equal(parseScale(pkt(1.5, 0, true)).weight, -1.5); });
+ok('깨진 저울 패킷은 버린다', () => { const b = pkt(10, 1); b[8] ^= 1; assert.equal(parseScale(b), null); });
+ok('압력 패킷', () => assert.deepEqual(parseEM(new Uint8Array([2, 0x1b, 0, 0, 0x02, 0x58, 77, 0, 0, 0])), { pressure: 6, battery: 77 }));
+
+const g = { step: 0.5, finer: 'down' };
+const mk = (o = {}, taste = {}) => { const recipe = { ...RECIPES[0], ...(o.recipe || {}) }; return { recipe, setup: { beanId: 'b', basketId: 'k', grinderId: 'g', grind: 12, dose: 18, water: 'rest', preheat: 3, ...(o.setup || {}) }, ...simShot(recipe, o.sim), taste }; };
+ok('정상 샷에는 채널링 표시가 없다', () => { for (let s = 1; s < 40; s++) for (const recipe of RECIPES) { const a = analyze(mk({ recipe, sim: { seed: s } })); assert.deepEqual(a.flags, [], `seed ${s} ${recipe.id}`); } });
+ok('유량이 튀면 표시한다', () => { for (let s = 1; s < 40; s++) assert.ok(analyze(mk({ sim: { seed: s, channelAt: 18 } })).flags.length >= 1, 'seed ' + s); });
+ok('분석 값', () => { const a = analyze(mk()); console.log('  ', JSON.stringify(a)); assert.ok(a.pi > 8 && a.pi < 13); assert.ok(a.yield > 40 && a.yield < 45); assert.ok(a.total > 23 && a.total < 34); });
+const norm = { ...mk(), taste: { balance: -1, spurt: 0, overall: 3 } };
+ok('시고 시간이 맞으면 물 온도', () => assert.deepEqual(advise(norm, [], g).apply, { setup: { water: 'boil' } }));
+ok('시고 빠르면 곱게', () => assert.deepEqual(advise({ ...norm, endT: 21 }, [], g).apply, { setup: { grind: 11.5 } }));
+ok('숫자가 클수록 고운 그라인더', () => assert.deepEqual(advise({ ...norm, endT: 21 }, [], { step: 1, finer: 'up' }).apply, { setup: { grind: 13 } }));
+ok('물총이 있으면 퍽 준비 먼저, 반복되면 단계적으로', () => {
+  const c = { ...norm, taste: { balance: -2, spurt: 2, overall: 2 } };
+  assert.ok(advise(c, [], g).apply.note); assert.equal(advise(c, [c], g).apply.recipe.ramp, 6); assert.equal(advise(c, [c, c], g).apply.setup.dose, 17.5); assert.equal(advise(c, [c, c, c], g).apply.setup.grind, 12.5);
+});
+ok('좋은 샷은 유지', () => assert.ok(advise({ ...norm, taste: { balance: 0, spurt: 0, overall: 5 } }, [], g).good));
+ok('바꾼 뒤 나빠지면 되돌리기', () => assert.equal(advise({ ...norm, setup: { ...norm.setup, grind: 11 }, taste: { balance: 1, spurt: 0, overall: 2 } }, [{ ...norm, taste: { overall: 4 } }], g).apply.setup.grind, 12));
+ok('맛 기록 전에는 기다린다', () => assert.ok(advise({ ...norm, taste: {} }, [], g).wait));
+ok('센서가 하나 없어도 분석된다', () => { const s = mk(); s.data.p = s.data.p.map(() => null); s.taste = { balance: -1 }; analyze(s); advise(s, [], g); const q = mk(); q.data.w = q.data.w.map(() => null); q.data.f = q.data.f.map(() => null); q.finalW = null; q.taste = { balance: 1 }; analyze(q); advise(q, [], g); });
+ok('목표 압력 곡선', () => { assert.equal(guideP(RECIPES[0], 5), 2); assert.equal(guideP(RECIPES[0], 10), 4); assert.equal(guideP(RECIPES[0], 20), 6); });
+
+// 첫 버전에서 저장한 데이터가 그대로 열리고, 임시 분쇄도만 실제 눈금으로 바뀌는지
+let box = null; globalThis.localStorage = { getItem: () => box, setItem: (_, v) => (box = v) };
+const store = await import('../js/store.js');
+ok('새로 열면 도무스 4.8, 한 단계 0.2', () => { const d = store.load(); assert.equal(d.setup.grind, 4.8); assert.equal(d.grinders[0].step, 0.2); });
+ok('이전 저장 데이터 옮기기', () => {
+  const old = JSON.parse(store.dump()); delete old.scale; old.grinders[0].step = 1; old.setup.grind = 12; old.shots.forEach(s => (s.setup.grind = 12)); old.shots.push({ ...old.shots[0], id: 'mine', example: undefined, setup: { ...old.shots[0].setup, grind: 12 } });
+  box = JSON.stringify(old); const d = store.load(); assert.equal(d.setup.grind, 4.8); assert.equal(d.shots[0].setup.grind, 4.8); assert.equal(d.shots.at(-1).setup.grind, 12); assert.equal(d.shots.length, 4);
+  old.setup.grind = 5; old.grinders[0].step = 0.5; box = JSON.stringify(old); const e = store.load(); assert.equal(e.setup.grind, 5); assert.equal(e.grinders[0].step, 0.5);
+});
+box = null; store.load();
+ok('도무스에서 시고 빠르면 4.8 → 4.6', () => assert.equal(advise({ ...norm, endT: 21, setup: { ...norm.setup, grind: 4.8 } }, [], store.db.grinders[0]).detail, '4.8 → 4.6'));
+
+ok('4.8은 일반 바스켓: 손대지 않은 설정만 옮긴다', () => {
+  const o = JSON.parse(store.dump()); assert.equal(o.setup.basketId, 'flat'); o.scale = 1; o.setup.basketId = 'convex'; o.setup.paper = true; o.shots.forEach(s => (s.setup.basketId = 'convex')); o.shots.push({ ...o.shots[0], id: 'mine', example: undefined, setup: { ...o.shots[0].setup } }); o.refs = { 'ex-bean|convex': 'ex-1' };
+  const d = store.migrate(JSON.parse(JSON.stringify(o))); assert.equal(d.setup.basketId, 'flat'); assert.equal(d.shots[0].setup.basketId, 'flat'); assert.equal(d.shots.at(-1).setup.basketId, 'convex'); assert.deepEqual(d.refs, { 'ex-bean|flat': 'ex-1' });
+  o.setup.grind = 5.4; assert.equal(store.migrate(o).setup.basketId, 'convex');
+});
+
+// 가짜 블루투스 기기로 연결 흐름 확인
+const fake = (name, def) => {
+  const listeners = {}, wrote = []; const ch = { addEventListener: (_, f) => (ch.f = f), startNotifications: async () => {} };
+  const cmd = { writeValue: async b => wrote.push(hex(b)) };
+  const dev = { name, wrote, emit: b => ch.f({ target: { value: new DataView(b.buffer) } }), addEventListener: (e, f) => (listeners[e] = f), drop: () => listeners.gattserverdisconnected(),
+    gatt: { disconnect() {}, connect: async () => ({ getPrimaryService: async u => { if (u !== def.svc) throw new Error('none'); return { getCharacteristic: async c => (c === def.cmd ? cmd : ch) }; } }) } };
+  return dev;
+};
+const gear = new Gear(), sc = fake('BOOKOO_SC', SCALE), em = fake('BOOKOO_EM', EM);
+assert.equal(await gear.attach(em), 'em'); assert.equal(await gear.attach(sc), 'scale');
+assert.deepEqual(em.wrote, ['02 0c 01 00 00 00 0f']);
+em.emit(new Uint8Array([2, 0x1b, 0, 0, 2, 0x58, 77, 0, 0, 0])); sc.emit(pkt(120, 1.2));
+assert.deepEqual(gear.read(), { p: 6, f: 1.2, w: 120 });
+await gear.tare(); assert.deepEqual(sc.wrote, ['03 0a 01 00 00 08']); sc.emit(pkt(121, 1.2)); assert.equal(gear.read().w, 1);
+em.drop(); assert.equal(gear.em.status, 'retry'); await new Promise(r => setTimeout(r, 900)); assert.equal(gear.em.status, 'on'); assert.equal(gear.em.drops, 1);
+console.log('ok 두 기기 동시 연결·영점·재연결(가짜 기기)'); n++;
+console.log(`\n${n}개 통과`);
