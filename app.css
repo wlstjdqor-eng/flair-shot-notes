@@ -154,3 +154,7 @@ nav{grid-row:2;flex-direction:row;justify-content:space-around;border-right:0;bo
 .shots a{grid-template-columns:minmax(0,1fr) auto;gap:6px 14px}.shots svg{display:none}.shots a>:nth-child(5){grid-column:2;grid-row:1}.shots a>:nth-child(2){grid-row:1;grid-column:1}.shots a>:nth-child(3),.shots a>:nth-child(4){grid-column:1/-1}
 .bean,.gear,.block{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:480px){.head{flex-wrap:wrap;gap:0 8px}.panel .aim{font-size:13px}}
+/* claude.ai 안의 코치 창 */
+body.relay>:not(#relay):not(script){display:none!important}body.relay{display:block}
+#relay{height:100dvh;max-width:820px;margin:0 auto;padding:30px 24px 24px;display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:12px;box-sizing:border-box}#relay.wait{display:grid;grid-template-rows:1fr}
+#relay form{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:end}#relay textarea{resize:none;width:100%}#relay a.btn{text-decoration:none;display:inline-flex;align-items:center;white-space:nowrap}#relay .hello .link{justify-self:start}#relay .msg .btn{margin-top:12px}#relay .sug .btn{margin-top:0}

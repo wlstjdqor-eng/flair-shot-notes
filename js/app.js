@@ -2,7 +2,8 @@ import { Gear, supported, CMD } from './ble.js';
 import { Follow, grounds, nearest } from './follow.js';
 import { guideP, phase, analyze, measure, advise, diff, simulator, channeled } from './coach.js';
 import { mount, spark, at } from './chart.js';
-import { ask, context, forPaste, claudeLink, shortcutLink, backLink, fromBack, SHORTCUT, parsePasted, embedded, toRecord } from './ai.js';
+import { ask, context, forPaste, claudeLink, parsePasted, embedded, toRecord } from './ai.js';
+import { COACH, pack, questionHash, readQuestion, readAnswer, waitQuestion, start as startRelay } from './relay.js';
 import { db, load, save, changed as storeChanged, peek, dump, restore, uid, localDate } from './store.js';
 
 const $ = id => document.getElementById(id);
@@ -342,6 +343,7 @@ function drawShot() {
   else for (const k of ['p', 'f', 'w']) detail.value(k, at(s.data, k, c), c.toFixed(1) + '초');
 }
 function renderNext() {
+  talkId = shotId; prepare();
   const s = by(db.shots, shotId), x = advise(s, historyOf(s), grinderOf(s.setup.grinderId));
   $('next').innerHTML = `<div class="next"><h3>${esc(x.title)}</h3>${x.detail ? `<div class="to">${esc(x.detail)}</div>` : ''}<p>${esc(x.why)}</p>${x.wait ? '' : `<button class="btn" data-act="apply">${x.good ? '같은 설정으로 내리기' : '다음 샷에 적용'}</button>`}<button class="btn ghost" data-act="talk">Claude에게 물어보기</button></div>`;
 }
@@ -408,7 +410,7 @@ function talkInfo() {
   return { focus: s, shots: recent(), bean: by(db.beans, su.beanId), grinder: grinderOf(su.grinderId), names: { bean: beanName, basket: id => basketOf(id).name, grinder: id => grinderOf(id).name } };
 }
 // 답이 써지기 전, 무엇을 읽고 있는지 보여 준다
-const lookText = () => { const s = talkShot(), n = Math.min(12, recent().length); return `${s ? `${Math.round(s.endT)}초 추출 곡선` : '설정'}${n > 1 ? `과 최근 샷 ${n}개` : ''}를 읽고 생각하는 중`.replace('곡선를', '곡선을'); };
+const lookText = () => { const s = talkShot(), n = Math.min(12, recent().length); return `${s ? `${Math.round(s.endT)}초 추출 곡선` : '설정'}${n > 1 ? `과 최근 샷 ${n}개` : ''}를`.replace('곡선를', '곡선을').replace('설정를', '설정을'); };
 function showTyped(t) {
   typed = t; const el = $('typed'), m = $('msgs'); if (view !== 'coach' || !el) return;
   const end = m.scrollHeight - m.scrollTop - m.clientHeight < 80; el.textContent = t; if (t && $('look')) $('look').remove(); if (end) m.scrollTop = m.scrollHeight;
@@ -416,14 +418,12 @@ function showTyped(t) {
 function renderCoach() {
   const s = talkShot(), on = !noAI && embedded(), chat = db.chat || (db.chat = []);
   const last = chat[chat.length - 1], waiting = !on && last && last.role === 'user';
-  const box = `<div class="link-box"><h3>Claude 연결</h3><p class="tip">${on ? '로그인한 Claude 계정으로 여기서 바로 답해요. 처음 보낼 때 사용 허용을 물어봐요.' : '로그인해 둔 Claude에서 답해요. API 요금 없이 지금 요금제의 사용량을 써요. 물어볼 때 추출 기록과 메모가 Claude로 전달돼요.'}</p>${on ? '' : `
-    <label class="check">단축어로 답 받기<input type="checkbox" data-act="shortcut"${db.settings.shortcut ? ' checked' : ''}></label>
-    ${db.settings.back ? `<details${db.settings.backOk ? '' : ' open'}><summary>처음 한 번 만들기</summary><ol><li>아이패드 <b>단축어</b> 앱에서 새 단축어를 만들고 이름을 <b>${SHORTCUT}</b>로 정해요.</li><li><b>Claude</b>의 묻기(Ask Claude)를 넣고, 질문 칸에 <b>단축어 입력</b>을 골라요.</li><li>그 아래에 <b>URL 인코딩</b>을 넣어요.</li><li>마지막에 <b>URL 열기</b>를 넣고, 주소 칸에 아래에서 복사한 주소를 붙인 다음 바로 뒤에 <b>URL 인코딩된 텍스트</b>를 골라 넣어요.<button class="btn" data-act="copy-back">주소 복사</button></li><li>위의 <b>단축어로 답 받기</b>를 켜요.</li></ol><p class="tip">Claude의 답은 앱 주소에 실려 돌아와요. 그래서 이 앱을 올려 둔 GitHub에도 전달돼요.</p></details>` : `<p class="tip"><b>답이 저절로 돌아오게 하기</b><br>먼저 이 아이패드에서 되는지 눌러 보세요. Bluefy가 이 앱을 다시 열면 되는 거예요.</p><button class="btn" data-act="try-back">돌아오기 시험</button>`}`}</div>`;
+  const box = `<div class="link-box"><h3>Claude 연결</h3><p class="tip">${on ? '로그인한 Claude 계정으로 여기서 바로 답해요. 처음 보낼 때 사용 허용을 물어봐요.' : '로그인해 둔 Claude에서 답해요. API 요금 없이 지금 요금제의 사용량을 써요. 물어보면 추출 기록과 메모가 코치 창 주소에 담겨 Claude로 전달돼요.'}</p>${on ? '' : `<label class="check">코치 창 대신 Claude 채팅으로 묻기<input type="checkbox" data-act="by-chat"${db.settings.chat ? ' checked' : ''}></label>`}</div>`;
   $('view-coach').innerHTML = `<div class="talk">
     <div class="top"><h2>코치</h2>${chat.length ? '<button class="btn" data-act="clear-chat">대화 지우기</button>' : ''}</div>
     <div class="msgs" id="msgs" aria-live="polite">${chat.length ? chat.map(m => { const ad = m.adviceId && by(db.advice, m.adviceId);
       return `<div class="msg ${m.role === 'user' ? 'me' : ''}"><p>${esc(m.text)}</p>${ad ? `<div class="sug"><div><b>${esc(ad.title)}</b><span>${esc(ad.detail)}</span></div><button class="btn main" data-act="set-advice" data-id="${esc(ad.id)}">다음 샷에 적용</button></div>` : ''}</div>`; }).join('') : `<div class="hello"><h3>방금 내린 샷은 어땠나요?</h3><p class="mute">한마디만 적어도 돼요. Claude가 추출 곡선과 지난 기록을 함께 보고 다음에 바꿀 한 가지를 알려 줘요.</p></div>`}
-      ${waiting ? '<div class="sug"><div><b>' + (db.settings.shortcut && db.settings.backOk ? 'Claude의 답을 기다리는 중' : 'Claude의 답을 가져올까요?') + '</b><span>' + (db.settings.shortcut && db.settings.backOk ? '답이 오면 여기에 저절로 나타나요.' : db.settings.shortcut ? '단축어가 끝나면 답이 들어오거나 복사돼 있어요.' : '답 아래 복사 버튼을 누르고 돌아와 주세요.') + '</span></div><button class="btn' + (db.settings.shortcut && db.settings.backOk ? '' : ' main') + '" data-act="fetch-answer">' + (db.settings.shortcut && db.settings.backOk ? '직접 붙여 넣기' : '답 가져오기') + '</button></div>' : ''}${busy ? `<div class="msg live"><p id="typed">${esc(typed)}</p>${typed ? '' : `<p class="mute" id="look">${esc(lookText())}</p>`}</div>` : ''}${chatErr ? `<p class="err" role="alert">${esc(chatErr)}</p>` : ''}</div>
+      ${waiting ? `<div class="sug"><div><b>코치 창에서 답하고 있어요</b><span>${db.settings.chat ? '답을 복사하고 돌아와 주세요.' : '다음 샷에 적용을 누르면 여기로 돌아와요.'}</span></div><button class="btn" data-act="fetch-answer">${db.settings.chat ? '답 가져오기' : '직접 붙여 넣기'}</button></div>` : ''}${busy ? `<div class="msg live"><p id="typed">${esc(typed)}</p>${typed ? '' : `<p class="mute" id="look">${esc(lookText())} 읽고 생각하는 중</p>`}</div>` : ''}${chatErr ? `<p class="err" role="alert">${esc(chatErr)}</p>` : ''}</div>
     <div class="ask"><div class="chips">${QUICK.map(q => `<button type="button" data-quick="${q}">${q}</button>`).join('')}<button type="button" data-act="plan">앞으로의 계획</button></div>
       <form id="ask-form"><textarea id="ask" rows="2" aria-label="피드백" placeholder="예: 향은 좋은데 끝이 시었어요">${esc(draft)}</textarea>${canTalk() ? `<button class="btn mic" type="button" data-act="mic" aria-label="음성으로 입력" aria-pressed="${!!mic}"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg></button>` : ''}${busy ? '<button class="btn" type="button" data-act="stop-ask">멈추기</button>' : `<button class="btn main" type="submit">${on ? '보내기' : 'Claude에 묻기'}</button>`}</form></div>
   </div>
@@ -431,6 +431,7 @@ function renderCoach() {
     <a class="mini" href="#shot" data-shot="${esc(s.id)}" aria-label="샷 자세히 보기">${spark(s.data, s.endT)}</a>
     <div class="lines">${[['결과', `${n1(s.finalW)}g · ${Math.round(s.endT)}초`], ['분쇄도', s.setup.grind], ['물 온도', s.setup.water + '℃'], ['바스켓', basketOf(s.setup.basketId).name], ['맛', tasteWord(s.taste)]].map(([k, v]) => `<div class="line"><span>${k}</span><b>${esc(v)}</b></div>`).join('')}</div>` : '<p class="tip">아직 기록된 샷이 없어요.</p>'}
     ${box}</aside>`;
+  prepare();
   $('ask').oninput = e => (draft = e.target.value);
   $('ask-form').onsubmit = e => { e.preventDefault(); send(draft); };
   if ($('talk-shot')) $('talk-shot').onchange = e => { talkId = e.target.value; renderCoach(); };
@@ -470,32 +471,46 @@ function toggleMic() {
 }
 const showMic = () => { const b = document.querySelector('.mic'); if (b) b.setAttribute('aria-pressed', !!mic); if ($('ask')) $('ask').placeholder = mic ? '듣고 있어요…' : '예: 향은 좋은데 끝이 시었어요'; };
 // 누른 순간에 열어야 앱으로 넘어가므로 복사가 끝나기를 기다리지 않는다
-// 단축어가 이 앱을 다시 열며 가져온 답
-const PAGE = location.origin + location.pathname, PROBE = '돌아오기 시험 100% & 확인\n[적용] 없음';
-function receive() {
-  const t = fromBack(location.href); if (t == null) return;
+// 코치 창에서 "다음 샷에 적용"을 누르면 이 앱이 새 탭으로 열린다. 답을 저장하고 바로 적용한다
+const WAIT = 'flair-coach-open';
+const waitingTab = v => { try { if (v === undefined) return Date.now() - (+localStorage.getItem(WAIT) || 0) < 36e5; if (v) localStorage.setItem(WAIT, Date.now()); else localStorage.removeItem(WAIT); } catch { /* 저장이 막힌 화면 */ } return false; };
+async function receive() {
+  const t = await readAnswer(location.hash); if (t == null) return false;
   history.replaceState(null, '', location.pathname + '#coach');
-  if (t.startsWith('돌아오기 시험')) {
-    if (t.replace(/\s+/g, ' ') === PROBE.replace(/\s+/g, ' ')) { db.settings.back = true; persist(); setTimeout(() => toast('잘 돌아왔어요. 오른쪽 순서대로 단축어를 만들면 답이 저절로 들어와요.')); }
-    else setTimeout(() => toast('돌아왔지만 글자가 달라졌어요: ' + t.slice(0, 60)));
-  } else if (t.trim()) { view = 'coach'; db.settings.backOk = true; takeAnswer(t); }
+  if (!t) { setTimeout(() => toast('답을 읽지 못했어요. 코치 창에서 다시 눌러 주세요.')); return false; }
+  const had = new Set((db.advice || []).map(a => a.id)); view = 'coach'; takeAnswer(t);
+  const a = (db.advice || []).find(x => !had.has(x.id)), other = waitingTab();
+  if (a) useShot(a.base, a); else if (!chatErr) setTimeout(() => toast('답을 코치 화면에 남겼어요.'));
+  if (!other) return false;
+  // 저울이 연결된 원래 탭이 따로 있으면 그쪽으로 돌려보낸다. 두 탭이 저울을 두고 다투지 않게 여기서는 연결하지 않는다
+  $('dlg-form').innerHTML = `<h3>${a ? '다음 샷에 적용했어요' : '답을 남겼어요'}</h3><p>${a ? `${esc(a.title)}<br><b>${esc(a.detail)}</b>` : ''}</p><p class="tip">저울이 연결된 원래 탭에도 똑같이 반영됐어요.</p><div class="acts2"><button class="btn main" type="button" data-act="tab-close">이 탭 닫기</button><button class="btn" type="button" data-act="tab-stay">여기서 계속 쓰기</button></div>`; $('dlg-form').dataset.kind = 'back'; $('dlg').showModal();
+  return true;
 }
 // 답이 다른 탭으로 돌아왔을 때 이 탭의 옛 기록이 덮어쓰지 않게 맞춘다
 function syncTabs() {
   if (!storeChanged()) return;
-  if (run.mode === 'idle') { load(); flowUse(); if (!$('dlg').open) route(); }
+  if (run.mode === 'idle') {
+    const was = db.setup.changed && db.setup.changed.adviceId; load(); flowUse(); if ($('dlg').open) return;
+    const now = db.setup.changed && db.setup.changed.adviceId;
+    if (now && now !== was && view !== 'brew') { location.hash = '#brew'; toast('코치 제안대로 맞췄어요. 그라인더와 물 온도도 확인하세요.'); } else route();
+  }
   else { const x = peek(); if (x && x.chat) { db.chat = x.chat; db.advice = x.advice || []; } }
 }
 window.addEventListener('storage', syncTabs);
+// 기록은 미리 줄여 둔다. 누른 뒤에 기다리면 새 창이 막힐 수 있다
+let ready = { data: '', packed: '' };
+function prepare() {
+  if (embedded()) return; const data = context(talkInfo(), 6); if (ready.data === data) return;
+  ready = { data, packed: '' }; const me = ready; pack(data).then(x => { me.packed = x; });
+}
 function openClaude(text) {
-  const info = talkInfo(), a = document.createElement('a'), short = db.settings.shortcut;
-  if (short) { a.href = shortcutLink(text, info); setTimeout(() => { if (!document.hidden && document.hasFocus()) toast(`단축어가 열리지 않았다면 이름이 "${SHORTCUT}"인지 확인해 주세요.`); }, 3000); }
-  else {
-  try { navigator.clipboard.writeText(forPaste(text, context(info))).catch(() => {}); } catch { /* 복사가 막힌 화면 */ }
-  a.href = claudeLink(text, info); a.target = '_blank'; a.rel = 'noopener'; }
-  document.body.append(a); a.click(); a.remove();
+  const info = talkInfo(), a = document.createElement('a'), chat = db.settings.chat || embedded(); let clip;
+  if (chat) { clip = forPaste(text, context(info)); a.href = claudeLink(text, info); }
+  else { prepare(); clip = questionHash(ready.packed, ready.data, text, lookText()); a.href = COACH + clip; waitingTab(true); }
+  try { navigator.clipboard.writeText(clip).catch(() => {}); } catch { /* 복사가 막힌 화면 */ }
+  a.target = '_blank'; a.rel = 'noopener'; document.body.append(a); a.click(); a.remove();
   db.chat.push({ role: 'user', text, shotId: info.focus && info.focus.id }); if (db.chat.length > 60) db.chat.splice(0, db.chat.length - 60);
-  draft = ''; chatErr = ''; persist(); renderCoach(); toast(short ? db.settings.backOk ? 'Claude에게 묻는 중이에요. 답이 오면 이 앱이 다시 열려요.' : 'Claude에게 묻는 중이에요. 돌아오면 답 가져오기를 눌러 주세요.' : 'Claude를 열었어요. 입력칸이 비어 있으면 붙여 넣고 보내 주세요.');
+  draft = ''; chatErr = ''; persist(); if (view === 'coach') renderCoach(); if (chat) toast('Claude를 열었어요. 입력칸이 비어 있으면 붙여 넣고 보내 주세요.');
 }
 async function send(text) {
   stopMic();
@@ -533,7 +548,7 @@ function renderGear() {
   const card = (role, title) => { const d = gear[role]; return `<div class="dev${d.status === 'on' ? ' on' : ''}" id="dev-${role}"><h3>${title}</h3><div class="val" data-live="${role}">–</div><p class="mute" data-info="${role}"></p><div>${d.status === 'on' ? `<button class="link" data-act="off" data-id="${role}">연결 끊기</button>${role === 'scale' ? ' <button class="link" data-act="tare" style="margin-left:20px">영점</button> <button class="link" data-act="stay" style="margin-left:20px">30분 뒤 꺼지게</button>' : ''}` : ''}</div></div>`; };
   const su = db.settings;
   $('view-gear').innerHTML = `<div class="top"><h2>기기</h2><button class="btn" data-act="connect-any">목록에 안 보일 때</button><button class="btn main" data-act="connect">기기 연결</button></div>
-  ${supported() ? '<p class="intro">한 대씩 차례로 연결하세요. 부쿠 공식 앱이 켜져 있으면 먼저 완전히 닫아야 보여요.</p>' : embedded() ? '<p class="intro"><b>claude.ai 안에서는 블루투스가 막혀 있어요.</b> 저울과 압력계는 Bluefy에서 앱 주소를 직접 열어 연결해 주세요.</p>' : '<p class="intro"><b>지금 이 화면에서는 블루투스를 쓸 수 없어요.</b> 아이패드에서는 Bluefy 앱으로 이 앱의 인터넷 주소를 열어야 연결돼요. 여기서는 시연 샷으로 나머지 기능을 써 볼 수 있어요.</p>'}
+  ${supported() ? '<p class="intro">한 대씩 차례로 연결하세요. 부쿠 공식 앱이 켜져 있으면 먼저 완전히 닫아야 보여요.</p>' : embedded() ? '<p class="intro"><b>claude.ai 안에서는 블루투스가 막혀 있어요.</b> 저울과 압력계는 앱 주소를 직접 열어 연결해 주세요.</p>' : '<p class="intro"><b>지금 이 화면에서는 블루투스를 쓸 수 없어요.</b> 아이패드 Safari에서는 블루투스를 쓰게 해 주는 확장 프로그램(beacio)을 켜거나, Bluefy 앱으로 이 주소를 열어야 연결돼요. 여기서는 시연 샷으로 나머지 기능을 써 볼 수 있어요.</p>'}
   <div class="gear">${card('scale', '부쿠 미니 저울')}${card('em', '에스프레소 모니터')}</div>
   <div class="block"><h3>연결 확인</h3><div><ul class="checks" id="checks"></ul><div class="acts2"><button class="btn" data-act="copy-test">결과 복사</button></div><details><summary>받은 신호 보기</summary><pre id="raw"></pre></details></div></div>
   <div class="block"><h3>저울 순서</h3><div><label class="check">저울에 올리는 순서를 따라가며 기록<input type="checkbox" data-seq="follow"${su.follow !== false ? ' checked' : ''}></label>
@@ -564,7 +579,7 @@ const report = () => ['플레어 샷 노트 연결 결과', navigator.userAgent,
 async function copy(text, ok) { try { await navigator.clipboard.writeText(text); toast(ok); } catch { const b = $('backup'); b.value = text; b.focus(); b.select(); toast('자동 복사가 안 돼요. 아래 칸의 글자를 직접 복사해 주세요.'); } }
 
 async function connect(any) {
-  if (!supported()) { location.hash = '#gear'; toast(embedded() ? 'claude.ai 안에서는 블루투스가 막혀 있어요.' : '이 화면에서는 블루투스를 쓸 수 없어요. Bluefy 앱에서 열어 주세요.'); return; }
+  if (!supported()) { location.hash = '#gear'; toast(embedded() ? 'claude.ai 안에서는 블루투스가 막혀 있어요.' : '이 화면에서는 블루투스를 쓸 수 없어요. Safari 확장 프로그램(beacio)을 켜거나 Bluefy에서 열어 주세요.'); return; }
   try { const role = await gear.connect(any); toast(role === 'em' ? '압력계를 연결했어요.' : '저울을 연결했어요.'); }
   catch (e) { if (e && e.name === 'NotFoundError') toast('선택한 기기가 없어요. 기기 전원을 켜고 다시 눌러 주세요.'); else toast('연결하지 못했어요. ' + (e && e.message ? e.message : '')); }
 }
@@ -576,11 +591,11 @@ const acts = {
   'clear-chat': () => { if (busy) busy.abort(); const old = db.chat; db.chat = []; chatErr = ''; persist(); renderCoach(); toast('대화를 지웠어요.', () => { db.chat = old; persist(); if (view === 'coach') renderCoach(); }); },
   'set-advice': el => { const a = by(db.advice, el.dataset.id); if (!a) return; $('dlg').close(); useShot(a.base, a); toast('코치 제안대로 맞췄어요. 그라인더와 물 온도도 확인하세요.'); },
   advice: openAdvice, 'drop-change': dropChange, 'drop-advice': () => { dropChange(); openAdvice(); }, 'go-coach': () => { $('dlg').close(); location.hash = '#coach'; },
-  'try-back': () => { const a = document.createElement('a'); a.href = backLink(PAGE) + encodeURIComponent(PROBE); document.body.append(a); a.click(); a.remove(); setTimeout(() => { if (!document.hidden && !db.settings.back) toast('아무 일도 없었다면 이 방법은 쓸 수 없는 거예요. 그대로 알려 주세요.'); }, 4000); },
-  'copy-back': () => copy(backLink(PAGE), '주소를 복사했어요. 단축어의 URL 열기에 붙여 넣으세요.'),
-  shortcut: () => { db.settings.shortcut = !db.settings.shortcut; persist(); renderCoach(); },
-  // claude.ai 안에서는 맛까지 적었으면 한 번에 바로 묻는다
-  talk: () => { talkId = shotId; location.hash = '#coach'; const T = by(db.shots, shotId).taste || {}; if (!noAI && embedded() && !busy && (T.overall != null || T.balance != null || T.spurt != null || T.memo)) { view = 'coach'; send('이 샷 기록과 맛을 보고, 다음 샷에서 바꿀 한 가지를 알려 주세요.'); } },
+  'by-chat': () => { db.settings.chat = !db.settings.chat; persist(); renderCoach(); },
+  'tab-close': () => { window.close(); setTimeout(() => toast('이 탭은 직접 닫아 주세요. 원래 탭에 이미 반영돼 있어요.'), 300); },
+  'tab-stay': () => { waitingTab(false); $('dlg').close(); gear.resume(); },
+  // 맛까지 적었으면 한 번에 바로 묻는다
+  talk: () => { talkId = shotId; location.hash = '#coach'; const T = by(db.shots, shotId).taste || {}; if (!busy && (T.overall != null || T.balance != null || T.spurt != null || T.memo)) { view = 'coach'; send('이 샷 기록과 맛을 보고, 다음 샷에서 바꿀 한 가지를 알려 주세요.'); } },
   connect: () => connect(false), 'connect-any': () => connect(true), sim: () => arm(true), arm: () => { if (!following()) return arm(false); run.follow = true; flow.glass = null; got.cup = null; flow.tare(flow.load); arm(false).then(() => flow.zeroed()); }, start, cancel, stop: () => stop(now() - run.t0),
   'seq-skip': () => { flow.skip(); strip(); }, 'seq-reset': () => { flow.reset(flow.load > 5); got = {}; strip(); },
   'kit-now': el => { const { kit: key, i } = el.dataset, x = listOf(key)[+i], w = onScale(LEAST[key]); if (w == null) return toast(following() ? '저울을 비웠다가 빈 채로 올리고, 숫자가 멈추면 눌러 주세요.' : '저울을 먼저 연결해 주세요.'); x.g = w; flowUse(); persist(); renderGear(); toast(`${x.name} ${w}g으로 등록했어요.`); },
@@ -632,6 +647,9 @@ function route() {
   for (const v of ['brew', 'log', 'shot', 'coach', 'beans', 'gear']) { $('view-' + v).hidden = v !== view; const n = $('nav-' + v); if (n) { if (v === view || (v === 'log' && view === 'shot')) n.setAttribute('aria-current', 'page'); else n.removeAttribute('aria-current'); } }
   ({ brew: () => { renderSetup(); strip(); drawLive(); }, log: renderLog, shot: renderShot, coach: renderCoach, beans: renderBeans, gear: renderGear })[view]();
 }
-addEventListener('hashchange', route);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) syncTabs(); if (!document.hidden && run.mode !== 'idle') awake(true); });
-receive(); route(); setInterval(tick, 100); gear.resume();
+addEventListener('hashchange', async () => { if (/^#(q|set)-/.test(location.hash)) { if (!embedded()) await receive(); else return; } route(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { syncTabs(); if (!$('dlg').open || $('dlg-form').dataset.kind !== 'back') waitingTab(false); } if (!document.hidden && run.mode !== 'idle') awake(true); });
+// claude.ai 안에서는 앱에서 보낸 질문에 답하는 코치 창이 된다
+const relay = async () => { const q = await readQuestion(location.hash); if (q) startRelay(q); return !!q; };
+if (embedded()) { addEventListener('hashchange', relay); relay().then(q => { if (!q && !location.hash) waitQuestion(route); }); }
+const kept = await receive(); route(); setInterval(tick, 100); if (!kept) gear.resume();

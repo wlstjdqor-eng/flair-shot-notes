@@ -72,16 +72,14 @@ ok('Claude를 여는 주소', () => {
   assert.ok(u.startsWith('https://claude.ai/new?q=') && u.length <= 6000, String(u.length)); assert.ok(q.includes('끝이 시었어요 & 100%?') && q.includes('이 샷:') && q.includes('[적용]') && !/undefined|NaN/.test(q)); console.log('   주소 길이', u.length, '· 이전 샷', q.split('이전:').length - 1);
 });
 
-const aiMod = await import('../js/ai.js');
-ok('답이 실려 돌아온 주소', () => {
-  const t = '물을 1% 낮춰요 & 천천히.\n\n[적용] 물 온도=96', base = 'https://x.io/app/?a=', e = encodeURIComponent(t);
-  for (const u of [base + e, base + encodeURIComponent(e), base + e + '#coach']) assert.ok(aiMod.fromBack(u).startsWith(t)); assert.equal(aiMod.fromBack('https://x.io/app/#coach'), null);
-  const raw = '기록 & 분쇄 #2\n[적용] 분쇄도=4.6'; assert.equal(aiMod.fromBack(base + raw), raw); assert.equal(aiMod.parsePasted(aiMod.fromBack(base + e)).change.value, 96);
-});
-ok('단축어 주소', () => {
-  const n = { bean: () => '원두', basket: () => '일반', grinder: () => '도무스' }, u = new URL(ai.shortcutLink('끝이 시었어요 & 1', { focus: store.db.shots[0], shots: store.db.shots, names: n }));
-  assert.equal(u.protocol, 'shortcuts:'); assert.equal(u.searchParams.get('name'), '샷코치'); assert.equal(u.searchParams.get('input'), 'text'); assert.ok(u.searchParams.get('text').includes('끝이 시었어요 & 1'));
-});
+const rl = await import('../js/relay.js');
+{
+  const n = { bean: () => '아주 긴 이름의 에티오피아 원두', basket: () => '아이카페 가변직경 18g', grinder: () => '도무스' }, many = Array.from({ length: 12 }, (_, i) => ({ ...store.db.shots[i % 3], id: 'm' + i, at: 1.79e12 - i * 5e7, setup: { ...store.db.shots[i % 3].setup, grind: 4 + i / 10 }, taste: { ...store.db.shots[2].taste, memo: `${i}번째 샷은 끝이 시고 & 향이 100% 좋았어요 +/= ` } }));
+  const data = ai.context({ focus: many[0], shots: many, bean: store.db.beans[0], grinder: store.db.grinders[0], names: n }, 6), q = '끝이 시었어요 & 100%? #1 -- 딸기 🍓', z = await rl.pack(data);
+  const h = rl.questionHash(z, data, q, '30초 곡선을'), h2 = rl.questionHash('', data, q, '30초 곡선을'), a = await rl.readQuestion(rl.COACH + h), b = await rl.readQuestion(h2);
+  const raw = '물을 1% 낮춰요 & 천천히.\n\n[적용] 물 온도=96', back = rl.answerHash(raw), got = await rl.readAnswer(back), none = [await rl.readQuestion('그냥 글'), await rl.readQuestion('#q-zAAA--pBBB'), await rl.readAnswer('#coach')], bad = await rl.readAnswer('#set-p-A-A');
+  ok('질문과 답을 주소에 담아 주고받기', () => { for (const x of [h, h2, back]) assert.match(x, /^#[A-Za-z0-9-]+$/); assert.deepEqual(a, { q, look: '30초 곡선을', data }); assert.deepEqual(b, a); assert.equal(got, raw); assert.deepEqual(none, [null, null, null]); assert.equal(bad, ''); assert.equal(data.split('번째 샷').length - 1, 7); assert.ok(h.length < 5000, String(h.length)); console.log('   주소 길이', h.length, '(줄이기 전', h2.length + ')'); });
+}
 ok('대화 속 제안을 코치 내역으로 옮긴다', () => {
   const o = JSON.parse(store.dump()); o.scale = 3; delete o.advice; o.chat = [{ role: 'user', text: '시어요', shotId: 'ex-2' }, { role: 'assistant', text: '올려요', shotId: 'ex-2', change: { field: 'water', value: 96 } }, { role: 'assistant', text: '없음', shotId: 'ex-2', change: null }, { role: 'assistant', text: 'x', shotId: '지운샷', change: { field: 'water', value: 96 } }];
   const d = store.migrate(o); assert.equal(d.advice.length, 1); assert.deepEqual([d.advice[0].q, d.advice[0].apply, d.advice[0].base.recipe.holdP, d.chat[1].adviceId], ['시어요', { setup: { water: 96 } }, 6, d.advice[0].id]);

@@ -49,8 +49,8 @@ function describe(s, prev, names) {
     `  맛: ${taste || '기록 없음'}`, prev ? `  직전 샷에서 바꾼 것: ${diff(prev, s).join(', ') || '없음'}` : ''].filter(Boolean).join('\n');
 }
 // shots: 최신순. focus: 지금 이야기하는 샷
-export function context({ focus, shots, bean, grinder, names }) {
-  const list = shots.slice(0, 12), out = [];
+export function context({ focus, shots, bean, grinder, names }, most = 12) {
+  const list = shots.slice(0, most), out = [];
   if (bean) out.push(`원두: ${bean.name}, ${bean.level || ''}${bean.roast ? `, 로스팅 ${bean.roast}` : ''}${bean.cup ? `, 컵노트 ${bean.cup}` : ''}`);
   if (grinder) out.push(`그라인더: ${grinder.name}, 한 단계 ${grinder.step}, 숫자를 ${grinder.finer === 'up' ? '늘리면' : '줄이면'} 고와짐`);
   if (focus) {
@@ -122,24 +122,12 @@ function brief(s, names) {
   const taste = [T.overall != null && `${T.overall}/5`, T.balance != null && BAL[T.balance + 2], T.body && BODY[T.body + 2], T.spurt != null && `물총 ${SPURT[T.spurt]}`, ...(T.notes || []), T.memo && `"${T.memo.slice(0, 40)}"`].filter(Boolean).join(' ');
   return `${d.getMonth() + 1}/${d.getDate()}${s.example || s.demo ? '(예시)' : ''} ${names.basket(u.basketId)}${u.paper ? '+종이' : ''} 분쇄${u.grind} ${u.dose}g>${v(s.finalW)}g ${v(s.endT)}초 ${u.water}℃ 예열${u.preheat} | 적시기${r.piP}바${r.piT}초 가압${r.ramp}초 유지${r.holdP} 끝${r.endP} | 첫방울${v(a.firstDrop)}초 ${v(a.avgF)}g/s 급증${a.flags.length ? a.flags.map(t => Math.round(t)).join(',') + '초' : '없음'} | ${taste || '맛 기록 없음'}`;
 }
-// 아이패드 단축어로 보낼 때는 주소 길이에 여유가 있어 더 많은 샷을 담는다
-export const SHORTCUT = '샷코치';
-export const shortcutLink = (question, info) => claudeLink(question, info, `shortcuts://run-shortcut?name=${encodeURIComponent(SHORTCUT)}&input=text&text=`, 20000);
-// 단축어가 답을 들고 앱으로 돌아오는 주소. 뒤에 URL 인코딩한 답을 붙인다
-export const backLink = page => `bluefy://open?url=${page}?a=`;
-// 돌아온 주소에서 답을 꺼낸다. 여는 앱이 글자를 한 번 풀거나 다시 감싸도 읽을 수 있게 한다
-export function fromBack(href) {
-  const i = href.indexOf('?a='); if (i < 0) return null;
-  let t = href.slice(i + 3);
-  for (let n = 0; n < 3 && /%[0-9a-f]{2}/i.test(t); n++) { try { t = decodeURIComponent(t); } catch { break; } }
-  return t;
-}
-export function claudeLink(question, { focus, shots, bean, grinder, names }, base = 'https://claude.ai/new?q=', limit = LIMIT) {
+export function claudeLink(question, { focus, shots, bean, grinder, names }) {
   const head = `플레어 58 추출 코치가 되어 주세요. 쉬운 한국어로 3~6문장, 이유와 다음 샷에서 바꿀 한 가지만. 딸기 같은 과일향을 좋아하고 신맛과 채널링이 고민이에요. ${TAG}\n\n질문: ${question}\n`;
   const lines = [bean && `원두: ${bean.name} ${bean.level || ''}`, grinder && `${grinder.name}: 한 단계 ${grinder.step}, 숫자를 ${grinder.finer === 'up' ? '늘리면' : '줄이면'} 고움`, focus && `이 샷: ${brief(focus, names)}`].filter(Boolean);
-  const url = q => base + encodeURIComponent(q);
+  const url = q => 'https://claude.ai/new?q=' + encodeURIComponent(q);
   let text = `${head}\n${lines.join('\n')}`;
-  shots.filter(s => s !== focus).slice(0, 12).every(s => { const next = `${text}\n이전: ${brief(s, names)}`; return url(next).length <= limit && (text = next); });
+  shots.filter(s => s !== focus).slice(0, 12).every(s => { const next = `${text}\n이전: ${brief(s, names)}`; return url(next).length <= LIMIT && (text = next); });
   return url(text);
 }
 // Claude 앱에서 복사해 온 답
