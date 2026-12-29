@@ -1,6 +1,7 @@
 import { Gear, supported } from './ble.js';
-import { WATER, guideP, phase, analyze, advise, diff, simulator, channeled } from './coach.js';
+import { guideP, phase, analyze, advise, diff, simulator, channeled } from './coach.js';
 import { mount, spark, at } from './chart.js';
+import { ask, context, forPaste, getKey, setKey, embedded, toAdvice } from './ai.js';
 import { db, load, save, dump, restore, uid, localDate } from './store.js';
 
 const $ = id => document.getElementById(id);
@@ -72,7 +73,7 @@ function finish() {
     let j = d.t.length - 1; while (j > 0 && !(d.p[j] != null && d.p[j] >= recipe.holdP * 0.6)) j--;
     if (j > 0 && d.w[j] != null) db.settings.drip = r1(db.settings.drip * 0.6 + Math.max(0, Math.min(6, shot.finalW - d.w[j])) * 0.4);
   }
-  su.changed = null; db.shots.unshift(shot); persist(); cancel(); location.hash = '#shot'; open(shot.id);
+  su.changed = null; talkId = null; db.shots.unshift(shot); persist(); cancel(); location.hash = '#shot'; open(shot.id);
 }
 
 let lastSim = now();
@@ -162,7 +163,7 @@ function renderSetup() {
   ${pickRow('basketId', '바스켓', db.baskets.map(x => [x.id, x.name]), su.basketId)}
   ${b.convex ? `<label class="check">32mm 종이필터<input type="checkbox" id="s-paper" data-set="paper"${su.paper ? ' checked' : ''}></label>` : ''}
   ${pickRow('grinderId', '그라인더', db.grinders.map(x => [x.id, x.name]), su.grinderId)}
-  ${pickRow('water', '물', WATER, su.water)}${pickRow('preheat', '예열', [[3, '3단계'], [2, '2단계'], [1, '1단계']], su.preheat)}
+  ${stepper('s-water', '물 온도', su.water, 1, '℃')}${pickRow('preheat', '예열', [[3, '3단계'], [2, '2단계'], [1, '1단계']], su.preheat)}
   ${pickRow('recipe', '레시피', db.recipes.map(x => [x.id, x.name]), r.id)}
   <label class="check">기준 샷 겹쳐 보기<input type="checkbox" id="s-ghost" data-set="ghost"${db.settings.ghost ? ' checked' : ''}></label></div>
   ${ref ? '' : '<p class="tip" style="margin-top:8px">4점 이상인 샷이 생기면 기준 샷으로 겹쳐 보여요.</p>'}
@@ -180,6 +181,7 @@ function setSetup(key, el) {
     const lim = { piP: [0, 6], piT: [0, 40], ramp: [1, 30], holdP: [1, 12], endP: [0, 12], total: [10, 90], yield: [10, 100] }[key], v = num();
     if (v != null) su.recipe[key] = Math.min(lim[1], Math.max(lim[0], v));
   } else if (key === 'grind' || key === 'dose') { const v = num(); if (v != null && v >= 0) su[key] = r2(v); }
+  else if (key === 'water') { const v = num(); if (v != null) su.water = Math.min(100, Math.max(70, v)); }
   else if (key === 'preheat') su.preheat = +el.value;
   else if (key === 'beanId' && el.value === '+') { renderSetup(); return editBean(); }
   else {
@@ -242,7 +244,7 @@ function drawShot() {
 }
 function renderNext() {
   const s = by(db.shots, shotId), x = advise(s, historyOf(s), grinderOf(s.setup.grinderId));
-  $('next').innerHTML = `<div class="next"><h3>${esc(x.title)}</h3>${x.detail ? `<div class="to">${esc(x.detail)}</div>` : ''}<p>${esc(x.why)}</p>${x.wait ? '' : `<button class="btn" data-act="apply">${x.good ? '같은 설정으로 내리기' : '다음 샷에 적용'}</button>`}</div>`;
+  $('next').innerHTML = `<div class="next"><h3>${esc(x.title)}</h3>${x.detail ? `<div class="to">${esc(x.detail)}</div>` : ''}<p>${esc(x.why)}</p>${x.wait ? '' : `<button class="btn" data-act="apply">${x.good ? '같은 설정으로 내리기' : '다음 샷에 적용'}</button>`}<button class="btn ghost" data-act="talk">Claude에게 물어보기</button></div>`;
 }
 function useShot(s, x) {
   const ap = (x && x.apply) || {}, keep = { ...s.setup, ...(ap.setup || {}) };
@@ -271,6 +273,49 @@ $('dlg-form').addEventListener('submit', e => {
   } else { const name = $('rn').value.trim(); if (!name) return; const r = { ...db.setup.recipe, id: uid(), name }; db.recipes.push(r); db.setup.recipe = { ...r }; }
   persist(); $('dlg').close(); route();
 });
+
+/* ───── 코치 ───── */
+const QUICK = ['시었어요', '물총이 튀었어요', '향이 약했어요', '맛있었어요'], PLAN = '최근 샷을 모두 보고 앞으로 어떤 순서로 개선하면 좋을지 알려 주세요.';
+let talkId = null, draft = '', busy = null, chatErr = '', noAI = false;
+const recent = () => { const all = [...db.shots].sort((a, b) => b.at - a.at), mine = all.filter(real); return mine.length ? mine : all; };
+const talkShot = () => by(db.shots, talkId) || recent()[0] || null;
+function talkData() {
+  const s = talkShot(), su = s ? s.setup : db.setup;
+  return context({ focus: s, shots: recent(), bean: by(db.beans, su.beanId), grinder: grinderOf(su.grinderId), names: { bean: beanName, basket: id => basketOf(id).name, grinder: id => grinderOf(id).name } });
+}
+function renderCoach() {
+  const s = talkShot(), key = getKey(), on = !noAI && (embedded() || !!key), chat = db.chat || (db.chat = []);
+  const box = `<div class="link-box"><h3>Claude 연결</h3>${noAI ? '<p class="tip">이 화면에서는 Claude를 바로 쓸 수 없어요. 질문을 복사해 Claude 앱에 붙여 넣어 주세요.</p>' : embedded() ? '<p class="tip">로그인한 Claude 계정으로 답해요. 처음 보낼 때 사용 허용을 물어봐요.</p>' : key ? `<p class="tip">연결됨. 키 끝자리 ${esc(key.slice(-4))}. 질문할 때 추출 기록과 메모가 Anthropic으로 전송되고, 사용한 만큼 API 요금이 나와요.</p><button class="link" data-act="drop-key">키 지우기</button>` : `<p class="tip">API 키를 넣으면 여기서 바로 답을 받아요. 키는 이 아이패드의 브라우저에만 저장돼요. 키 없이도 질문을 복사해 Claude 앱에 붙여 넣을 수 있어요.</p><form id="key-form"><label>API 키<input id="api-key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="sk-ant-…"></label><button class="btn" type="submit">연결</button></form>`}</div>`;
+  $('view-coach').innerHTML = `<div class="talk">
+    <div class="top"><h2>코치</h2>${chat.length ? '<button class="btn" data-act="clear-chat">대화 지우기</button>' : ''}</div>
+    <div class="msgs" id="msgs" aria-live="polite">${chat.length ? chat.map((m, i) => { const sh = by(db.shots, m.shotId), ad = m.change && sh ? toAdvice(m.change, sh) : null;
+      return `<div class="msg ${m.role === 'user' ? 'me' : ''}"><p>${esc(m.text)}</p>${ad ? `<div class="sug"><div><b>${esc(ad.title)}</b><span>${esc(ad.detail)}</span></div><button class="btn main" data-act="use-advice" data-id="${i}">다음 샷에 적용</button></div>` : ''}</div>`; }).join('') : `<div class="hello"><h3>방금 내린 샷은 어땠나요?</h3><p class="mute">한마디만 적어도 돼요. Claude가 추출 곡선과 지난 기록을 함께 보고 다음에 바꿀 한 가지를 알려 줘요.</p></div>`}
+      ${busy ? '<div class="msg"><p class="mute">기록을 살펴보는 중이에요…</p></div>' : ''}${chatErr ? `<p class="err" role="alert">${esc(chatErr)}</p>` : ''}</div>
+    <div class="ask"><div class="chips">${QUICK.map(q => `<button type="button" data-quick="${q}">${q}</button>`).join('')}<button type="button" data-act="plan">앞으로의 계획</button></div>
+      <form id="ask-form"><textarea id="ask" rows="2" aria-label="피드백" placeholder="예: 향은 좋은데 끝이 시었어요">${esc(draft)}</textarea>${busy ? '<button class="btn" type="button" data-act="stop-ask">멈추기</button>' : `<button class="btn main" type="submit">${on ? '보내기' : '질문 복사'}</button>`}</form></div>
+  </div>
+  <aside class="side">${on ? '' : box}<label class="lbl" for="talk-shot">이야기할 샷</label>${s ? `<select id="talk-shot">${opts([...db.shots].sort((a, b) => b.at - a.at).slice(0, 30).map(x => [x.id, `${when(x.at)} ${beanName(x.setup.beanId)}${x.example ? ' (예시)' : x.demo ? ' (시연)' : ''}`]), s.id)}</select>
+    <a class="mini" href="#shot" data-shot="${esc(s.id)}" aria-label="샷 자세히 보기">${spark(s.data, s.endT)}</a>
+    <div class="lines">${[['결과', `${n1(s.finalW)}g · ${Math.round(s.endT)}초`], ['분쇄도', s.setup.grind], ['물 온도', s.setup.water + '℃'], ['바스켓', basketOf(s.setup.basketId).name], ['맛', tasteWord(s.taste)]].map(([k, v]) => `<div class="line"><span>${k}</span><b>${esc(v)}</b></div>`).join('')}</div>` : '<p class="tip">아직 기록된 샷이 없어요.</p>'}
+    ${on ? box : ''}</aside>`;
+  $('ask').oninput = e => (draft = e.target.value);
+  $('ask-form').onsubmit = e => { e.preventDefault(); send(draft); };
+  if ($('talk-shot')) $('talk-shot').onchange = e => { talkId = e.target.value; renderCoach(); };
+  if ($('key-form')) $('key-form').onsubmit = e => { e.preventDefault(); const k = $('api-key').value.trim(); if (!/^sk-ant-/.test(k)) return toast('sk-ant-로 시작하는 Claude API 키를 넣어 주세요.'); if (!setKey(k)) return toast('이 화면에서는 키를 저장할 수 없어요.'); chatErr = ''; renderCoach(); toast('Claude를 연결했어요. 첫 질문에서 키가 맞는지 확인돼요.'); };
+  const m = $('msgs'); m.scrollTop = m.scrollHeight;
+}
+async function send(text) {
+  text = String(text || '').trim(); if (!text || busy) { if (!text) $('ask').focus(); return; }
+  const s = talkShot(), data = talkData();
+  if (noAI || (!embedded() && !getKey())) { try { await navigator.clipboard.writeText(forPaste(text, data)); toast('기록과 질문을 복사했어요. Claude 앱에 붙여 넣으세요.'); } catch { toast('복사하지 못했어요. 다시 눌러 주세요.'); } return; }
+  const chat = db.chat, mine = { role: 'user', text, shotId: s && s.id }, ctl = new AbortController();
+  chat.push(mine); draft = ''; chatErr = ''; busy = ctl; renderCoach();
+  try {
+    const r = await ask(chat, data, ctl.signal);
+    chat.push({ role: 'assistant', text: r.text, change: r.change, shotId: s && s.id }); if (chat.length > 60) chat.splice(0, chat.length - 60);
+  } catch (e) { const i = chat.indexOf(mine); if (i >= 0) chat.splice(i, 1); if (!draft) draft = text; if (e.code === 'none') noAI = true; chatErr = ctl.signal.aborted ? '' : e.code ? e.message : 'Claude에 연결하지 못했어요. 다시 보내 주세요.'; }
+  if (busy === ctl) busy = null; persist(); if (view === 'coach') renderCoach();
+}
 
 /* ───── 기기 ───── */
 const seen = { w: [Infinity, -Infinity], p: 0 };
@@ -312,6 +357,10 @@ async function connect(any) {
 
 /* ───── 입력 처리 ───── */
 const acts = {
+  plan: () => send(PLAN), 'stop-ask': () => busy && busy.abort(), 'drop-key': () => { setKey(''); renderCoach(); toast('이 기기에서 키를 지웠어요. 더 쓰지 않을 키는 Claude Console에서도 삭제하세요.'); },
+  'clear-chat': () => { if (busy) busy.abort(); const old = db.chat; db.chat = []; chatErr = ''; persist(); renderCoach(); toast('대화를 지웠어요.', () => { db.chat = old; persist(); if (view === 'coach') renderCoach(); }); },
+  'use-advice': el => { const m = db.chat[+el.dataset.id], sh = by(db.shots, m.shotId); useShot(sh, toAdvice(m.change, sh)); },
+  talk: () => { talkId = shotId; location.hash = '#coach'; },
   connect: () => connect(false), 'connect-any': () => connect(true), sim: () => arm(true), arm: () => arm(false), start, cancel, stop: () => stop(now() - run.t0),
   tare: () => gear.tare(), off: el => gear.disconnect(el.dataset.id === 'em' ? 'em' : 'scale'),
   apply: () => { const s = by(db.shots, shotId); useShot(s, advise(s, historyOf(s), grinderOf(s.setup.grinderId))); }, again: () => useShot(by(db.shots, shotId)),
@@ -326,8 +375,9 @@ const acts = {
   restore: () => { const old = JSON.stringify(db); try { restore($('backup').value); renderGear(); toast(`샷 ${db.shots.length}개를 불러왔어요.`, () => { restore(old); renderGear(); }); } catch { toast('백업 내용을 읽을 수 없어요. 처음부터 끝까지 복사했는지 확인해 주세요.'); } },
 };
 document.addEventListener('click', e => {
-  const el = e.target.closest('[data-act],[data-step],[data-taste],[data-note],[data-shot]'); if (!el) return;
+  const el = e.target.closest('[data-quick],[data-act],[data-step],[data-taste],[data-note],[data-shot]'); if (!el) return;
   const d = el.dataset;
+  if (d.quick) return send(d.quick);
   if (d.act) return acts[d.act](el);
   if (d.shot) { shotId = d.shot; cursor = null; if (location.hash === '#shot') renderShot(); return; }
   if (d.step) { const i = $(d.for), v = r2((parseFloat(i.value) || 0) + +d.step); i.value = v; setSetup(i.dataset.set, i); const b = document.querySelector(`[data-for="${d.for}"][data-step="${d.step}"]`); if (b) b.focus({ preventScroll: true }); return; }
@@ -345,11 +395,11 @@ document.addEventListener('change', e => {
 });
 
 function route() {
-  const h = location.hash.slice(1); view = ['brew', 'log', 'shot', 'beans', 'gear'].includes(h) ? h : 'brew';
+  const h = location.hash.slice(1); view = ['brew', 'log', 'shot', 'coach', 'beans', 'gear'].includes(h) ? h : 'brew';
   if (view === 'shot' && !by(db.shots, shotId)) view = 'log';
   if (run.mode !== 'idle' && view !== 'brew') cancel();
-  for (const v of ['brew', 'log', 'shot', 'beans', 'gear']) { $('view-' + v).hidden = v !== view; const n = $('nav-' + v); if (n) { if (v === view || (v === 'log' && view === 'shot')) n.setAttribute('aria-current', 'page'); else n.removeAttribute('aria-current'); } }
-  ({ brew: () => { renderSetup(); strip(); drawLive(); }, log: renderLog, shot: renderShot, beans: renderBeans, gear: renderGear })[view]();
+  for (const v of ['brew', 'log', 'shot', 'coach', 'beans', 'gear']) { $('view-' + v).hidden = v !== view; const n = $('nav-' + v); if (n) { if (v === view || (v === 'log' && view === 'shot')) n.setAttribute('aria-current', 'page'); else n.removeAttribute('aria-current'); } }
+  ({ brew: () => { renderSetup(); strip(); drawLive(); }, log: renderLog, shot: renderShot, coach: renderCoach, beans: renderBeans, gear: renderGear })[view]();
 }
 addEventListener('hashchange', route);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && run.mode !== 'idle') awake(true); });

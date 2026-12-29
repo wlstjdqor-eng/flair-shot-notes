@@ -10,12 +10,12 @@ ok('깨진 저울 패킷은 버린다', () => { const b = pkt(10, 1); b[8] ^= 1;
 ok('압력 패킷', () => assert.deepEqual(parseEM(new Uint8Array([2, 0x1b, 0, 0, 0x02, 0x58, 77, 0, 0, 0])), { pressure: 6, battery: 77 }));
 
 const g = { step: 0.5, finer: 'down' };
-const mk = (o = {}, taste = {}) => { const recipe = { ...RECIPES[0], ...(o.recipe || {}) }; return { recipe, setup: { beanId: 'b', basketId: 'k', grinderId: 'g', grind: 12, dose: 18, water: 'rest', preheat: 3, ...(o.setup || {}) }, ...simShot(recipe, o.sim), taste }; };
+const mk = (o = {}, taste = {}) => { const recipe = { ...RECIPES[0], ...(o.recipe || {}) }; return { recipe, setup: { beanId: 'b', basketId: 'k', grinderId: 'g', grind: 12, dose: 18, water: 94, preheat: 3, ...(o.setup || {}) }, ...simShot(recipe, o.sim), taste }; };
 ok('정상 샷에는 채널링 표시가 없다', () => { for (let s = 1; s < 40; s++) for (const recipe of RECIPES) { const a = analyze(mk({ recipe, sim: { seed: s } })); assert.deepEqual(a.flags, [], `seed ${s} ${recipe.id}`); } });
 ok('유량이 튀면 표시한다', () => { for (let s = 1; s < 40; s++) assert.ok(analyze(mk({ sim: { seed: s, channelAt: 18 } })).flags.length >= 1, 'seed ' + s); });
 ok('분석 값', () => { const a = analyze(mk()); console.log('  ', JSON.stringify(a)); assert.ok(a.pi > 8 && a.pi < 13); assert.ok(a.yield > 40 && a.yield < 45); assert.ok(a.total > 23 && a.total < 34); });
 const norm = { ...mk(), taste: { balance: -1, spurt: 0, overall: 3 } };
-ok('시고 시간이 맞으면 물 온도', () => assert.deepEqual(advise(norm, [], g).apply, { setup: { water: 'boil' } }));
+ok('시고 시간이 맞으면 물 온도', () => assert.deepEqual(advise(norm, [], g).apply, { setup: { water: 96 } }));
 ok('시고 빠르면 곱게', () => assert.deepEqual(advise({ ...norm, endT: 21 }, [], g).apply, { setup: { grind: 11.5 } }));
 ok('숫자가 클수록 고운 그라인더', () => assert.deepEqual(advise({ ...norm, endT: 21 }, [], { step: 1, finer: 'up' }).apply, { setup: { grind: 13 } }));
 ok('물총이 있으면 퍽 준비 먼저, 반복되면 단계적으로', () => {
@@ -45,6 +45,17 @@ ok('4.8은 일반 바스켓: 손대지 않은 설정만 옮긴다', () => {
   const d = store.migrate(JSON.parse(JSON.stringify(o))); assert.equal(d.setup.basketId, 'flat'); assert.equal(d.shots[0].setup.basketId, 'flat'); assert.equal(d.shots.at(-1).setup.basketId, 'convex'); assert.deepEqual(d.refs, { 'ex-bean|flat': 'ex-1' });
   o.setup.grind = 5.4; assert.equal(store.migrate(o).setup.basketId, 'convex');
 });
+
+ok('말로 고른 물 온도를 숫자로 옮긴다', () => { const o = JSON.parse(store.dump()); o.scale = 2; delete o.chat; o.setup.water = 'rest'; o.shots[0].setup.water = 'boil'; const d = store.migrate(o); assert.equal(d.setup.water, 94); assert.equal(d.shots[0].setup.water, 98); assert.deepEqual(d.chat, []); });
+const ai = await import('../js/ai.js');
+ok('Claude 답 읽기: 범위 밖 값과 모르는 항목은 버린다', () => {
+  assert.deepEqual(ai.parseReply('{"reply":"좋아요","field":"grind","value":"4.6"}'), { text: '좋아요', change: { field: 'grind', value: 4.6 } });
+  for (const [f, v] of [['water', '140'], ['grind', ''], ['constructor', '1'], ['none', ''], ['preheat', '2.5']]) assert.equal(ai.parseReply(JSON.stringify({ reply: 'a', field: f, value: v })).change, null, f);
+  assert.throws(() => ai.parseReply('{"reply":'));
+});
+ok('제안을 다음 샷 설정으로 바꾼다', () => { const s = store.db.shots[0]; assert.deepEqual(ai.toAdvice({ field: 'ramp', value: 6 }, s).apply, { recipe: { ramp: 6 } }); assert.equal(ai.toAdvice({ field: 'grind', value: s.setup.grind }, s), null); });
+ok('Claude에게 보내는 기록', () => { const n = { bean: () => '원두', basket: () => '일반', grinder: () => '도무스' }, d = ai.context({ focus: store.db.shots[0], shots: store.db.shots, bean: store.db.beans[0], grinder: store.db.grinders[0], names: n }); assert.ok(d.includes('물 98℃') && d.includes('[예시]') && !/undefined|NaN/.test(d), d); console.log('   기록 길이', d.length, '자'); });
+ok('대화는 사용자 말로 시작하고 기록은 마지막에만', () => { const t = ai.turns([{ role: 'assistant', text: 'x' }, { role: 'user', text: 'a' }, { role: 'assistant', text: 'b' }, { role: 'user', text: 'c' }], 'DATA'); assert.deepEqual(t, [{ role: 'user', content: 'a' }, { role: 'assistant', content: 'b' }, { role: 'user', content: 'DATA\n\nc' }]); });
 
 // 가짜 블루투스 기기로 연결 흐름 확인
 const fake = (name, def) => {

@@ -4,8 +4,6 @@ export const RECIPES = [
   { id: 'fruit', name: '과일향 강조 (서서히 감압)', piP: 2, piT: 10, ramp: 4, holdP: 6, endP: 4, total: 33, yield: 45 },
   { id: 'calm', name: '채널링 줄이기 (천천히 가압)', piP: 1.5, piT: 10, ramp: 7, holdP: 6, endP: 5.5, total: 34, yield: 42 },
 ];
-export const WATER = [['boil', '끓인 직후'], ['rest', '한 김 식힘'], ['cool', '많이 식힘']];
-const waterName = v => (WATER.find(w => w[0] === v) || ['', v])[1];
 const r1 = x => Math.round(x * 10) / 10, r2 = x => Math.round(x * 100) / 100;
 
 export function guideP(r, t) {
@@ -55,7 +53,7 @@ export const sameCombo = (a, b) => a.setup.beanId === b.setup.beanId && a.setup.
 export const channeled = s => !!(s.taste && s.taste.spurt === 2) || (s.taste && s.taste.spurt === 1 && analyze(s).flags.length > 0) || (!(s.taste && s.taste.spurt === 0) && analyze(s).flags.length > 1);
 
 const FIELDS = [
-  ['분쇄도', s => s.setup.grind], ['도징', s => s.setup.dose, 'g'], ['물', s => waterName(s.setup.water)], ['예열', s => s.setup.preheat, '단계'],
+  ['분쇄도', s => s.setup.grind], ['도징', s => s.setup.dose, 'g'], ['물 온도', s => s.setup.water, '℃'], ['예열', s => s.setup.preheat, '단계'],
   ['종이필터', s => (s.setup.paper ? '사용' : '없음')], ['프리인퓨전', s => s.recipe.piT, '초'], ['가압 시간', s => s.recipe.ramp, '초'],
   ['유지 압력', s => s.recipe.holdP, '바'], ['목표 추출량', s => s.recipe.yield, 'g'],
 ];
@@ -90,7 +88,7 @@ export function advise(shot, history, grinder) {
 
   if (T.balance < 0) {
     if (fast) return G(finer, '곱게', `${sec}초로 목표(${r.total}초)보다 빨리 끝났어요. 물이 커피 성분을 충분히 녹이지 못해 시게 느껴질 수 있어요.`);
-    if (s.water !== 'boil') return { title: '물을 식히지 말고 바로 붓기', detail: `${waterName(s.water)} → 끓인 직후`, why: '추출 시간은 괜찮아요. 약하게 볶은 원두일수록 뜨거운 물에서 단맛과 과일향이 잘 나오고, 붓는 동안에도 온도가 떨어져요.', apply: { setup: { water: 'boil' } } };
+    if (s.water < 98) return { title: '물 온도만 올리기', detail: `${s.water}℃ → ${Math.min(98, s.water + 2)}℃`, why: '추출 시간은 괜찮아요. 약하게 볶은 원두일수록 뜨거운 물에서 단맛과 과일향이 잘 나오고, 붓는 동안에도 온도가 떨어져요.', apply: { setup: { water: Math.min(98, s.water + 2) } } };
     if (s.preheat < 3) return { title: '예열을 3단계로 올리기', detail: `${s.preheat}단계 → 3단계`, why: '추출 헤드가 차가우면 끓는 물을 부어도 온도가 빨리 떨어져요.', apply: { setup: { preheat: 3 } } };
     if (r.yield / s.dose < 2.6) return { title: '추출량만 4g 늘리기', detail: `${r.yield}g → ${r.yield + 4}g`, why: '시간과 온도가 괜찮은데도 시다면, 조금 더 뽑아 뒷부분의 단맛을 더해 균형을 맞춰요.', apply: { recipe: { yield: r.yield + 4, total: r.total + 2 } } };
     return G(finer, '곱게', '온도와 추출량은 이미 충분해요. 조금 더 곱게 갈아 성분을 더 녹여 보세요.');
@@ -98,7 +96,7 @@ export function advise(shot, history, grinder) {
   if (T.balance > 0) {
     if (slow) return G(coarser, '굵게', `${sec}초로 목표(${r.total}초)보다 오래 걸렸어요. 과하게 추출되면 쓰고 떫어져요.`);
     if (r.yield / s.dose > 2.3) return { title: '추출량만 4g 줄이기', detail: `${r.yield}g → ${r.yield - 4}g`, why: '쓴맛은 추출 뒷부분에 많이 나와요.', apply: { recipe: { yield: r.yield - 4, total: Math.max(20, r.total - 2) } } };
-    if (s.water === 'boil') return { title: '물을 한 김 식혀서 붓기', detail: '끓인 직후 → 한 김 식힘', why: '시간과 추출량은 괜찮으니 온도를 조금 낮춰 쓴맛을 줄여요.', apply: { setup: { water: 'rest' } } };
+    if (s.water > 88) return { title: '물 온도만 낮추기', detail: `${s.water}℃ → ${Math.max(88, s.water - 2)}℃`, why: '시간과 추출량은 괜찮으니 온도를 조금 낮춰 쓴맛을 줄여요.', apply: { setup: { water: Math.max(88, s.water - 2) } } };
     return G(coarser, '굵게', '온도와 추출량을 이미 낮췄으니 분쇄도를 조금 풀어 보세요.');
   }
   if (T.body < 0) return fast ? G(finer, '곱게', '맛 균형은 좋은데 묽고 빨리 나왔어요.') : { title: '추출량만 4g 줄이기', detail: `${r.yield}g → ${r.yield - 4}g`, why: '맛 균형은 좋으니 물만 줄여 진하게 만들어요.', apply: { recipe: { yield: r.yield - 4 } } };

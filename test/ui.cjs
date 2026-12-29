@@ -23,7 +23,7 @@ const flow = async () => {
 };
 const layout = async () => {
   const { url, b, errs, srv } = await boot();
-  await Promise.all([[390, 780, 'light'], [720, 800, 'dark'], [1194, 760, 'dark']].map(async ([w, h, d]) => { const q = await b.newPage({ viewport: { width: w, height: h }, colorScheme: d }); q.on('pageerror', e => errs.push(e.stack)); await q.goto(url); for (const v of ['brew', 'log', 'beans', 'gear']) { await q.click('#nav-' + v); await q.waitForTimeout(150); const o = await q.evaluate(() => document.documentElement.scrollWidth - innerWidth); if (o > 0) errs.push(`${w} ${v} 가로 넘침 ${o}`); if (v === 'brew') await q.screenshot({ path: `${out}/n-${w}-${d}-${v}.png` }); } await q.click('#nav-log'); await q.click('[data-shot=ex-2]'); await q.waitForTimeout(200); await q.screenshot({ path: `${out}/n-${w}-${d}-shot.png` }); }));
+  await Promise.all([[390, 780, 'light'], [720, 800, 'dark'], [1194, 760, 'dark']].map(async ([w, h, d]) => { const q = await b.newPage({ viewport: { width: w, height: h }, colorScheme: d }); q.on('pageerror', e => errs.push(e.stack)); await q.goto(url); for (const v of ['brew', 'log', 'coach', 'beans', 'gear']) { await q.click('#nav-' + v); await q.waitForTimeout(150); const o = await q.evaluate(() => document.documentElement.scrollWidth - innerWidth); if (o > 0) errs.push(`${w} ${v} 가로 넘침 ${o}`); if (v === 'brew' || v === 'coach') await q.screenshot({ path: `${out}/n-${w}-${d}-${v}.png` }); } await q.click('#nav-log'); await q.click('[data-shot=ex-2]'); await q.waitForTimeout(200); await q.screenshot({ path: `${out}/n-${w}-${d}-shot.png` }); }));
   await b.close(); srv.close(); done(errs);
 };
 // 실제 기기 경로: 규격대로 신호를 보내는 가짜 저울(120g 컵, 영점 명령을 무시하는 모드)과 압력계
@@ -47,5 +47,29 @@ const device = async () => {
   const s = await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('flair-shot-notes-1')), x = d.shots[0]; return { end: x.endT, w: x.finalW, demo: x.demo, drip: d.settings.drip, n: x.data.t.length, kb: JSON.stringify(x).length / 1024 }; });
   console.log('저장된 샷', JSON.stringify(s)); if (s.demo || Math.abs(s.w - 42) > 1.5 || Math.abs(s.end - 29) > 1) errs.push('측정값 이상'); await b.close(); srv.close(); done(errs);
 };
+// 코치: 가짜 Claude 서버로 실제 SDK 요청을 확인 (돈이 들지 않는다)
+const coach = async () => {
+  const { url, b, errs, srv } = await boot(), p = await b.newPage({ viewport: { width: 1194, height: 760 } }), sent = []; let mode = 'ok';
+  p.on('pageerror', e => errs.push(e.stack));
+  await p.route('https://api.anthropic.com/**', async r => { const q = r.request(), cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
+    if (q.method() === 'OPTIONS') return r.fulfill({ status: 200, headers: cors });
+    sent.push({ h: q.headers(), body: q.postDataJSON() });
+    if (mode === 'bad') return r.fulfill({ status: 401, headers: cors, json: { type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } } });
+    await r.fulfill({ status: 200, headers: cors, json: { id: 'm', type: 'message', role: 'assistant', model: 'claude-opus-5-6', stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify({ reply: '30초에 42g으로 시간은 목표와 비슷해요. 그래서 분쇄도보다 물 온도를 먼저 볼게요.\n<b>다음 샷</b>은 96℃로 올려 보세요.', field: 'water', value: '96' }) }], usage: { input_tokens: 1, output_tokens: 1 } } }); });
+  await p.goto(url + '#coach'); await p.waitForTimeout(300); await p.screenshot({ path: `${out}/c1-empty.png` });
+  await p.fill('#api-key', 'sk-ant-test-1234'); await p.click('#key-form button'); await p.fill('#ask', '끝이 시었어요'); await p.click('#ask-form button[type=submit]'); await p.waitForSelector('.sug'); await p.screenshot({ path: `${out}/c2-reply.png` });
+  const q = sent[0]; console.log('요청', q.body.model, JSON.stringify(q.body.output_config).slice(0, 60), q.body.fallbacks, q.h['anthropic-beta']);
+  if (!/끝이 시었어요$/.test(q.body.messages[0].content) || !(q.h['x-api-key'] === 'sk-ant-test-1234' || q.h.authorization === 'Bearer sk-ant-test-1234')) errs.push('요청 내용 ' + JSON.stringify([Object.keys(q.h), q.body.messages[0].content.slice(-60)])); if (await p.locator('.msg b >> text=다음 샷').count()) errs.push('답변이 HTML로 해석됨');
+  if (await p.evaluate(() => localStorage.getItem('flair-shot-notes-1').includes('sk-ant'))) errs.push('백업에 키 포함');
+  mode = 'bad'; await p.click('[data-quick="시었어요"]'); await p.waitForSelector('.err'); console.log('오류 안내:', await p.textContent('.err')); if (await p.inputValue('#ask') !== '시었어요') errs.push('질문이 사라짐');
+  await p.click('.sug button'); await p.waitForTimeout(300); console.log('적용된 온도', await p.inputValue('#s-water')); if (await p.inputValue('#s-water') !== '96') errs.push('적용 실패'); await p.screenshot({ path: `${out}/c3-applied.png` });
+  // claude.ai 안에서 열렸을 때: 허용/거절
+  for (const [name, use] of [['허용', `async () => async (m, o) => { window.__m = m; return { text: '{"reply":"좋아요","field":"grind","value":"4.6"}', truncated: false }; }`], ['거절', 'async () => null']]) {
+    const x = await b.newPage({ viewport: { width: 1194, height: 760 } }); x.on('pageerror', e => errs.push(e.stack)); await x.addInitScript(`window.claude = { use: ${use} }`);
+    await x.goto(url + '#coach'); await x.fill('#ask', '시었어요'); await x.click('#ask-form button[type=submit]'); await x.waitForSelector(name === '허용' ? '.sug' : '.err');
+    console.log('미리보기', name, await x.textContent('#ask-form button')); if (name === '거절' && (await x.textContent('#ask-form button')) !== '질문 복사') errs.push('복사로 안 넘어감');
+  }
+  await b.close(); srv.close(); done(errs);
+};
 const done = errs => { console.log(errs.length ? '오류:\n' + errs.join('\n') : '화면 오류 없음'); process.exitCode = errs.length ? 1 : 0; };
-({ flow, layout, device })[process.argv[3]]().catch(e => { console.error(e); process.exit(1); });
+({ flow, layout, device, coach })[process.argv[3]]().catch(e => { console.error(e); process.exit(1); });

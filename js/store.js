@@ -6,17 +6,17 @@ export const localDate = (ms = Date.now()) => { const d = new Date(ms); return `
 
 function seed() {
   const s = {
-    v: 1, scale: 2,
+    v: 1, scale: 3,
     settings: { beep: true, look: 'auto', auto: true, drip: 1.6, ghost: true },
     grinders: [{ id: 'domus', name: 'WPM 도무스', step: 0.2, finer: 'down' }, { id: 'c40', name: '코만단테 C40', step: 1, finer: 'down' }],
     baskets: [{ id: 'convex', name: '아이카페 가변직경 18g', convex: true }, { id: 'flat', name: '일반 18g' }],
     beans: [{ id: 'ex-bean', name: '예시 블렌드', roaster: '', level: '중약배전', roast: localDate(Date.now() - 12 * day), cup: '딸기, 꿀, 밀크초콜릿', example: true }],
-    recipes: RECIPES.map(r => ({ ...r })), refs: {}, shots: [],
+    recipes: RECIPES.map(r => ({ ...r })), refs: {}, shots: [], chat: [],
   };
-  s.setup = { beanId: 'ex-bean', basketId: 'flat', grinderId: 'domus', grind: 4.8, dose: 18, water: 'rest', preheat: 3, paper: false, recipe: { ...RECIPES[0] } };
-  const mk = (ago, grind, sim, taste, water = 'rest') => ({ id: 'ex-' + ago, at: Date.now() - ago * day, example: true, setup: { ...s.setup, recipe: undefined, grind, water }, recipe: { ...RECIPES[0] }, ...simShot(RECIPES[0], sim), taste });
+  s.setup = { beanId: 'ex-bean', basketId: 'flat', grinderId: 'domus', grind: 4.8, dose: 18, water: 94, preheat: 3, paper: false, recipe: { ...RECIPES[0] } };
+  const mk = (ago, grind, sim, taste, water = 94) => ({ id: 'ex-' + ago, at: Date.now() - ago * day, example: true, setup: { ...s.setup, recipe: undefined, grind, water }, recipe: { ...RECIPES[0] }, ...simShot(RECIPES[0], sim), taste });
   s.shots = [
-    mk(1, 4.8, { seed: 5, k: 1.02 }, { balance: 0, body: 0, aroma: 4, overall: 4, spurt: 0, notes: ['딸기', '꿀'], memo: '물을 끓인 직후에 부었더니 신맛이 줄고 단맛이 올라왔다.' }, 'boil'),
+    mk(1, 4.8, { seed: 5, k: 1.02 }, { balance: 0, body: 0, aroma: 4, overall: 4, spurt: 0, notes: ['딸기', '꿀'], memo: '물을 98℃로 올렸더니 신맛이 줄고 단맛이 올라왔다.' }, 98),
     mk(2, 4.8, { seed: 9, k: 1 }, { balance: -1, body: 0, aroma: 3, overall: 3, spurt: 0, notes: ['베리'], memo: '' }),
     mk(3, 5.2, { seed: 3, k: 0.8, channelAt: 17 }, { balance: -2, body: -1, aroma: 2, overall: 2, spurt: 2, notes: ['풋내'], memo: '왼쪽에서 물총.' }),
   ];
@@ -26,7 +26,14 @@ function seed() {
 export function migrate(x) {
   if (!x.scale) toDialScale(x);
   if (x.scale < 2) toFlatBasket(x);
+  if (x.scale < 3) toDegrees(x);
   return x;
+}
+// 물을 말로 고르던 때의 기록을 대략의 온도로 옮긴다(추정치)
+function toDegrees(x) {
+  for (const s of [x.setup, ...x.shots.map(s => s.setup)]) if (typeof s.water !== 'number') s.water = { boil: 98, rest: 94, cool: 90 }[s.water] ?? 94;
+  x.chat = x.chat || []; if (x.setup.changed) x.setup.changed = null;
+  x.scale = 3;
 }
 // 4.8은 일반 바스켓 값이었다. 손대지 않은 기본 설정과 예시만 일반 바스켓으로 옮긴다.
 function toFlatBasket(x) {

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>플레어 샷 노트</title>
-<meta name="claude:search" content="플레어 58 수동 에스프레소 머신과 부쿠 저울·압력계를 위한 추출 기록 앱. 추출 중 압력을 큰 그래프로, 유량과 무게를 그 아래 실시간 그래프로 보여 주고 목표 곡선과 기준 샷을 겹쳐 준다. 추출 후 맛을 터치로 기록하면 다음 샷에서 바꿀 한 가지를 제안한다. 흑백 바탕에 붉은 압력 곡선이 돋보이는 태블릿 가로 화면, 에스프레소 로그, espresso shot tracker, brew journal.">
+<meta name="claude:search" content="플레어 58 수동 에스프레소 머신과 부쿠 저울·압력계를 위한 추출 기록 앱. 추출 중 압력을 큰 그래프로, 유량과 무게를 그 아래 실시간 그래프로 보여 주고 목표 곡선과 기준 샷을 겹쳐 준다. 추출 후 맛을 터치로 기록하면 다음 샷에서 바꿀 한 가지를 제안하고, 코치 화면에서 Claude와 대화할 수 있다. 흑백 바탕에 붉은 압력 곡선이 돋보이는 태블릿 가로 화면, 에스프레소 로그, espresso shot tracker, brew journal.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" media="(prefers-color-scheme:light)" content="#ffffff">
@@ -15,6 +15,7 @@
 <nav aria-label="화면">
   <a href="#brew" id="nav-brew"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18c3 0 3-4 6-4h6c3 0 3-8 6-8"/></svg>추출</a>
   <a href="#log" id="nav-log"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14M5 12h14M5 18h9"/></svg>기록</a>
+  <a href="#coach" id="nav-coach"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 19 17h-7l-4.5 3.5V17H5a1.5 1.5 0 0 1-1.5-1.5v-9A1.5 1.5 0 0 1 5 5z"/></svg>코치</a>
   <a href="#beans" id="nav-beans"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="12" rx="6" ry="9" transform="rotate(35 12 12)"/><path d="M8 18c1-5 7-7 8-12"/></svg>원두</a>
   <a href="#gear" id="nav-gear"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10-5 4V3l5 4L7 17"/></svg>기기</a>
 </nav>
@@ -34,6 +35,7 @@
 
   <section id="view-log" class="view" hidden></section>
   <section id="view-shot" class="view" hidden></section>
+  <section id="view-coach" class="view" hidden></section>
   <section id="view-beans" class="view" hidden></section>
   <section id="view-gear" class="view" hidden></section>
 </main>
