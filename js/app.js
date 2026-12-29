@@ -455,7 +455,7 @@ let mic = null;
 const Speech = globalThis.SpeechRecognition || globalThis.webkitSpeechRecognition;
 // 아이패드에서는 사파리 말고는 음성 인식이 막혀 있다. 안 되는 곳에서는 버튼을 아예 보이지 않는다
 const ios = /iPad|iPhone/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
-const canTalk = () => !!Speech && !db.settings.keyMic && !(ios && (navigator.bluetooth || !/Version\/[\d.]+.*Safari\//.test(navigator.userAgent)));
+const canTalk = () => !!Speech && !embedded() && !db.settings.keyMic && !(ios && (navigator.bluetooth || !/Version\/[\d.]+.*Safari\//.test(navigator.userAgent)));
 const stopMic = () => { if (mic) { const m = mic; mic = null; m.stop(); } };
 function toggleMic() {
   if (mic) { stopMic(); return showMic(); }
