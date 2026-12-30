@@ -46,7 +46,7 @@ export class Gear {
     this.devices = new Map(); // 연결을 허락받은 기기 → 'scale' · 'em' · null(아직 모름)
     this.trying = new Set();
   }
-  live(role) { const d = this[role]; return d.status === 'on' && Date.now() - d.last < 1500; }
+  live(role, ms = 1500) { const d = this[role]; return d.status === 'on' && Date.now() - d.last < ms; }
 
   async connect(any = false) {
     const opt = { optionalServices: [SCALE.svc, EM.svc] };
@@ -168,11 +168,9 @@ export class Gear {
     if (Math.abs(before) > 0.3) this.missed = true;
     this.offset = Math.abs(before) > 0.3 ? before : 0; // 기다리는 사이 담긴 원두까지 빼지 않도록 명령 전 무게를 쓴다
   }
-  read() {
-    return {
-      p: this.live('em') ? this.pressure : null,
-      f: this.live('scale') ? Math.max(0, this.flow) : null,
-      w: this.live('scale') ? this.weight - this.offset : null,
-    };
+  // 지금 값. ms보다 오래된 신호는 모르는 것으로 둔다. old: 저울 신호가 온 지 몇 초 됐는지
+  read(ms) {
+    const em = this.live('em', ms), scale = this.live('scale', ms);
+    return { p: em ? this.pressure : null, f: scale ? Math.max(0, this.flow) : null, w: scale ? this.weight - this.offset : null, old: (Date.now() - this.scale.last) / 1000 };
   }
 }

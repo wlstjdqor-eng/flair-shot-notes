@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { parseScale, parseEM, CMD, hex, withSum, Gear, SCALE, EM } from '../js/ble.js';
 import { RECIPES, simShot, analyze, advise, guideP } from '../js/coach.js';
+import { trial } from './shots.mjs';
 let n = 0; const ok = (name, f) => { const r = f(); n++; console.log('ok', name); return r; };
 
 ok('명령 체크섬이 공식 문서와 같다', () => { assert.equal(hex(CMD.emStart), '02 0c 01 00 00 00 0f'); assert.equal(hex(CMD.emStop), '02 0c 00 00 00 00 0e'); assert.equal(hex(CMD.tare), '03 0a 01 00 00 08'); });
@@ -13,6 +14,10 @@ const g = { step: 0.5, finer: 'down' };
 const mk = (o = {}, taste = {}) => { const recipe = { ...RECIPES[0], ...(o.recipe || {}) }; return { recipe, setup: { beanId: 'b', basketId: 'k', grinderId: 'g', grind: 12, dose: 18, water: 94, preheat: 3, ...(o.setup || {}) }, ...simShot(recipe, o.sim), taste }; };
 ok('정상 샷에는 채널링 표시가 없다', () => { for (let s = 1; s < 40; s++) for (const recipe of RECIPES) { const a = analyze(mk({ recipe, sim: { seed: s } })); assert.deepEqual(a.flags, [], `seed ${s} ${recipe.id}`); } });
 ok('유량이 튀면 표시한다', () => { for (let s = 1; s < 40; s++) assert.ok(analyze(mk({ sim: { seed: s, channelAt: 18 } })).flags.length >= 1, 'seed ' + s); });
+ok('컵에 손이 닿거나 적시고 쉬었다가 눌러 유량이 뛴 것은 물길로 보지 않는다', () => {
+  const wrong = o => { let n = 0, bad = 0; trial(300, { ...o, each: (g, c) => { const pi = c.pi || { p: 0.5, d: 0 }; n++; if (analyze({ ...g, setup: { dose: 18 }, recipe: { piP: pi.p, piT: pi.d + c.bloom, ramp: c.ramp, holdP: c.hold, endP: c.end ?? c.hold, total: 30, yield: c.goal } }).flags.length) bad++; } }); return bad / n; };
+  const plain = wrong({ seed: 21 }), light = wrong({ seed: 22, hand: [1, 8] }), hard = wrong({ seed: 23, hand: [10, 90] }); console.log('   잘못 알린 비율', [plain, light, hard].map(x => (x * 100).toFixed(1) + '%').join(' · ')); assert.ok(plain < 0.01 && light < 0.04 && hard < 0.02);
+});
 ok('분석 값', () => { const a = analyze(mk()); console.log('  ', JSON.stringify(a)); assert.ok(a.pi > 8 && a.pi < 13); assert.ok(a.yield > 40 && a.yield < 45); assert.ok(a.total > 23 && a.total < 34); });
 const norm = { ...mk(), taste: { balance: -1, spurt: 0, overall: 3 } };
 ok('시고 시간이 맞으면 물 온도', () => assert.deepEqual(advise(norm, [], g).apply, { setup: { water: 96 } }));
@@ -103,11 +108,12 @@ const near = (a, b, d = 0.2) => assert.ok(Math.abs(a - b) <= d, `${a} ≠ ${b}`)
 // 추출 기록: 실제처럼 흔들리는 압력과 무게를 0.1초마다 넣는다
 let rx = 7; const noise = a => { rx = (rx * 16807) % 2147483647; return (rx / 2147483647 - 0.5) * 2 * a; };
 // 시간표대로 누르고 따른다. P, W는 [누르기 시작한 뒤 초, 값]들. 누르기 전 6초를 기다린다
-const pull = (P, W, { ready = 0, cup = 0, offset = 0, goal = 42, auto = true, stopAt = null, lose = null, lift = null } = {}) => {
+// load: [누른 뒤 초, 저울에 더 얹힌 무게]들. 손, 늦게 올린 컵, 바꾼 컵, 영점 누름을 흉내 낸다. 저울은 새 무게를 0.3초에 걸쳐 따라간다
+const pull = (P, W, { ready = 0, cup = 0, offset = 0, goal = 42, auto = true, stopAt = null, lose = null, lift = null, load = [] } = {}) => {
   const rec = new Recorder(), ev = [], at = (a, x) => { let i = 0; while (i < a.length - 1 && a[i + 1][0] <= x) i++; const [t0, v0] = a[i], [t1, v1] = a[i + 1] || [t0 + 1, v0]; return x < a[0][0] ? a[0][1] : v0 + (v1 - v0) * Math.min(1, (x - t0) / (t1 - t0)); };
-  let t = 0, w = 0, out = null; if (ready != null) { rec.zero(); rec.ready(0); }
+  let t = 0, w = 0, on = load.length && load[0][0] < 0 ? load[0][1] : 0, out = null; if (ready != null) { rec.zero(); rec.ready(0); }
   for (let i = 0; i < 1500 && !out; i++) {
-    t += 0.1; const e = t - 6, v = W ? at(W, e) : null, f = v == null ? null : Math.max(0, (v - w) * 10); w = v ?? 0; const gone = !W || lose && e >= lose[0] && e < lose[1];
+    t += 0.1; const e = t - 6, more = load.findLast(x => x[0] <= e)?.[1] ?? 0; on += (more - on) * 0.5; if (Math.abs(more - on) < 0.3) on = more; const v = W ? at(W, e) + on : null, f = v == null ? null : Math.max(0, (v - w) * 10); w = v ?? 0; const gone = !W || lose && e >= lose[0] && e < lose[1];
     if (stopAt && rec.mode === 'run' && e >= stopAt) { rec.stop(t, undefined, true); ev.push('manual'); }
     const x = rec.feed(t, { p: P ? Math.max(0, at(P, e) + offset + noise(0.03)) : null, f: gone ? null : f, w: gone ? null : (lift != null && e > lift ? -160 : lift != null && e > lift - 0.3 ? v + 6 : v) + cup + noise(0.05) }, { goal, auto }); if (x) ev.push(x); if (x === 'caught') rec.begin(t);
     if (x === 'done') out = { ...rec.result(), from: rec.t0 - 6, worth: rec.worth };
@@ -120,7 +126,7 @@ ok('추출 기록: 누르기 시작한 때부터 놓은 때까지, 마지막 방
   shot(pull(press, pour), 'start stop done', 0, 30.5, 42); shot(pull(press, pour, { offset: 0.7 }), 'start stop done', 0, 30.5, 42, '압력계가 0에 서지 않음');
   shot(pull([[0, 0], [20, 4], [25, 6], [45, 6], [45.6, 0]], [[0, 0], [16, 0], [18, 1], [46, 44]]), 'start stop done', 0.3, 45.6, 44, '천천히');
   shot(pull([[0, 0], [1, 2], [8, 2], [12, 6], [30, 6], [30.5, 0.8], [90, 0.8]], pour), 'start stop done', 0, 30.5, 42, '놓아도 압력이 남음');
-  shot(pull([[0, 0], [1, 2], [8, 2], [12, 6], [20, 6], [34, 1.2], [34.5, 0]], [[0, 0], [10, 0], [35, 44]]), 'start stop done', 0, 34.5, 44, '서서히 풀기');
+  shot(pull([[0, 0], [1, 2], [8, 2], [12, 6], [20, 6], [34, 1.2], [34.5, 0]], [[0, 0], [10, 0], [35, 44]]), 'start stop done', 0, 34.3, 44, '서서히 풀기');
   assert.equal(pull(press, pour).data.t.length < 175, true);
 });
 ok('추출 기록: 적시고 쉬었다가 누르기, 놓았다가 다시 누르기', () => {
@@ -143,6 +149,26 @@ ok('추출 기록: 저울이나 압력계가 없거나 끊길 때', () => {
 ok('추출 기록: 직접 멈추기, 너무 짧은 것', () => {
   const r = pull(press, pour, { stopAt: 20 }); assert.equal(r.ev, 'start manual done'); near(r.endT, 20, 0.3); assert.equal(r.worth, true);
   assert.equal(pull([[0, 0], [1, 2], [3, 2], [3.2, 0]], [[0, 0]]).ev, 'start false');
+});
+ok('추출 기록: 컵에 손이 닿아도 커피만 센다', () => {
+  for (const [why, load] of Object.entries({ '꾹 짚고 있기': [[16, 90], [19, 0]], '잠깐 치기': [[16, 40], [16.4, 0]], '살짝 닿기': [[14, 5], [17, 0]], '들어 올리기': [[18, -30], [20, 0]], '무언가 얹고 그대로 두기': [[15, 25]], '두 번 닿기': [[13, 60], [14.5, 0], [22, 8], [24, 0]] })) {
+    const r = pull(press, pour, { load }); assert.equal(r.ev, 'start stop done', why); near(r.from, 0, 0.35); near(r.from + r.endT, 30.5, 0.35); near(r.finalW, 42, 1.2);
+    assert.ok(r.data.w.every(w => w == null || w < 43.5), `${why}: ${Math.max(...r.data.w)}`); // 손의 무게가 그래프에 남지 않는다
+  }
+});
+ok('추출 기록: 컵을 늦게 올리거나 바꾸거나, 도중에 영점을 눌러도 이어서 센다', () => {
+  let r = pull(press, pour, { ready: null, load: [[4, 160]] }); assert.equal(r.ev, 'caught stop done'); near(r.finalW, 42, 0.6); // 누른 뒤에 컵을 올림
+  r = pull(press, pour, { load: [[20, -160], [21.2, 45]] }); assert.equal(r.ev, 'start stop done'); near(r.from + r.endT, 30.5, 0.4); near(r.finalW, 42, 3.5); // 다른 컵으로 바꿈. 그사이 떨어진 만큼은 모른다
+  r = pull(press, pour, { cup: 0, load: [[18, -17.2]] }); assert.equal(r.ev, 'start stop done'); near(r.finalW, 42, 1); // 커피가 든 채로 영점
+});
+ok('추출 기록: 놓기 전에 컵을 빼거나 저울 값이 멈춰 있어도', () => {
+  const r = pull(press, pour, { load: [[28, -200]] }); assert.equal(r.ev, 'start stop done'); near(r.from + r.endT, 28, 0.6); near(r.finalW, 36.2, 1); // 컵을 뺀 때까지
+  const only = pull(null, [[0, 0], [9, 0], [30.5, 41], [33, 42], [60, 42.6]]); assert.equal(only.ev, 'start stop done'); near(only.from + only.endT, 30.5, 1.2); near(only.finalW, 42.2, 0.6); // 압력계 없이
+});
+ok('추출 기록: 제각각인 추출 1,900번에서 시작·끝·무게가 맞는다', () => {
+  for (const [name, count, o, rate] of [['두 기기', 800, { seed: 11 }, 0.985], ['손이 늘 닿음', 400, { seed: 12, hand: [1, 8] }, 0.95], ['저울만', 400, { seed: 13, mode: 'scale' }, 0.955], ['압력계만', 300, { seed: 14, mode: 'em' }, 0.985]]) {
+    const r = trial(count, o); console.log('  ', name, (r.rate * 100).toFixed(1) + '%', '· 너무 이른 신호', r.early); assert.ok(r.rate >= rate, r.miss.slice(0, 8).join('\n')); assert.ok(r.early <= 3);
+  }
 });
 ok('추출 기록: 레시피, 흐름, 센서, 건드림을 바꿔 가며', () => {
   let n = 0;
@@ -231,7 +257,7 @@ const gear = new Gear(), sc = fake('BOOKOO_SC', SCALE), em = fake('BOOKOO_EM', E
 assert.equal(await gear.attach(em), 'em'); assert.equal(await gear.attach(sc), 'scale');
 assert.deepEqual(em.wrote, ['02 0c 01 00 00 00 0f']);
 em.emit(new Uint8Array([2, 0x1b, 0, 0, 2, 0x58, 77, 0, 0, 0])); sc.emit(pkt(120, 1.2));
-assert.deepEqual(gear.read(), { p: 6, f: 1.2, w: 120 });
+{ const { old, ...v } = gear.read(); assert.deepEqual(v, { p: 6, f: 1.2, w: 120 }); assert.ok(old < 1); assert.deepEqual([gear.read(-1).p, gear.read(-1).w], [null, null]); }
 await gear.tare(); assert.deepEqual(sc.wrote, ['03 0a 01 00 00 08']); sc.emit(pkt(121, 1.2)); assert.equal(gear.read().w, 1);
 em.drop(); assert.equal(gear.em.status, 'retry'); await new Promise(r => setTimeout(r, 900)); assert.equal(gear.em.status, 'on'); assert.equal(gear.em.drops, 1);
 console.log('ok 두 기기 동시 연결·영점·재연결(가짜 기기)'); n++;
@@ -295,6 +321,18 @@ ok('도징 제안은 저울로 잰 무게가 아니라 목표에서 시작한다
   assert.equal(cd.decode(cd.encode({ focus: { ...s, at: Date.now() }, shots: [] }, cd.ASKS[0])).dose, 18);
 });
 ok('제안하는 물 온도는 80~100℃를 벗어나지 않는다', () => { for (const water of [80, 88, 94, 97, 98, 100]) for (const balance of [-2, -1, 1, 2]) for (const endT of [28, 40]) { const x = advise({ ...norm, endT, setup: { ...norm.setup, water }, taste: { balance, spurt: 0, overall: 3 } }, [], g).apply; if (x.setup && x.setup.water != null) assert.ok(x.setup.water >= 80 && x.setup.water <= 100, `${water} → ${x.setup.water}`); } });
+ok('맛을 고르지 않은 낮은 점수에는 시간이 크게 다를 때만 제안한다', () => {
+  const low = (endT, more = {}) => advise({ ...norm, endT, taste: { overall: 2, spurt: 0, ...more } }, [], g); assert.equal(low(norm.recipe.total).wait, true); assert.equal(low(norm.recipe.total, { aroma: 1 }).wait, true);
+  assert.match(low(14).title, /곱게/); assert.match(low(45).title, /굵게/); assert.ok(low(norm.recipe.total, { balance: 0 }).apply.recipe);
+});
+ok('무엇을 넣어도 제안은 지금과 다른 값이고 말이 되는 범위 안이다', () => {
+  let x = 42; const rnd = () => ((x = (x * 16807) % 2147483647) / 2147483647), any = (...a) => a[Math.floor(rnd() * a.length)];
+  const some = () => ({ ...norm, endT: any(14, 24, 28, 33, 45), setup: { ...norm.setup, grind: any(2, 4.8, 22), dose: any(16, 18, 20), water: any(80, 88, 94, 98, 100), preheat: any(1, 2, 3) }, recipe: { ...norm.recipe, ramp: any(1, 4, 8, 9, 10, 20), endP: any(4, 6), yield: any(30, 42, 60) }, taste: { overall: any(null, 1, 2, 3, 4, 5), balance: any(null, -2, -1, 0, 1, 2), spurt: any(null, 0, 1, 2), body: any(null, -1, 0, 1), aroma: any(null, 1, 5) } });
+  for (let i = 0; i < 4000; i++) {
+    const s = some(), r = advise(s, Array.from({ length: any(0, 1, 2, 3) }, some), any(g, { ...g, finer: 'up' })), why = JSON.stringify([s.setup, s.recipe, s.taste, r]); assert.ok(!/undefined|NaN/.test(why), why); if (r.wait) continue;
+    for (const [at, o] of Object.entries(r.apply)) if (typeof o === 'object') for (const [k, v] of Object.entries(o)) { if (k !== 'total') assert.notEqual(v, s[at][k], why); if (k === 'ramp') assert.ok(v > s[at].ramp, why); if (k === 'water') assert.ok(v >= 80 && v <= 100, why); if (k === 'grind') assert.ok(v >= 0, why); }
+  }
+});
 ok('추출 기록: 레버를 놓자마자 컵을 들어도 그때까지의 무게만 남긴다', () => { for (const lift of [30.7, 30.9, 31.1, 31.5, 32, 33]) { const r = pull(press, pour, { lift }), want = lift > 32.5 ? 42 : 41.2; assert.equal(r.ev, 'start stop done'); assert.ok(r.data.w.every(w => w == null || w > -5), `${lift}: ${Math.min(...r.data.w)}`); near(r.endT, 30.5, 0.4); near(r.finalW, want, 0.7); } });
 const { stamp, plain } = await import('../tools/stamp.mjs'), html = (await import('node:fs')).readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 ok('올리는 파일의 이름표가 내용과 맞다 (node tools/stamp.mjs)', () => { assert.equal(stamp(html), html, 'node tools/stamp.mjs를 실행하세요'); assert.ok(!/\?v=|importmap|data-build/.test(plain(html))); });

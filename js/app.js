@@ -16,6 +16,10 @@ const by = (list, id) => list.find(x => x.id === id);
 const opts = (list, val) => list.map(([v, t]) => `<option value="${esc(v)}"${String(v) === String(val) ? ' selected' : ''}>${esc(t)}</option>`).join('');
 const real = s => !s.example && !s.demo;
 load();
+// 화면이 바뀔 때 [가로, 세로]만큼 떨어진 곳에서 살짝 밀려 들어온다. 움직임을 줄여 달라고 설정했으면 그대로 바꾼다
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+const glide = (el, x = 0, y = 0, ms = 240, from = 0) => { if (el && el.animate && !calm.matches) el.animate([{ opacity: from, transform: `translate(${x}px,${y}px)` }, { opacity: 1, transform: 'none' }], { duration: ms, easing: 'cubic-bezier(.2,.7,.2,1)' }); };
+document.addEventListener('touchstart', () => {}, { passive: true }); // 사파리는 이 줄이 있어야 누르는 동안의 모양을 보여 준다
 const look = () => { const v = db.settings.look; if (v === 'light' || v === 'dark') document.documentElement.dataset.look = v; else delete document.documentElement.dataset.look; };
 look();
 const gear = new Gear(() => { if (view === 'gear') renderGear(true); strip(); });
@@ -182,7 +186,7 @@ function tick() {
   } else if (run.follow && rec.mode === 'tare') flow.base(t, s.w);
   else if (run.follow && rec.mode === 'ready') { const ev = flow.watch(t, s.w); if (ev && ev.type === 'gone') { cancel(); flow.go('glass'); return strip(); } if (ev) return onFlow(ev); }
 
-  const r = db.setup.recipe, ev = rec.feed(t, s, { auto: db.settings.auto || run.isSim, goal: r.yield });
+  const r = db.setup.recipe, ev = rec.feed(t, run.sim ? s : gear.read(800), { auto: db.settings.auto || run.isSim, goal: r.yield }); // 신호가 끊기면 화면에는 잠깐 남겨 두지만 옛 값을 적지는 않는다
   if (ev === 'caught') { run.isSim = false; rec.begin(t); if (view !== 'brew') location.hash = '#brew'; } // 준비를 안 했어도 레버를 내리면 적는다
   if (ev === 'caught' || ev === 'start') started();
   if (ev === 'more' || ev === 'false') run.cue = null;
@@ -248,14 +252,14 @@ function faces() {
   const g = ready ? rival() : null, el = $('echo'); el.hidden = !g;
   if (g && el.dataset.v !== g.s.id + rev) { el.dataset.v = g.s.id + rev; el.innerHTML = `<p><b>${g.name}</b>${esc([`분쇄도 ${g.s.setup.grind}`, `${Math.round(g.s.endT)}초`, g.s.finalW != null && `${n1(g.s.finalW)}g`, score(g.s.taste)].filter(Boolean).join(' · '))}</p>${spark(g.s.data, g.s.endT, 'wide')}`; }
   if (ready) {
-    const o = oneNow(); put($('one-name'), o.name); put($('one-num'), esc(o.v) + (o.u ? `<small>${o.u}</small>` : '')); put($('one-note'), esc(o.note || '')); meter($('one-meter'), o.fill);
+    const o = oneNow(), was = $('one-name').dataset.v; if (was && was !== o.name) glide($('one'), 0, 16, 300); put($('one-name'), o.name); put($('one-num'), esc(o.v) + (o.u ? `<small>${o.u}</small>` : '')); put($('one-note'), esc(o.note || '')); meter($('one-meter'), o.fill);
     for (const [id, k] of [['one-less', -1], ['one-more', 1]]) { const b = $(id); b.hidden = !o.key; if (o.key) { b.dataset.for = 's-' + o.key; b.dataset.step = k * o.by; } }
   } else if (idle) {
     const x = latest()[0], el = $('last'), key = x ? x.id + rev : ''; if (el.dataset.v === key) return; el.dataset.v = key;
     const f = (k, v, u = '') => `<div><dt>${k}</dt><dd>${v}<small>${u}</small></dd></div>`, T = x && x.taste || {};
     el.innerHTML = x ? `<a href="#shot/${esc(x.id)}"><p><b>${x.example ? '예시 샷' : '지난 샷'}</b><span>${when(x.at)}</span></p>${spark(x.data, x.endT, 'big')}<dl class="facts">${f('시간', n1(x.endT), '초')}${f('추출량', n1(x.finalW), 'g')}${f('분쇄도', esc(x.setup.grind))}${f('맛', T.overall != null ? T.overall : '–', T.overall != null ? '점' : ' 평가 전')}</dl></a>` : '';
   } else {
-    const s = readNow(), w = rec.net(s.w), y = db.setup.recipe.yield, no = '<i>–</i>';
+    const s = readNow(), w = rec.have(s), y = db.setup.recipe.yield, no = '<i>–</i>';
     put($('n-t'), Math.max(0, rec.sec(now())).toFixed(1) + '<small>초</small>'); put($('n-p'), s.p == null ? no : s.p.toFixed(1) + '<small>바</small>');
     put($('n-w'), w == null ? no : Math.max(0, w).toFixed(1) + `<small>/ ${y}g</small>`); meter($('n-meter'), w == null ? null : w / y);
   }
@@ -263,7 +267,7 @@ function faces() {
 const lowBattery = () => [['scale', '저울'], ['em', '압력계']].filter(([r]) => gear.live(r) && gear[r].battery > 0 && gear[r].battery <= 15).map(([r, n]) => `${n} 배터리 ${gear[r].battery}%`).join(' · ');
 function strip() {
   seq();
-  const el = $('strip'), m = rec.mode, r = db.setup.recipe, s = readNow(), w = rec.net(s.w), e = m === 'run' ? rec.sec(now()) : 0;
+  const el = $('strip'), m = rec.mode, r = db.setup.recipe, s = readNow(), w = rec.have(s), e = m === 'run' ? rec.sec(now()) : 0;
   let say = '준비하기', sub = '', acts = '';
   if (m === 'idle') {
     sub = lowBattery() || (following() && ['beans', 'pf'].includes(flow.step) && db.setup.beanId ? beanName(db.setup.beanId) : '');
@@ -293,7 +297,8 @@ function strip() {
     if (guided() && s.p != null && e > 2 && c !== 'now') { const g = s.p - guideP(r, e); if (g > 0.7) sub = '조금 풀기 · ' + sub; else if (g < -0.7) sub = '조금 더 누르기 · ' + sub; }
     acts = '<button class="btn main" data-act="stop">정지</button>';
   } else { say = '마지막 방울 받는 중'; }
-  document.body.classList.toggle('running', m !== 'idle'); el.classList.toggle('now', m === 'run' && run.cue === 'now');
+  const on = m !== 'idle', word = say.replace(/[\d.]+/g, ''); if (document.body.classList.contains('running') !== on) glide(document.querySelector('.stage'), 0, 0, 320); else if (strip.word !== word) glide($('say'), 0, 6, 200); strip.word = word;
+  document.body.classList.toggle('running', on); el.classList.toggle('now', m === 'run' && run.cue === 'now');
   put($('say'), esc(say)); put($('sub'), esc(sub)); put($('acts'), acts); faces();
 }
 function drawLive() {
@@ -516,10 +521,10 @@ const setLine = a => { const u = { ...a.base.setup, ...(a.apply.setup || {}) }, 
 function openAdvice() {
   const list = db.advice || [], now = db.setup.changed && db.setup.changed.adviceId;
   $('dlg-form').dataset.kind = 'advice';
-  $('dlg-form').innerHTML = `<h3>코치 내역</h3>${list.length ? `<div class="advs">${list.map(a => {
+  $('dlg-form').innerHTML = `<h3>코치 내역</h3>${list.length ? `<div class="advs">${list.map((a, i) => {
     const got = db.shots.find(s => s.planned && s.planned.adviceId === a.id), u = a.base.setup;
     return `<article class="adv${a.id === now ? ' on' : ''}"><div><p class="tip">${esc(when(a.at))} · ${esc(beanName(u.beanId))}</p><h4>${esc(a.title)}</h4><p>${esc(a.detail)}</p></div>
-      ${a.id === now ? '<button type="button" class="btn" data-act="drop-advice">적용 안 함</button>' : `<button type="button" class="btn main" data-act="set-advice" data-id="${esc(a.id)}">이대로 세팅</button>`}
+      ${a.id === now ? '<button type="button" class="btn" data-act="drop-advice">적용 안 함</button>' : `<button type="button" class="btn${i || got ? '' : ' main'}" data-act="set-advice" data-id="${esc(a.id)}">${got ? '다시 적용' : '적용'}</button>`}
       ${got ? `<p class="tip wide">이대로 내린 샷 · ${esc(tasteWord(got.taste))}${got.taste && got.taste.overall != null ? ` · ${got.taste.overall}점` : ''}</p>` : ''}
       <details class="wide"><summary>조언 읽기</summary><p>${a.q ? `<span class="mute">“${esc(a.q)}”</span>\n` : ''}${esc(a.text)}</p><p class="tip">${esc(setLine(a))}</p></details></article>`; }).join('')}</div>` : '<p class="tip">아직 받은 조언이 없어요.</p>'}
     <div class="acts2">${list.length ? '' : '<button class="btn main" type="button" data-act="go-coach">코치에게 묻기</button>'}<button class="btn" type="button" data-act="close">닫기</button></div>`;
@@ -810,11 +815,11 @@ const acts = {
   connect: () => connect(false), 'connect-any': () => connect(true), sim: () => arm(true), arm: () => { if (!following()) return arm(false); run.follow = true; flow.glass = null; got.cup = null; got.ask = false; flow.tare(flow.load); arm(false).then(() => flow.zeroed()); }, start: () => { rec.begin(now(), false); started(); strip(); }, cancel, stop,
   'seq-skip': () => { flow.skip(); strip(); }, 'seq-reset': () => { flow.reset(flow.load > 5); got = {}; undose(); run.panel = false; persist(); renderSetup(); strip(); },
   'cup-pass': () => { passed.push(flow.glass); got.ask = false; strip(); },
-  'cup-save': () => { const list = kit().cups, x = { id: uid(), name: `컵 ${list.length + 1}`, kind: 'drink', g: flow.glass }; list.push(x); got.cup = x.id; got.ask = false; flowUse(); persist(); strip(); toast(`${x.name}로 저장했어요.`, () => nameCup(x), '이름 짓기'); },
+  'cup-save': () => { const list = kit().cups, x = { id: uid(), name: `컵 ${list.length + 1}`, kind: 'drink', g: flow.glass }; list.push(x); got.cup = x.id; got.ask = false; flowUse(); persist(); strip(); toast(`${x.name} 이름으로 저장했어요.`, () => nameCup(x), '이름 짓기'); },
   panel: () => { run.panel = !run.panel; strip(); },
   'kit-now': el => { const { kit: key, i } = el.dataset, x = listOf(key)[+i], w = onScale(LEAST[key]); if (w == null) return toast(following() ? '저울에 올리고 숫자가 멈추면 눌러 주세요.' : '저울을 먼저 연결해 주세요.'); x.g = w; flowUse(); persist(); renderGear(); toast(`${x.name} ${w}g으로 등록했어요.`); },
   'kit-add': el => { const key = el.dataset.kit, list = listOf(key), w = onScale(LEAST[key]); list.push(key === 'pf' ? { id: uid(), name: `포터필터 ${list.length + 1}`, basketId: '', g: w } : { id: uid(), name: `컵 ${list.length + 1}`, kind: 'drink', g: w }); flowUse(); persist(); renderGear(); toast(w == null ? '칸을 추가했어요. 이름과 무게를 적어 주세요.' : `${w}g으로 추가했어요. 이름을 적어 주세요.`); },
-  'kit-del': el => { const { kit: key, i } = el.dataset, list = kit()[key], [x] = list.splice(+i, 1), re = () => { flowUse(); persist(); if (view === 'gear') renderGear(); }; re(); toast(`${x.name}을(를) 지웠어요.`, () => { list.splice(+i, 0, x); re(); }); },
+  'kit-del': el => { const { kit: key, i } = el.dataset, list = kit()[key], [x] = list.splice(+i, 1), re = () => { flowUse(); persist(); if (view === 'gear') renderGear(); }; re(); toast(`${x.name} 등록을 지웠어요.`, () => { list.splice(+i, 0, x); re(); }); },
   'pf-swap': el => { const m = got.alts.find(a => a.id === el.dataset.id); got.alts = [{ id: got.pfId, g: got.grounds }, ...got.alts.filter(a => a !== m)]; usePf(m); persist(); renderSetup(); strip(); },
   'name-cup': () => { $('dlg-form').innerHTML = `<h3>컵 이름 붙이기</h3><p class="tip">빈 무게 ${n1(by(db.shots, shotId).measured.glass)}g으로 기억해 두고, 다음부터 알아볼게요.</p><label>이름<input id="cn" required placeholder="예: 흰색 데미타세"></label><div class="acts2"><button class="btn main" type="submit">저장</button><button class="btn" type="button" data-act="close">취소</button></div>`; $('dlg-form').dataset.kind = 'cup'; $('dlg').showModal(); },
   stay: async () => toast(gear.live('scale') && await gear.write('scale', CMD.offAfter30) ? '저울에 30분 자동 꺼짐을 보냈어요.' : '저울에 보내지 못했어요. 연결을 확인해 주세요.'),
@@ -875,15 +880,18 @@ const VIEWS = ['brew', 'log', 'shot', 'coach', 'beans', 'gear'];
 let logTop = 0; // 샷을 보고 돌아왔을 때 보던 자리로
 function route() {
   stopMic(); flush();
-  const [h, id = ''] = location.hash.slice(1).split('/'); let to = VIEWS.includes(h) ? h : 'brew';
-  if (to === 'shot') { let want = id; try { want = decodeURIComponent(id); } catch { /* 그대로 */ } if (!by(db.shots, want)) { to = 'log'; quiet('#log'); } else if (want !== shotId) { shotId = want; cursor = null; } }
+  const [h, id = ''] = location.hash.slice(1).split('/'); let to = VIEWS.includes(h) ? h : 'brew', from = null;
+  if (to === 'shot') { let want = id; try { want = decodeURIComponent(id); } catch { /* 그대로 */ } if (!by(db.shots, want)) { to = 'log'; quiet('#log'); } else if (want !== shotId) { const was = by(db.shots, shotId); if (view === 'shot' && was) from = [0, by(db.shots, want).at < was.at ? 24 : -24]; shotId = want; cursor = null; } }
   // 추출하는 동안 화면이 뒤로 넘어가도 샷을 잃지 않게 제자리에 둔다
   if (to !== 'brew' && rec.mode !== 'idle') { if (rec.mode === 'run' || rec.mode === 'settle') { quiet('#brew'); to = 'brew'; } else cancel(); }
-  if (view === 'log') logTop = $('view-log').scrollTop; const back = view === 'shot' && to === 'log'; view = to; picked = null;
+  if (view === 'log') logTop = $('view-log').scrollTop; const back = view === 'shot' && to === 'log'; if (view !== to) from = to === 'shot' ? [28, 0] : back ? [-28, 0] : [0, 8]; view = to; picked = null;
   for (const v of VIEWS) { $('view-' + v).hidden = v !== view; const n = $('nav-' + v); if (n) { if (v === view || (v === 'log' && view === 'shot')) n.setAttribute('aria-current', 'page'); else n.removeAttribute('aria-current'); } }
   ({ brew: () => { renderSetup(); strip(); drawLive(); }, log: renderLog, shot: renderShot, coach: renderCoach, beans: renderBeans, gear: renderGear })[view]();
   if (back) $('view-log').scrollTop = logTop;
+  if (from) glide($('view-' + view), ...from, 240, 0.25);
 }
+// 보고 있는 탭을 다시 누르면 맨 위로
+document.querySelector('nav').addEventListener('click', e => { const a = e.target.closest('a'); if (a && a.hash === '#' + view) $('view-' + view).scrollTo({ top: 0, behavior: calm.matches ? 'auto' : 'smooth' }); });
 addEventListener('hashchange', async () => { if (/^#(a|set)-/.test(location.hash)) { if (!embedded()) await receive(); else return; } route(); });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return flush();

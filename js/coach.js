@@ -49,14 +49,17 @@ export function analyze(shot) {
     out.dev = mean(dev);
   }
   if (out.firstDrop != null && out.yield) out.avgF = out.yield / Math.max(1, end - out.firstDrop);
-  // 압력은 그대로인데 유량만 갑자기 뛰면 물길(채널)이 생겼을 가능성이 있다
+  // 압력이 오른 것보다 유량이 훨씬 많이 갑자기 뛰어 그대로 이어지면 물길(채널)이 생겼을 가능성이 있다. 컵에 손이 닿은 것은 잠깐이면 가라앉는다
   if (out.hasP && out.hasW && out.firstDrop != null) {
+    const span = (a, i, x, y) => { const l = []; let k = i; if (x < 0) while (k > 0 && t[k - 1] >= t[i] + x) k--; for (; k < n && t[k] <= t[i] + y; k++) if (a[k] != null && t[k] >= t[i] + x) l.push(a[k]); return l; };
     let last = -9;
     for (let i = 0; i < n; i++) {
-      if (t[i] < out.firstDrop + 4 || t[i] > end - 1 || t[i] - last < 4) continue;
+      if (t[i] < out.firstDrop + 4 || t[i] > end - 1.5 || t[i] - last < 4) continue;
       let j = i; while (j > 0 && t[i] - t[j] < 1.5) j--;
-      if (f[i] == null || f[j] == null || p[i] == null || p[j] == null || p[i] < 2) continue;
-      if (f[i] - f[j] >= 0.7 && f[i] >= f[j] * 1.35 && p[i] <= p[j] + 0.3) { out.flags.push(r1(t[i])); last = t[i]; }
+      if (f[i] == null || f[j] == null || p[i] == null || p[i] < 2 || f[i] - f[j] < 0.7 || f[i] < f[j] * 1.35) continue;
+      const was = mid(span(f, i, -4, -1)), then = mid(span(f, i, 0.5, 1.8)), p0 = mid(span(p, i, -5, -2)), p1 = mid(span(p, i, -0.5, 0.8)); // 유량은 압력보다 1초쯤 늦게 따라온다
+      if (!(was >= 0.3 && p0 >= 2 && p1 <= p0 * 1.6) || then == null) continue; // 쉬었다가 다시 누르거나 한창 압력을 올리는 중이면 유량이 뛰는 것이 당연하다
+      const due = was * Math.max(1, p1 / p0); if (then - due >= 0.5 && then >= due * 1.25) { out.flags.push(r1(t[i])); last = t[i]; }
     }
   }
   return out;
@@ -88,10 +91,11 @@ export const aimed = u => u.aim ?? u.dose;
 export function advise(shot, history, grinder) {
   const a = analyze(shot), T = shot.taste || {}, s = { ...shot.setup, dose: aimed(shot.setup) }, r = shot.recipe;
   const step = (grinder && grinder.step) || 1, down = !grinder || grinder.finer !== 'up';
-  const finer = r2(s.grind + (down ? -step : step)), coarser = r2(s.grind + (down ? step : -step));
+  const move = d => r2(Math.max(0, s.grind + d)), finer = move(down ? -step : step), coarser = move(down ? step : -step);
   const sec = Math.round(a.total), fast = a.total < r.total - 3, slow = a.total > r.total + 5;
   const G = (to, dir, why) => ({ title: `분쇄도만 한 단계 ${dir}`, detail: `${s.grind} → ${to}`, why, apply: { setup: { grind: to } } });
-  if (T.balance == null && T.overall == null && T.spurt == null) return { wait: true, title: '맛을 기록하면 다음 샷을 제안해요', why: '신맛·쓴맛, 물총, 총점 세 가지만 눌러도 돼요.' };
+  const wait = { wait: true, title: '맛을 기록하면 다음 샷을 제안해요', why: '신맛·쓴맛, 물총, 총점 세 가지만 눌러도 돼요.' };
+  if (T.balance == null && T.overall == null && T.spurt == null) return wait;
 
   const prev = history[0], pt = prev && prev.taste;
   if (T.overall >= 4 && T.spurt !== 2) return { good: true, title: '그대로 한 번 더 내려 보세요', detail: `분쇄도 ${s.grind} · ${s.dose}g → ${Math.round(shot.finalW || r.yield)}g · ${sec}초`, why: '같은 조건으로 같은 맛이 나오면 이 원두의 기준 레시피로 삼아도 좋아요.', apply: {} };
@@ -100,13 +104,16 @@ export function advise(shot, history, grinder) {
     let c = 0; for (const h of history) { if (channeled(h)) c++; else break; }
     const link = T.balance < 0 ? ' 물이 한쪽 길로만 빠지면 나머지 커피가 덜 추출돼서, 지금 느낀 신맛도 여기서 왔을 수 있어요.' : '';
     if (c === 0) return { title: '분쇄도는 그대로, 퍽 준비만 바꾸기', detail: 'WDT를 바닥까지 넣어 작은 원으로 20초, 마지막에 표면만 고르게', why: '물총이 있을 때 분쇄도를 바꾸면 원인을 찾기 어려워요.' + link, apply: { note: 'WDT 바닥까지 20초' } };
-    if (c === 1) return { title: '압력을 더 천천히 올리기', detail: `가압 시간 ${r.ramp}초 → ${Math.min(9, r.ramp + 2)}초`, why: '연속으로 물총이 나왔어요. 퍽이 충분히 젖은 뒤 천천히 누르면 약한 곳이 뚫릴 가능성이 줄어요.' + link, apply: { recipe: { ramp: Math.min(9, r.ramp + 2), total: r.total + 2 } } };
-    if (slow || c % 2 === 1) return G(coarser, '굵게', '퍽 준비와 가압을 바꿔도 물총이 계속돼요. 너무 곱게 갈아 물이 고르게 못 지나가는 경우일 수 있어요.' + link);
+    if (c === 1 && r.ramp < 9) return { title: '압력을 더 천천히 올리기', detail: `가압 시간 ${r.ramp}초 → ${Math.min(9, r.ramp + 2)}초`, why: '연속으로 물총이 나왔어요. 퍽이 충분히 젖은 뒤 천천히 누르면 약한 곳이 뚫릴 가능성이 줄어요.' + link, apply: { recipe: { ramp: Math.min(9, r.ramp + 2), total: r.total + 2 } } };
+    if (slow || c % 2 === 1) return G(coarser, '굵게', '퍽 준비를 바꾸고 천천히 눌러도 물총이 계속돼요. 너무 곱게 갈아 물이 고르게 못 지나가는 경우일 수 있어요.' + link);
     return { title: '도징량만 0.5g 줄이기', detail: `${s.dose}g → ${r1(s.dose - 0.5)}g`, why: '퍽 위 공간이 좁으면 물이 고르게 퍼지기 어려워요.' + link, apply: { setup: { dose: r1(s.dose - 0.5) } } };
   }
 
   if (pt && pt.overall != null && T.overall != null && pt.overall - T.overall >= 1 && prev.setup.grind !== s.grind)
     return { title: '직전 분쇄도로 되돌리기', detail: `${s.grind} → ${prev.setup.grind}`, why: `분쇄도를 바꾼 뒤 총점이 ${pt.overall}점에서 ${T.overall}점으로 내려갔어요.`, apply: { setup: { grind: prev.setup.grind } } };
+
+  // 어떤 맛이었는지 고르지 않았으면 시간이 목표와 크게 다를 때만 제안한다
+  if (T.balance == null && T.body == null) return fast ? G(finer, '곱게', `${sec}초로 목표(${r.total}초)보다 빨리 끝났어요.`) : slow ? G(coarser, '굵게', `${sec}초로 목표(${r.total}초)보다 오래 걸렸어요.`) : wait;
 
   if (T.balance < 0) {
     if (fast) return G(finer, '곱게', `${sec}초로 목표(${r.total}초)보다 빨리 끝났어요. 물이 커피 성분을 충분히 녹이지 못해 시게 느껴질 수 있어요.`);
@@ -123,7 +130,9 @@ export function advise(shot, history, grinder) {
   }
   if (T.body < 0) return fast ? G(finer, '곱게', '맛 균형은 좋은데 묽고 빨리 나왔어요.') : { title: '추출량만 4g 줄이기', detail: `${r.yield}g → ${r.yield - 4}g`, why: '맛 균형은 좋으니 물만 줄여 진하게 만들어요.', apply: { recipe: { yield: r.yield - 4 } } };
   if (T.body > 0) return { title: '추출량만 4g 늘리기', detail: `${r.yield}g → ${r.yield + 4}g`, why: '맛 균형은 좋으니 조금 풀어 주면 향이 더 잘 느껴져요.', apply: { recipe: { yield: r.yield + 4 } } };
-  if (T.aroma != null && T.aroma <= 3 && r.endP >= r.holdP) return { title: '후반에 압력을 서서히 풀기', detail: `끝 압력 ${r.endP}바 → 4바`, why: '균형은 잡혔는데 향이 약해요. 뒤로 갈수록 압력을 낮추면 유량이 급해지지 않아 향이 또렷해질 수 있어요.', apply: { recipe: { endP: 4 } } };
+  const dull = T.aroma != null ? T.aroma <= 3 : T.overall != null && T.overall <= 3;
+  if (dull && r.endP >= r.holdP) return { title: '후반에 압력을 서서히 풀기', detail: `끝 압력 ${r.endP}바 → 4바`, why: '균형은 잡혔는데 향이 약해요. 뒤로 갈수록 압력을 낮추면 유량이 급해지지 않아 향이 또렷해질 수 있어요.', apply: { recipe: { endP: 4 } } };
+  if (dull && r.yield / s.dose < 2.6) return { title: '추출량만 4g 늘리기', detail: `${r.yield}g → ${r.yield + 4}g`, why: '균형은 잡혔는데 향이 약해요. 조금 더 풀면 향이 또렷해질 수 있어요.', apply: { recipe: { yield: r.yield + 4 } } };
   return { title: '같은 조건으로 한 번 더', why: '뚜렷하게 고칠 점이 없어요. 한 번 더 내려 같은 맛인지 확인해 보세요.', apply: {} };
 }
 
