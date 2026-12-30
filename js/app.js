@@ -300,7 +300,7 @@ const tags = s => { const r = refShot(s.setup); return [s.example && '<span clas
 function renderLog() {
   const list = db.shots.filter(s => (!filter.bean || s.setup.beanId === filter.bean) && (!filter.good || (s.taste && s.taste.overall >= 4))).sort((a, b) => b.at - a.at);
   const fake = db.shots.some(s => !real(s));
-  $('view-log').innerHTML = `<div class="top"><h2>추출 기록</h2><label class="check">4점 이상만<input type="checkbox" id="f-good" data-filter="good"${filter.good ? ' checked' : ''}></label><select id="f-bean" data-filter="bean" aria-label="원두 고르기">${opts([['', '모든 원두'], ...db.beans.map(b => [b.id, b.name])], filter.bean)}</select>${fake ? '<button class="btn" data-act="clear-fake">예시·시연 지우기</button>' : ''}</div>
+  $('view-log').innerHTML = `<div class="top"><h2>추출 기록</h2><label class="check">4점 이상만<input type="checkbox" id="f-good" data-filter="good"${filter.good ? ' checked' : ''}></label><select id="f-bean" data-filter="bean" aria-label="원두 고르기">${opts([['', '모든 원두'], ...db.beans.map(b => [b.id, b.name])], filter.bean)}</select>${fake ? '<button class="btn" data-act="clear-fake">예시·시연 지우기</button>' : ''}</div>${dueText()}
   ${list.length ? `<ul class="shots">${list.slice(0, 200).map(s => `<li><a href="#shot" data-shot="${esc(s.id)}">${spark(s.data, s.endT)}<div><b>${esc(beanName(s.setup.beanId))}</b><span>${when(s.at)}</span><div class="tags">${tags(s)}</div></div><div><b class="num">${n1(s.setup.dose)}g → ${n1(s.finalW)}g</b><span>${Math.round(s.endT)}초</span></div><div><b>${esc(tasteWord(s.taste))}</b><span>분쇄도 ${esc(s.setup.grind)} · ${esc(basketOf(s.setup.basketId).name)}</span></div><div class="score" aria-label="총점">${s.taste && s.taste.overall != null ? s.taste.overall : '–'}</div></a></li>`).join('')}</ul>` : '<div class="empty"><h3>아직 기록이 없어요</h3><p>샷을 내리면 그래프와 설정이 자동으로 저장돼요.</p><a class="btn main" href="#brew">추출하러 가기</a></div>'}`;
 }
 
@@ -497,6 +497,7 @@ async function receive() {
 // 답이 다른 탭으로 돌아왔을 때 이 탭의 옛 기록이 덮어쓰지 않게 맞춘다
 function syncTabs() {
   if (!storeChanged()) return;
+  closeCoach(); // 답이 돌아왔으니 다 쓴 코치 창은 닫는다
   if (run.mode === 'idle') {
     const was = db.setup.changed && db.setup.changed.adviceId; load(); flowUse(); if ($('dlg').open) return;
     const now = db.setup.changed && db.setup.changed.adviceId;
@@ -505,10 +506,14 @@ function syncTabs() {
   else { const x = peek(); if (x && x.chat) { db.chat = x.chat; db.advice = x.advice || []; } }
 }
 window.addEventListener('storage', syncTabs);
+// 코치 창이 분석할 때마다 쌓이지 않게 앞서 연 창을 기억해 닫는다. 브라우저가 막으면 그대로 남는다
+let coachTab = null;
+const closeCoach = () => { try { if (coachTab && !coachTab.closed) coachTab.close(); } catch { /* 닫을 수 없는 창 */ } coachTab = null; };
 function openCoach(text) {
   const info = talkInfo(), h = encode(info, text); if (!h) return toast('먼저 샷을 한 번 내려 주세요. 시연 샷으로도 해 볼 수 있어요.');
   waitingTab(gear.scale.status === 'on' || gear.em.status === 'on');
-  const a = document.createElement('a'); a.href = COACH + h; a.target = '_blank'; a.rel = 'noopener'; document.body.append(a); a.click(); a.remove();
+  closeCoach(); coachTab = window.open(COACH + h, '_blank');
+  if (!coachTab) { const a = document.createElement('a'); a.href = COACH + h; a.target = '_blank'; document.body.append(a); a.click(); a.remove(); }
   db.chat.push({ role: 'user', text, shotId: info.focus.id }); if (db.chat.length > 60) db.chat.splice(0, db.chat.length - 60);
   draft = ''; chatErr = ''; persist(); if (view === 'coach') renderCoach();
 }
@@ -558,7 +563,9 @@ function renderGear() {
   <div class="block"><h3>그라인더 한 단계</h3><div>${db.grinders.map((g, i) => `<div class="two"><label>${esc(g.name)}<input id="g-step-${i}" data-grinder="${i}" data-k="step" type="number" inputmode="decimal" step="any" min="0.01" value="${esc(g.step)}"></label><label>곱게 가려면<select id="g-finer-${i}" data-grinder="${i}" data-k="finer">${opts([['down', '숫자를 줄인다'], ['up', '숫자를 늘린다']], g.finer)}</select></label></div>`).join('')}<p class="tip">맛 제안이 분쇄도를 바꿀 때 한 번에 움직일 크기예요.</p></div></div>
   <div class="block"><h3>화면</h3><div><label>밝기<select id="o-look" data-opt="look" style="max-width:240px">${opts([['auto', '아이패드 설정 따르기'], ['light', '밝게'], ['dark', '어둡게']], su.look || 'auto')}</select></label></div></div>
   <div class="block"><h3>추출 설정</h3><div><label class="check">압력이 오르면 자동으로 시작<input type="checkbox" id="o-auto" data-opt="auto"${su.auto ? ' checked' : ''}></label><label class="check">단계가 바뀔 때 소리로 알림<input type="checkbox" id="o-beep" data-opt="beep"${su.beep ? ' checked' : ''}></label><label>레버를 푼 뒤 더 떨어지는 양 (g)<input id="o-drip" data-opt="drip" type="number" inputmode="decimal" step="0.1" value="${esc(su.drip)}" style="max-width:160px"></label><p class="tip">샷을 내릴수록 자동으로 맞춰져요.</p></div></div>
-  <div class="block"><h3>백업</h3><div><p>기록은 이 브라우저 안에만 있어요. 앱을 지우거나 방문 기록을 지우면 사라지니 가끔 복사해 메모 앱에 붙여 두세요.</p><div class="acts2"><button class="btn" data-act="backup">백업 복사</button></div><label>백업 붙여 넣기<textarea id="backup"></textarea></label><div class="acts2"><button class="btn" data-act="restore">이 백업으로 바꾸기</button></div></div></div>`;
+  <div class="block"><h3>백업</h3><div><p>기록은 이 브라우저 안에만 있어요. 방문 기록을 지우면 함께 사라지니 가끔 파일로 저장해 두세요.</p>
+    <p class="tip">${savedText()}</p><div class="acts2"><button class="btn main" data-act="backup-file">파일로 저장</button><label class="btn pick">파일에서 불러오기<input type="file" id="restore-file" accept=".json,application/json"></label></div>
+    <details id="backup-text"><summary>글자로 옮기기</summary><div class="acts2"><button class="btn" data-act="backup">백업 복사</button></div><label>백업 붙여 넣기<textarea id="backup"></textarea></label><div class="acts2"><button class="btn" data-act="restore">이 백업으로 바꾸기</button></div></details></div></div>`;
   liveGear();
 }
 const rate = d => { const n = Date.now(), r = d.raw.filter(x => n - x.at < 3000 && x.ok).length; return r1(r / 3); };
@@ -576,7 +583,21 @@ function liveGear() {
   if (q('details').open) q('#raw').textContent = [...gear.scale.raw.slice(-4).map(x => '저울   ' + x.hex), ...gear.em.raw.slice(-4).map(x => '압력계 ' + x.hex)].join('\n') || '아직 받은 신호가 없어요.';
 }
 const report = () => ['플레어 샷 노트 연결 결과', navigator.userAgent, ...checks().map(([n, ok, v]) => `${ok ? 'O' : 'X'} ${n}: ${v}`), ...['scale', 'em'].flatMap(r => { const d = gear[r]; return [`[${r}] ${d.name} 상태=${d.status} 정상=${d.count} 오류=${d.bad} 배터리=${d.battery}`, ...d.raw.slice(-4).map(x => '  ' + x.hex)]; })].join('\n');
-async function copy(text, ok) { try { await navigator.clipboard.writeText(text); toast(ok); } catch { const b = $('backup'); b.value = text; b.focus(); b.select(); toast('자동 복사가 안 돼요. 아래 칸의 글자를 직접 복사해 주세요.'); } }
+// 파일로 저장한 뒤에 새로 내린 샷
+const unsaved = () => db.shots.filter(s => real(s) && s.at > (db.settings.backupAt || 0));
+const savedText = () => { const n = unsaved().length, at = db.settings.backupAt; return `${at ? `마지막 저장 ${when(at)}` : '아직 파일로 저장한 적이 없어요'}${n ? ` · 저장 안 된 샷 ${n}개` : at ? ' · 모두 저장됨' : ''}`; };
+// 샷이 꽤 쌓였을 때만 기록 화면에서 알린다
+const dueText = () => { const l = unsaved(), n = l.length, from = db.settings.backupAt || Math.min(...l.map(s => s.at)); return n >= 10 || (n >= 3 && Date.now() - from > 14 * 864e5) ? `<div class="due"><p>파일로 저장하지 않은 샷이 ${n}개 있어요.</p><button class="btn" data-act="backup-file">파일로 저장</button></div>` : ''; };
+function saveFile() {
+  db.settings.backupAt = Date.now(); persist();
+  const a = document.createElement('a'), u = URL.createObjectURL(new Blob([dump()], { type: 'application/json' })); a.href = u; a.download = `flair-shot-notes-${localDate()}.json`; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 6e4);
+  toast('다운로드를 묻는 창이 뜨면 허용하세요. 파일 앱에 저장돼요.'); if (view === 'log') renderLog(); else if (view === 'gear') renderGear();
+}
+function bring(text) {
+  const old = JSON.stringify(db);
+  try { restore(text); flowUse(); renderGear(); toast(`샷 ${db.shots.length}개를 불러왔어요.`, () => { restore(old); flowUse(); renderGear(); }); } catch { toast('백업 내용을 읽을 수 없어요. 이 앱에서 저장한 백업인지, 전부 들어 있는지 확인해 주세요.'); }
+}
+async function copy(text, ok) { try { await navigator.clipboard.writeText(text); toast(ok); } catch { const b = $('backup'); $('backup-text').open = true; b.value = text; b.focus(); b.select(); toast('자동 복사가 안 돼요. 아래 칸의 글자를 직접 복사해 주세요.'); } }
 
 async function connect(any) {
   if (!supported()) { location.hash = '#gear'; toast(embedded() ? 'claude.ai 안에서는 블루투스가 막혀 있어요.' : '이 화면에서는 블루투스를 쓸 수 없어요. Safari 확장 프로그램(beacio)을 켜거나 Bluefy에서 열어 주세요.'); return; }
@@ -613,7 +634,7 @@ const acts = {
   close: () => $('dlg').close(),
   'save-recipe': () => { $('dlg-form').innerHTML = '<h3>새 레시피로 저장</h3><label>이름<input id="rn" required></label><div class="acts2"><button class="btn main" type="submit">저장</button><button class="btn" type="button" data-act="close">취소</button></div>'; $('dlg-form').dataset.kind = 'recipe'; $('dlg').showModal(); },
   'copy-test': () => copy(report(), '결과를 복사했어요.'), backup: () => copy(dump(), '백업을 복사했어요. 메모 앱에 붙여 넣으세요.'),
-  restore: () => { const old = JSON.stringify(db); try { restore($('backup').value); flowUse(); renderGear(); toast(`샷 ${db.shots.length}개를 불러왔어요.`, () => { restore(old); renderGear(); }); } catch { toast('백업 내용을 읽을 수 없어요. 처음부터 끝까지 복사했는지 확인해 주세요.'); } },
+  restore: () => bring($('backup').value), 'backup-file': saveFile,
 };
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-quick],[data-act],[data-step],[data-taste],[data-note],[data-shot]'); if (!el) return;
@@ -629,6 +650,7 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('change', e => {
   const el = e.target, d = el.dataset;
+  if (el.id === 'restore-file') { const f = el.files[0]; if (f) f.text().then(bring, () => toast('파일을 읽을 수 없어요.')); el.value = ''; return; }
   if (d.set) setSetup(d.set, el);
   else if (d.filter) { filter[d.filter] = el.type === 'checkbox' ? el.checked : el.value; renderLog(); }
   else if (d.grinder) { const g = db.grinders[+d.grinder]; if (d.k === 'step') { const v = parseFloat(el.value); if (v > 0) g.step = v; else el.value = g.step; } else g.finer = el.value; persist(); }
@@ -651,3 +673,4 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) { sy
 const relay = () => { const d = shotIn(location.hash); if (d) startRelay(d); return !!d; };
 if (embedded()) { addEventListener('hashchange', relay); if (!relay() && !location.hash) welcome(route); }
 const kept = await receive(); route(); setInterval(tick, 100); if (!kept) gear.resume();
+if (!embedded() && navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); // 오래 안 열어도 지우지 말아 달라고 요청

@@ -153,6 +153,8 @@ nav{grid-row:2;flex-direction:row;justify-content:space-around;border-right:0;bo
 .shots a{grid-template-columns:minmax(0,1fr) auto;gap:6px 14px}.shots svg{display:none}.shots a>:nth-child(5){grid-column:2;grid-row:1}.shots a>:nth-child(2){grid-row:1;grid-column:1}.shots a>:nth-child(3),.shots a>:nth-child(4){grid-column:1/-1}
 .bean,.gear,.block{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:480px){.head{flex-wrap:wrap;gap:0 8px}.panel .aim{font-size:13px}}
+.btn.pick{color:inherit;font-size:16px;font-weight:600}.pick{position:relative;cursor:pointer;display:inline-flex;align-items:center}.pick input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%;min-height:0;padding:0}.pick:focus-within{outline:2px solid var(--ink);outline-offset:2px}
+.due{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;background:var(--pane);border-radius:20px;padding:14px 16px 14px 22px;margin:-8px 0 20px}#backup-text>*+*{margin-top:12px}
 /* claude.ai 안의 코치 창 */
 .ask-now{position:sticky;top:-26px;z-index:2;margin:-26px -28px -8px;padding:22px 28px 14px;background:var(--pane)}.ask-now .btn{width:100%;min-height:56px;border-radius:28px;font-size:18px}
 body.relay>:not(#relay):not(script){display:none!important}body.relay{display:block}

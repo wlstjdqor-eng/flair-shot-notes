@@ -49,6 +49,18 @@ const device = async () => {
   const s = await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('flair-shot-notes-1')), x = d.shots[0]; return { dose: x.setup.dose, m: x.measured, end: x.endT, w: x.finalW, demo: x.demo, drip: d.settings.drip, n: x.data.t.length, kb: JSON.stringify(x).length / 1024 }; });
   console.log('저장된 샷', JSON.stringify(s)); if (s.dose !== 18 || s.m.beans !== 18.3 || s.m.grounds !== 18 || s.m.cup !== '흰 잔' || s.m.pfName !== '포터필터 1') errs.push('저울 순서 값 이상'); await p.waitForTimeout(300); console.log(await p.textContent('.did')); const ph = await p.evaluate(() => document.querySelector('#detail').clientHeight); if (ph < 400) errs.push('그래프 높이 ' + ph); await p.screenshot({ path: `${out}/s4-shot.png` }); if (s.demo || Math.abs(s.w - 42) > 1.5 || Math.abs(s.end - 28.9) > 0.5) errs.push('측정값 이상'); await b.close(); srv.close(); done(errs);
 };
+// 백업 파일
+const backup = async () => {
+  const { url, b, errs, srv } = await boot(), { decode } = await import(path.join(root, 'js/code.js')), tail = u => u.slice(u.indexOf('#'));
+  // 파일로 저장하고 다시 불러오기, 쌓였을 때만 알리기, 예시는 Claude에게 보내지 않기
+  const bk = await b.newContext({ viewport: { width: 1194, height: 760 }, acceptDownloads: true }), g = await bk.newPage(); g.on('pageerror', e => errs.push(e.stack)); g.setDefaultTimeout(8000); await bk.route('https://claude.ai/**', r => r.fulfill({ status: 200, body: 'claude' })); await g.goto(url + '#log'); await g.waitForSelector('.shots a'); if (await g.locator('.due').count()) errs.push('예시뿐인데 저장하라고 함');
+  await g.evaluate(async () => { const st = await import('./js/store.js'), d = st.db, one = d.shots[0]; for (let i = 0; i < 11; i++) d.shots.push({ ...one, id: 'r' + i, example: false, at: Date.now() - i * 36e5 }); st.save(); }); await g.reload(); await g.waitForSelector('.due'); await g.screenshot({ path: `${out}/b1-due.png` });
+  const [dl] = await Promise.all([g.waitForEvent('download'), g.click('.due button')]), file = `${out}/backup.json`; await dl.saveAs(file); if (!/^flair-shot-notes-\d{4}-\d\d-\d\d\.json$/.test(dl.suggestedFilename())) errs.push('파일 이름 ' + dl.suggestedFilename()); await g.waitForSelector('.due', { state: 'detached' });
+  await g.evaluate(() => { location.hash = '#gear'; }); await g.waitForSelector('#restore-file', { state: 'attached' }); if (!(await g.textContent('#view-gear')).includes('모두 저장됨')) errs.push('저장 표시 이상'); await g.locator('[data-act=backup-file]').scrollIntoViewIfNeeded(); await g.screenshot({ path: `${out}/b2-gear.png` });
+  await g.evaluate(() => { localStorage.clear(); }); await g.goto('about:blank'); await g.goto(url + '#gear'); await g.setInputFiles('#restore-file', file); await g.waitForFunction(() => JSON.parse(localStorage.getItem('flair-shot-notes-1')).shots.length === 14); await g.setInputFiles('#restore-file', { name: 'x.json', mimeType: 'application/json', buffer: Buffer.from('{}') }); await g.waitForFunction(() => document.getElementById('toast').textContent.includes('읽을 수 없어요'));
+  await g.evaluate(() => { location.hash = '#log'; }); await g.click('.shots a[data-shot=r0]'); const [cw] = await Promise.all([bk.waitForEvent('page'), g.click('[data-act=talk]')]); await cw.waitForLoadState(); const sent = decode(tail(cw.url())); if (sent.example || !sent.past.length || sent.past.some(x => x.example)) errs.push('예시 샷이 전달됨'); await bk.close();
+  await b.close(); srv.close(); done(errs);
+};
 // 코치: Claude 열기, 답 가져오기, 음성 입력 (claude.ai에는 접속하지 않는다)
 const coach = async () => {
   const { url, b, errs, srv } = await boot(), ctx = await b.newContext({ viewport: { width: 1194, height: 760 }, permissions: ['clipboard-read', 'clipboard-write'] }), opened = [];
@@ -90,6 +102,14 @@ const coach = async () => {
   // 저울이 연결된 탭이 따로 있으면 그쪽으로 돌려보낸다
   q = await bring('조금 더 곱게.\n\n[적용] 분쇄도=4.6'); await q.waitForSelector('[data-act=tab-close]'); await q.screenshot({ path: `${out}/r8-back.png` }); if ((await q.inputValue('#s-grind')) !== '4.6') errs.push('새 탭 적용 안 됨');
   await p.waitForSelector('.changed'); await val('#s-grind', '4.6', '원래 탭 적용'); console.log('한 번에 적용:', await p.textContent('.changed')); await q.click('[data-act=tab-stay]'); if (await q.evaluate(() => document.getElementById('dlg').open)) errs.push('창이 안 닫힘'); await q.close();
+  // 분석을 거듭해도 코치 창은 하나만 남고, 답이 돌아오면 닫힌다. claude.ai가 창 연결을 끊어도 오류 없이 넘어간다
+  for (const cut of [false, true]) {
+    const c2 = await b.newContext({ viewport: { width: 1194, height: 760 } }); c2.setDefaultTimeout(8000); await c2.route('https://claude.ai/**', r => r.fulfill({ status: 200, body: 'claude', headers: cut ? { 'Cross-Origin-Opener-Policy': 'same-origin' } : {} }));
+    const a = await c2.newPage(); a.on('pageerror', e => errs.push(e.stack)); await a.goto(url + '#log'); await a.click('.shots a'); const count = () => c2.pages().filter(x => x.url().startsWith('https://claude.ai')).length;
+    for (let i = 0; i < 2; i++) { const [w] = await Promise.all([c2.waitForEvent('page'), a.click('[data-act=talk]')]); await w.waitForLoadState(); await a.bringToFront(); }
+    await a.waitForTimeout(200); const two = count(), r = await c2.newPage(); await r.goto(url + answerHash('곱게.\n\n[적용] 분쇄도=4.6')); await r.waitForSelector('.changed'); await a.bringToFront(); await a.waitForSelector('.changed'); await a.waitForTimeout(200);
+    console.log(cut ? '창 연결이 끊긴 때' : '보통', '코치 창', two, '→', count()); if (!cut && (two !== 1 || count() !== 0)) errs.push('코치 창이 쌓임'); await c2.close();
+  }
   const pad = await b.newContext({ viewport: { width: 1194, height: 760 }, userAgent: 'Mozilla/5.0 (iPad; CPU OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148' }), ip = await pad.newPage(); await ip.addInitScript(() => { window.webkitSpeechRecognition = class {}; }); await ip.goto(url + '#coach'); await ip.waitForSelector('#ask'); if (await ip.locator('.mic').count()) errs.push('아이패드 앱 브라우저에 마이크가 보임'); await ip.screenshot({ path: `${out}/a6-pad.png` });
   // claude.ai 안에서 열렸을 때: 허용/거절
   for (const [name, use] of [['허용', `async () => async (m, o) => { window.__m = m; const T = '30초에 42g이라 흐름은 좋았어요. 조금만 더 곱게 갈아 볼게요.\\n\\n[적용] 분쇄도=4.6'; await new Promise(r => setTimeout(r, 500)); for (let i = 4; i <= T.length; i += 4) { o.onText({ text: T.slice(0, i) }); (window.__seen = window.__seen || []).push(document.getElementById('typed') && document.getElementById('typed').textContent); await new Promise(r => setTimeout(r, 25)); } return { text: T, truncated: false }; }`], ['거절', 'async () => null']]) {
@@ -103,4 +123,4 @@ const coach = async () => {
   await b.close(); srv.close(); done(errs);
 };
 const done = errs => { console.log(errs.length ? '오류:\n' + errs.join('\n') : '화면 오류 없음'); process.exitCode = errs.length ? 1 : 0; };
-({ flow, layout, device, coach })[process.argv[3]]().catch(e => { console.error(e); process.exit(1); });
+({ flow, layout, device, coach, backup })[process.argv[3]]().catch(e => { console.error(e); process.exit(1); });
