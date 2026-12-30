@@ -1,6 +1,6 @@
 // Claude 코치. 로그인한 Claude 계정(요금제) 안에서만 쓴다. API 키는 쓰지 않는다.
 // 답은 claude.ai 안의 코치 창(relay.js)에서만 받는다. 앱은 그 창을 열고, 고른 제안을 돌려받는다
-import { analyze, diff, measure } from './coach.js';
+import { analyze, aimed, diff, measure } from './coach.js';
 export const embedded = () => !!(globalThis.window && window.claude && window.claude.use);
 
 // Claude가 바꾸자고 할 수 있는 항목과 허용 범위. 범위를 벗어난 제안은 적용하지 않는다.
@@ -42,7 +42,7 @@ function describe(s, prev, names) {
   const a = analyze(s), T = s.taste || {}, u = s.setup, r = s.recipe, d = new Date(s.at);
   const taste = [T.overall != null && `총점 ${T.overall}/5`, T.balance != null && BAL[T.balance + 2], T.body != null && `농도 ${BODY[T.body + 2]}`, T.aroma != null && `향 ${T.aroma}/5`, T.spurt != null && `물총 ${SPURT[T.spurt]}`, T.notes && T.notes.length && `느낀 맛 ${T.notes.join(', ')}`, T.memo && `메모 "${T.memo.slice(0, 300)}"`].filter(Boolean).join(', ');
   return [`${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}시${s.example ? ' [예시]' : s.demo ? ' [시연]' : ''} · ${names.bean(u.beanId)} · ${names.basket(u.basketId)}${u.paper ? '+종이필터' : ''} · ${names.grinder(u.grinderId)} ${u.grind}`,
-    `  설정: 도징 ${u.dose}g, 물 ${u.water}℃, 예열 ${u.preheat}단계, 적시기 ${r.piP}바 ${r.piT}초, 가압 ${r.ramp}초, 유지 ${r.holdP}바, 끝 ${r.endP}바, 목표 ${r.yield}g/${r.total}초`,
+    `  설정: 도징 ${aimed(u)}g, 물 ${u.water}℃, 예열 ${u.preheat}단계, 적시기 ${r.piP}바 ${r.piT}초, 가압 ${r.ramp}초, 유지 ${r.holdP}바, 끝 ${r.endP}바, 목표 ${r.yield}g/${r.total}초`,
     didLine(s) && `  실제: ${didLine(s)}`,
     `  결과: ${v(s.endT, '초')}, ${v(s.finalW, 'g')}, 첫 방울 ${v(a.firstDrop, '초')}, 평균 압력 ${v(a.avgP, '바')}, 평균 유량 ${v(a.avgF, 'g/초')}, 유량 급증 ${a.flags.length ? a.flags.map(t => Math.round(t) + '초').join(', ') : '없음'}`,
     `  맛: ${taste || '기록 없음'}`, prev ? `  직전 샷에서 바꾼 것: ${diff(prev, s).join(', ') || '없음'}` : ''].filter(Boolean).join('\n');
@@ -76,7 +76,7 @@ export function parseReply(text) {
 export function toAdvice(change, shot) {
   if (!change) return null;
   if (change.field === 'prep') return { title: '퍽 준비 바꾸기', detail: change.value, apply: { note: change.value } };
-  const [name, unit, , , where] = FIELDS[change.field], from = shot[where][change.field];
+  const [name, unit, , , where] = FIELDS[change.field], from = change.field === 'dose' ? aimed(shot.setup) : shot[where][change.field];
   if (from === change.value) return null;
   return { title: `${name} 바꾸기`, detail: `${from}${unit} → ${change.value}${unit}`, apply: { [where]: { [change.field]: change.value } } };
 }

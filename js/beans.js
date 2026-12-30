@@ -1,0 +1,46 @@
+// 원두를 나라별로 묶고, 최근에 쓴 순서로 늘어놓는다. 화면을 모르는 순수한 계산.
+// [나라, 상품명에 자주 나오는 지역과 이름들]
+const PLACES = [
+  ['에티오피아', '에디오피아 이디오피아 예가체프 예가체페 이르가체페 이르가체프 시다마 시다모 구지 하라르 하라 리무 짐마 함벨라 우라가 첼베사 첼첼레 아리차 코케 벤사 봄베 케라모 게뎁 워르카 알로 타미루 아바야 샤키소 훈쿠테 게샤빌리지 ethiopia yirgacheffe sidama sidamo guji harrar hambela uraga chelbesa'],
+  ['콜롬비아', '컬럼비아 우일라 나리뇨 카우카 톨리마 킨디오 안티오키아 산탄데르 수프리모 엘파라이소 라팔마 몬테블랑코 핑크버번 colombia huila narino nariño cauca tolima quindio supremo'],
+  ['케냐', '키린야가 니에리 키암부 엠부 무랑아 키리냐가 kenya kirinyaga nyeri kiambu'],
+  ['브라질', '세하도 모지아나 술데미나스 미나스 카르모 바이아 산토스 brazil brasil cerrado mogiana'],
+  ['과테말라', '안티구아 우에우에테낭고 아카테낭고 코반 아티틀란 guatemala antigua huehuetenango acatenango'],
+  ['코스타리카', '타라주 따라주 센트럴밸리 웨스트밸리 costarica tarrazu'],
+  ['파나마', '보케테 보케떼 에스메랄다 볼칸 panama boquete esmeralda'],
+  ['온두라스', '코판 마르칼라 산타바바라 honduras copan marcala'],
+  ['엘살바도르', '산타아나 아파네카 파카마라 elsalvador salvador'],
+  ['니카라과', '히노테가 마타갈파 nicaragua jinotega matagalpa'],
+  ['페루', '카하마르카 쿠스코 peru cajamarca'], ['볼리비아', '카라나비 bolivia caranavi'], ['에콰도르', '로하 피친차 ecuador pichincha'],
+  ['멕시코', '치아파스 오악사카 mexico chiapas oaxaca'], ['자메이카', '블루마운틴 jamaica bluemountain'],
+  ['르완다', '냐마셰케 rwanda nyamasheke'], ['부룬디', '카얀자 은고지 burundi kayanza ngozi'], ['탄자니아', '킬리만자로 음베야 tanzania kilimanjaro'], ['우간다', '르웬조리 uganda rwenzori'], ['콩고', '키부 congo kivu'],
+  ['예멘', '모카마타리 하라즈 yemen'],
+  ['인도네시아', '만델링 만데링 수마트라 토라자 가요 자바 발리 플로레스 린통 indonesia mandheling sumatra toraja gayo lintong'],
+  ['인도', '몬순 말라바 indian india monsoon'], ['베트남', '달랏 vietnam dalat'], ['태국', '도이창 thailand doichang'], ['중국', '운남 윈난 china yunnan'], ['파푸아뉴기니', '시그리 papuanewguinea papua png sigri'], ['하와이', '코나 hawaii kona'],
+];
+export const BLEND = '블렌드', OTHER = '기타';
+export const ORIGINS = [...PLACES.map(p => p[0]), BLEND];
+
+// 상품명에서 나라를 읽는다. 나라가 둘 이상이거나 블렌드라고 적혀 있으면 블렌드, 모르겠으면 빈 글자
+export function guessOrigin(name) {
+  const low = String(name || '').toLowerCase(), flat = low.replace(/[^0-9a-zñ가-힣]+/g, ''), words = low.split(/[^0-9a-zñ가-힣]+/).map(w => w.replace(/(커피|원두)$/, '')).filter(Boolean);
+  if (/블렌드|블랜드|blend/.test(flat)) return BLEND;
+  // 나라 이름은 어디에 붙어 있어도 읽는다. 지역 이름은 낱말의 첫머리에 있을 때만, 짧으면 낱말째 같을 때만 읽는다("가요계"는 가요가 아니다)
+  const country = n => (n === '인도' ? flat.replaceAll('인도네시아', '') : flat).includes(n);
+  const place = w => (w.length < (/^[a-z]/.test(w) ? 5 : 3) ? words.includes(w) : words.some(x => x.startsWith(w)) || (w.length > 4 && flat.includes(w)));
+  let hit = PLACES.filter(([n]) => country(n)); if (!hit.length) hit = PLACES.filter(([, list]) => list.split(' ').some(place));
+  return hit.length > 1 ? BLEND : hit.length ? hit[0][0] : '';
+}
+export const originOf = b => b.origin || guessOrigin(b.name) || OTHER;
+
+// 원두를 추가한 때. 예전 기록에는 없어서 만든 순간이 담긴 id에서 읽는다
+export const bornAt = b => { if (b.at) return b.at; const t = parseInt(String(b.id).slice(0, 8), 36); return /^[0-9a-z]{9,}$/.test(b.id) && t > 16e11 && t < 4e12 ? t : 0; };
+
+// 고정한 원두가 맨 위, 나머지는 나라별로. 나라와 원두 모두 최근에 쓴 것이 먼저다. used(id)는 마지막으로 내린 때
+export function groupBeans(beans, used = () => 0) {
+  const last = new Map(beans.map(b => [b, Math.max(used(b.id) || 0, bornAt(b))])), sort = l => l.sort((a, b) => last.get(b) - last.get(a)), out = [];
+  const open = beans.filter(b => !b.done), pins = sort(open.filter(b => b.pin)); if (pins.length) out.push({ name: '고정', pin: true, beans: pins });
+  const map = new Map(); for (const b of sort(open.filter(b => !b.pin))) { const o = originOf(b); if (!map.has(o)) map.set(o, []); map.get(o).push(b); }
+  for (const [name, list] of map) out.push({ name, beans: list });
+  return { groups: out, done: sort(beans.filter(b => b.done)) };
+}

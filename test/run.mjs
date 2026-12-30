@@ -90,7 +90,7 @@ ok('대화 속 제안을 코치 내역으로 옮긴다', () => {
 
 // 저울 순서: 실제 저울처럼 0.1초마다 무게를 넣는다. zero=true면 저울이 영점 명령을 따른다
 const coachMod = await import('../js/coach.js');
-const { Follow, grounds, onset } = await import('../js/follow.js');
+const { Follow, grounds } = await import('../js/follow.js'), { Recorder, onset } = await import('../js/record.js');
 ok('압력이 오르기 시작한 때부터 시간 세기', () => {
   const mk = f => { const l = []; for (let i = 0; ; i++) { const p = f(i / 10); l.push({ t: i / 10, p }); if (p >= 0.45 || i > 200) return l; } }, near = (l, want, tol = 0.25) => { const t = l[onset(l)].t; assert.ok(Math.abs(t - want) <= tol, `${t} ≠ ${want}`); };
   near(mk(t => (t < 3 ? 0 : (t - 3) * 0.2)), 3.3, 0.35); // 천천히
@@ -99,6 +99,59 @@ ok('압력이 오르기 시작한 때부터 시간 세기', () => {
   near(mk(t => (t < 1 ? 0 : t < 5 ? 0.25 : 0.25 + (t - 5) * 0.4)), 5, 0.35); // 살짝 눌린 채 기다린 시간은 빼기
   assert.equal(onset([]), 0); assert.equal(onset([{ t: 0, p: 0.2 }]), 0);
 });
+const near = (a, b, d = 0.2) => assert.ok(Math.abs(a - b) <= d, `${a} ≠ ${b}`);
+// 추출 기록: 실제처럼 흔들리는 압력과 무게를 0.1초마다 넣는다
+let rx = 7; const noise = a => { rx = (rx * 16807) % 2147483647; return (rx / 2147483647 - 0.5) * 2 * a; };
+// 시간표대로 누르고 따른다. P, W는 [누르기 시작한 뒤 초, 값]들. 누르기 전 6초를 기다린다
+const pull = (P, W, { ready = 0, cup = 0, offset = 0, goal = 42, auto = true, stopAt = null, lose = null, lift = null } = {}) => {
+  const rec = new Recorder(), ev = [], at = (a, x) => { let i = 0; while (i < a.length - 1 && a[i + 1][0] <= x) i++; const [t0, v0] = a[i], [t1, v1] = a[i + 1] || [t0 + 1, v0]; return x < a[0][0] ? a[0][1] : v0 + (v1 - v0) * Math.min(1, (x - t0) / (t1 - t0)); };
+  let t = 0, w = 0, out = null; if (ready != null) { rec.zero(); rec.ready(0); }
+  for (let i = 0; i < 1500 && !out; i++) {
+    t += 0.1; const e = t - 6, v = W ? at(W, e) : null, f = v == null ? null : Math.max(0, (v - w) * 10); w = v ?? 0; const gone = !W || lose && e >= lose[0] && e < lose[1];
+    if (stopAt && rec.mode === 'run' && e >= stopAt) { rec.stop(t, undefined, true); ev.push('manual'); }
+    const x = rec.feed(t, { p: P ? Math.max(0, at(P, e) + offset + noise(0.03)) : null, f: gone ? null : f, w: gone ? null : (lift != null && e > lift ? -160 : lift != null && e > lift - 0.3 ? v + 6 : v) + cup + noise(0.05) }, { goal, auto }); if (x) ev.push(x); if (x === 'caught') rec.begin(t);
+    if (x === 'done') out = { ...rec.result(), from: rec.t0 - 6, worth: rec.worth };
+  }
+  return { ev: ev.join(' '), ...out, rec };
+};
+const press = [[0, 0], [1, 2], [8, 2], [12, 6], [30, 6], [30.5, 0]], pour = [[0, 0], [9, 0], [30.5, 41], [33, 42]];
+const shot = (r, ev, from, end, w, why = '') => { assert.equal(r.ev, ev, why); near(r.from, from, 0.35); near(r.from + r.endT, end, 0.35); if (w == null) assert.equal(r.finalW, null, why); else near(r.finalW, w, 0.4); };
+ok('추출 기록: 누르기 시작한 때부터 놓은 때까지, 마지막 방울까지', () => {
+  shot(pull(press, pour), 'start stop done', 0, 30.5, 42); shot(pull(press, pour, { offset: 0.7 }), 'start stop done', 0, 30.5, 42, '압력계가 0에 서지 않음');
+  shot(pull([[0, 0], [20, 4], [25, 6], [45, 6], [45.6, 0]], [[0, 0], [16, 0], [18, 1], [46, 44]]), 'start stop done', 0.3, 45.6, 44, '천천히');
+  shot(pull([[0, 0], [1, 2], [8, 2], [12, 6], [30, 6], [30.5, 0.8], [90, 0.8]], pour), 'start stop done', 0, 30.5, 42, '놓아도 압력이 남음');
+  shot(pull([[0, 0], [1, 2], [8, 2], [12, 6], [20, 6], [34, 1.2], [34.5, 0]], [[0, 0], [10, 0], [35, 44]]), 'start stop done', 0, 34.5, 44, '서서히 풀기');
+  assert.equal(pull(press, pour).data.t.length < 175, true);
+});
+ok('추출 기록: 적시고 쉬었다가 누르기, 놓았다가 다시 누르기', () => {
+  shot(pull([[0, 0], [1, 3], [5, 3], [5.5, 0], [13, 0], [15, 6], [35, 6], [35.6, 0]], [[0, 0], [15, 0], [17, 1], [36, 42], [38, 42.5]]), 'start stop done', 0, 35.6, 42.5);
+  shot(pull([[0, 0], [1, 2], [8, 2], [12, 6], [20, 6], [20.5, 0], [22.5, 0], [23.5, 6], [32, 6], [32.4, 0]], [[0, 0], [9, 0], [20, 22], [23, 23], [33, 42]]), 'start stop more stop done', 0, 32.4, 42);
+});
+ok('추출 기록: 물을 채우다 살짝 건드린 것은 세지 않는다', () => {
+  for (const [p, sec, gap] of [[0.35, 3, 1], [0.8, 3, 1], [1.7, 1, 1.2], [1, 0.6, 6], [0.7, 2, 9]]) {
+    const wait = sec + gap, P = [[0, 0], [0.1, p], [sec, p], [sec + 0.1, 0], [wait, 0], ...press.slice(1).map(([t, v]) => [t + wait, v])], r = pull(P, pour.map(([t, v]) => [t + wait, v])), why = `${p}바 ${sec}초 뒤 ${gap}초: ${r.ev}`;
+    assert.match(r.ev, /^start( false)?( start)? stop done$/, why); near(r.from, wait, 0.35); near(r.endT, 30.5, 0.4); near(r.finalW, 42, 0.4);
+  }
+});
+ok('추출 기록: 준비 없이 눌러도 컵 무게를 빼고 적고, 끄면 적지 않는다', () => { shot(pull(press, pour, { ready: null, cup: 160 }), 'caught stop done', 0, 30.5, 42); assert.equal(pull(press, pour, { ready: null, cup: 160, auto: false }).ev, ''); });
+ok('추출 기록: 저울이나 압력계가 없거나 끊길 때', () => {
+  shot(pull(press, null), 'start stop done', 0, 30.5, null, '저울 없음'); shot(pull(press, [[0, 0]]), 'start stop done', 0, 30.5, null, '컵이 저울에 없음');
+  const r = pull(null, pour); assert.equal(r.ev, 'start stop done'); near(r.finalW, 42, 0.4);
+  shot(pull(press, pour, { lose: [15, 18] }), 'start stop done', 0, 30.5, 42, '잠깐 끊김'); shot(pull(press, pour, { lose: [28, 32] }), 'start stop done', 0, 30.5, 42, '끊겼다 돌아옴'); shot(pull(press, pour, { lose: [27, 99] }), 'start stop done', 0, 30.5, null, '끝까지 끊김');
+  const up = pull(press, pour, { lift: 31.3 }); assert.equal(up.ev, 'start stop done'); near(up.finalW, 41.4, 0.6);
+});
+ok('추출 기록: 직접 멈추기, 너무 짧은 것', () => {
+  const r = pull(press, pour, { stopAt: 20 }); assert.equal(r.ev, 'start manual done'); near(r.endT, 20, 0.3); assert.equal(r.worth, true);
+  assert.equal(pull([[0, 0], [1, 2], [3, 2], [3.2, 0]], [[0, 0]]).ev, 'start false');
+});
+ok('추출 기록: 레시피, 흐름, 센서, 건드림을 바꿔 가며', () => {
+  let n = 0;
+  for (const recipe of coachMod.RECIPES) for (const k of [0.8, 1.3]) for (const offset of [0, 0.3, 0.8]) for (const cup of [0, 160]) for (const em of [true, false]) {
+    if (!em && cup) continue; const rec = new Recorder(), sim = coachMod.simulator(recipe, { seed: ++n, k }), ev = []; let t = 0, end = null, out = null, w = 0; if (!cup) { rec.zero(); rec.ready(0); }
+    for (let i = 0; i < 1500 && !out; i++) { t += 0.1; const s = t > 6 ? sim(0.1) : { p: 0, f: 0, w: 0 }; w = s.w; if (!end && s.t > 8 && s.p < 0.5) end = t - 6; const x = rec.feed(t, { p: em ? Math.max(0, s.p + offset + noise(0.03)) : null, f: Math.max(0, s.f), w: s.w + cup + noise(0.05) }, { goal: recipe.yield }); if (x) ev.push(x); if (x === 'caught') rec.begin(t); if (x === 'done') out = rec.result(); }
+    const why = `${recipe.id} ${k} ${offset} ${cup} ${em}: ${ev}`; assert.equal(ev.join(' '), (cup ? 'caught' : 'start') + ' stop done', why); near(out.finalW, w, 0.8); if (em) { near(rec.t0 - 6, 0, 0.6); near(rec.t0 - 6 + out.endT, end, 0.7); }
+  }
+});
 const scale = (use, start = 0) => {
   const f = new Follow(use), o = { f, t: 0, on: 0, off: -start, ev: [], x: 1 };
   o.sec = (n, load = o.on, how = 'jump') => { const from = o.on, k = Math.round(n * 10);
@@ -106,7 +159,6 @@ const scale = (use, start = 0) => {
   o.sec2 = n => { o.t += n / 10; }; o.press = () => { o.off = o.on; return o; };
   return o;
 };
-const near = (a, b, d = 0.2) => assert.ok(Math.abs(a - b) <= d, `${a} ≠ ${b}`);
 ok('저울 순서: 컵, 원두, 포터필터, 추출 컵', () => {
   const o = scale().sec(1.5).sec(1.5, 82); assert.equal(o.f.step, 'beans'); o.sec(1, 82 + 11, 'pour').sec(1.2).sec(2, 82 + 18.2, 'pour').sec(1.2); near(o.f.beans, 18.2);
   o.sec(0.3, 112).sec(1.5, 0); assert.equal(o.f.step, 'pf'); near(o.f.beans, 18.2); o.sec(20).sec(1.5, 520); assert.equal(o.f.step, 'lift'); near(o.f.pf, 520); o.sec(1.5, 0); assert.equal(o.f.step, 'glass'); o.sec(1.5, 160); assert.equal(o.f.step, 'ready'); near(o.f.glass, 160);
@@ -171,7 +223,7 @@ ok('실제로 한 추출 읽기', () => {
 const fake = (name, def) => {
   const listeners = {}, wrote = []; const ch = { addEventListener: (_, f) => (ch.f = f), startNotifications: async () => {} };
   const cmd = { writeValue: async b => wrote.push(hex(b)) };
-  const dev = { name, wrote, emit: b => ch.f({ target: { value: new DataView(b.buffer) } }), addEventListener: (e, f) => (listeners[e] = f), drop: () => listeners.gattserverdisconnected(),
+  const dev = { name, wrote, emit: b => ch.f({ target: { value: new DataView(b.buffer) } }), addEventListener: (e, f) => (listeners[e] = f), drop: () => listeners.gattserverdisconnected && listeners.gattserverdisconnected(),
     gatt: { disconnect() {}, connect: async () => ({ getPrimaryService: async u => { if (u !== def.svc) throw new Error('none'); return { getCharacteristic: async c => (c === def.cmd ? cmd : ch) }; } }) } };
   return dev;
 };
@@ -183,4 +235,67 @@ assert.deepEqual(gear.read(), { p: 6, f: 1.2, w: 120 });
 await gear.tare(); assert.deepEqual(sc.wrote, ['03 0a 01 00 00 08']); sc.emit(pkt(121, 1.2)); assert.equal(gear.read().w, 1);
 em.drop(); assert.equal(gear.em.status, 'retry'); await new Promise(r => setTimeout(r, 900)); assert.equal(gear.em.status, 'on'); assert.equal(gear.em.drops, 1);
 console.log('ok 두 기기 동시 연결·영점·재연결(가짜 기기)'); n++;
+// 꺼졌다 켜지고, 조용해지고, 직접 끊는 기기. off: 꺼져 있어 연결이 안 됨
+const thing = (name, def, id = name) => { const d = fake(name, def), up = d.gatt.connect; let on = false; Object.assign(d, { id, off: false, tries: 0 }); Object.defineProperty(d, 'linked', { get: () => on });
+  d.gatt.connect = async () => { d.tries++; if (d.off) throw new Error('off'); on = true; return up(); }; d.gatt.disconnect = () => { if (on) { on = false; setTimeout(d.drop, 0); } }; d.die = () => { d.off = true; if (on) { on = false; d.drop(); } }; return d; };
+const nap = ms => new Promise(r => setTimeout(r, ms)), wrap = async (name, f) => { await f(); console.log('ok ' + name); n++; };
+await Promise.all([
+  wrap('껐다 켠 저울을 스스로 다시 찾는다', async () => {
+    const g = new Gear(), d = thing('BOOKOO_SC', SCALE); await g.attach(d); d.die(); assert.equal(g.scale.status, 'retry'); await nap(700); assert.equal(g.scale.status, 'retry');
+    g.scale.status = 'off'; const t = d.tries; await g.look(); assert.equal(g.scale.status, 'off'); assert.equal(d.tries, t + 1); d.off = false; await g.look(); assert.equal(g.scale.status, 'on'); await g.look(); assert.equal(d.tries, t + 2); // 연결돼 있으면 건드리지 않는다
+  }),
+  wrap('직접 끊은 기기는 다시 누를 때까지 잇지 않는다', async () => {
+    const g = new Gear(), d = thing('BOOKOO_EM', EM); await g.attach(d); await g.disconnect('em'); assert.equal(d.linked, false); await nap(700); assert.equal(g.em.status, 'off'); assert.equal(g.em.drops, 0); await g.look(); assert.equal(g.em.status, 'off');
+    assert.deepEqual(d.wrote.slice(-1), ['02 0c 00 00 00 00 0e']); await g.attach(d); assert.equal(g.em.status, 'on'); d.die(); d.off = false; await nap(700); assert.equal(g.em.status, 'on');
+  }),
+  wrap('다시 잇는 중에 직접 끊으면 그만둔다', async () => { const g = new Gear(), d = thing('BOOKOO_SC', SCALE); await g.attach(d); d.die(); d.off = false; await g.disconnect('scale'); await nap(700); assert.equal(g.scale.status, 'off'); assert.equal(d.linked, false); }),
+  wrap('신호가 멈춘 압력계를 깨우고, 안 되면 다시 잇는다', async () => {
+    const g = new Gear(), d = thing('BOOKOO_EM', EM); await g.attach(d); const from = Date.now(); for (let i = 0; i < 6; i++) g.pulse(from + 1000 * i); assert.ok(d.wrote.length >= 2 && d.wrote.every(x => x === '02 0c 01 00 00 00 0f'), d.wrote.join());
+    for (let i = 6; i < 14; i++) g.pulse(from + 1000 * i); assert.equal(g.em.status, 'retry'); assert.equal(g.em.drops, 1); await nap(700); assert.equal(g.em.status, 'on'); assert.equal(d.linked, true);
+  }),
+  wrap('같은 기기는 한 번만, 새로 고른 기기는 바꿔 잇는다', async () => {
+    const g = new Gear(), a = thing('BOOKOO_SC', SCALE, 's1'), again = thing('BOOKOO_SC', SCALE, 's1'), other = thing('BOOKOO_SC 2', SCALE, 's2'); await g.attach(a); g.know(again, null); assert.equal(g.devices.size, 1);
+    await g.attach(other); assert.equal(g.scale.device, other); assert.equal(a.linked, false); await nap(700); assert.equal(g.scale.device, other); assert.equal(g.scale.status, 'on'); await g.look(); assert.equal(g.scale.device, other);
+    const t = thing('이어폰', { svc: 'x' }); await assert.rejects(g.attach(t)); assert.equal(t.linked, false); assert.equal(g.scale.status, 'on');
+  }),
+]);
+// 원두를 나라별로 묶기
+const bn = await import('../js/beans.js');
+ok('상품명에서 나라 읽기', () => {
+  const T = { 에티오피아: ['[커넥츠커피] 에티오피아 알로 타미루 파피초 미니 74158 내추럴', '예가체프 코케 허니', '구지 우라가 내추럴', '하라 롱베리', 'Ethiopia Guji Natural', '게샤 빌리지 오마'], 콜롬비아: ['콜롬비아 우일라 핑크버번', '컬럼비아 수프리모', '엘파라이소 리치'], 케냐: ['케냐 AA 키린야가', 'Kenya Nyeri AB'], 브라질: ['브라질 세하도 NY2', '산토스 NY2'], 코스타리카: ['Costa Rica Tarrazu Honey', '코스타 리카 센트럴 밸리'], 인도네시아: ['수마트라 만델링', '가요 마운틴'], 인도: ['인도 몬순 말라바', 'Indian Monsooned Malabar'], 하와이: ['하와이 코나 엑스트라 팬시', '코나커피 원두'],
+    블렌드: ['시그니처 블렌드', '에티오피아 콜롬비아 5:5', '인도네시아 인도 5:5', 'Blend No.7'], '': ['하우스 에스프레소', '딸기잼', '하라주쿠 로스터스 다크', '알로하 다크', '가요계 다크', '콜드브루용', ''] };
+  for (const [want, names] of Object.entries(T)) for (const name of names) assert.equal(bn.guessOrigin(name), want, name);
+  assert.equal(bn.originOf({ name: '하우스' }), '기타'); assert.equal(bn.originOf({ name: '케냐 AA', origin: '블렌드' }), '블렌드');
+});
+ok('원두 순서: 고정한 것, 최근에 쓴 나라, 최근에 쓴 원두, 다 마신 것은 따로', () => {
+  const B = [{ id: 'a', name: '케냐 AA', at: 10 }, { id: 'b', name: '에티오피아 1', at: 20 }, { id: 'c', name: '에티오피아 2', at: 5 }, { id: 'd', name: '콜롬비아', at: 1, pin: true }, { id: 'e', name: '브라질', done: true, at: 100 }, { id: 'f', name: '무명', at: 2 }];
+  const { groups, done } = bn.groupBeans(B, id => ({ c: 50, a: 30 })[id]); assert.deepEqual(groups.map(g => g.name + ' ' + g.beans.map(b => b.id).join('')), ['고정 d', '에티오피아 cb', '케냐 a', '기타 f']); assert.deepEqual(done.map(b => b.id), ['e']);
+  near(bn.bornAt({ id: store.uid() }), Date.now(), 5000); assert.equal(bn.bornAt({ id: 'ex-bean' }), 0); assert.deepEqual(bn.groupBeans([]).groups, []);
+});
+
+// 저장: 자리가 모자랄 때, 읽을 수 없을 때, 불러오다 실패할 때
+ok('저장 공간이 차면 오래된 곡선만 간단히 줄인다', () => {
+  const real = globalThis.localStorage, m = new Map(); let room = Infinity; globalThis.localStorage = { getItem: k => m.get(k) ?? null, setItem: (k, v) => { if (v.length > room) throw new Error('quota'); m.set(k, v); } };
+  const d = store.load(), one = d.shots[0]; d.shots = Array.from({ length: 50 }, (_, i) => ({ ...one, id: 's' + i, at: 1e12 - i * 1e6, data: JSON.parse(JSON.stringify(one.data)) })); const n = one.data.t.length;
+  assert.equal(store.save(), true); room = m.get('flair-shot-notes-1').length - 100; assert.equal(store.save(), 'thin');
+  assert.equal(d.shots[29].data.t.length, n); const o = d.shots[30].data; assert.ok(o.t.length < n / 3 && o.t.length === o.p.length && o.w.length === o.t.length); assert.equal(o.t.at(-1), one.data.t.at(-1)); assert.ok(Math.abs(analyze(d.shots[30]).avgP - analyze(d.shots[0]).avgP) < 0.15);
+  room = 100; assert.equal(store.save(), false); const was = store.dump(); assert.equal(store.restore(was), false); assert.equal(store.dump(), was); room = Infinity;
+  assert.throws(() => store.restore('{"v":2}')); assert.throws(() => store.restore('엉뚱한 글')); assert.equal(store.dump(), was);
+  // 깨진 내용은 새 기록으로 덮어쓰기 전에 따로 남긴다
+  m.set('flair-shot-notes-1', '{"v":1,"shots":['); store.load(); assert.equal(store.broken, true); assert.equal(m.get('flair-shot-notes-1-broken'), '{"v":1,"shots":['); assert.equal(store.db.shots.length, 3); m.clear(); store.load(); assert.equal(store.broken, false);
+  globalThis.localStorage = real; store.load();
+});
+ok('첫 방울은 시작할 때의 눈금에서부터 센다', () => {
+  const s = mk(), base = analyze(s).firstDrop, up = d => ({ ...s, data: { ...s.data, w: s.data.w.map(d) } });
+  assert.equal(analyze(up(w => w + 0.8)).firstDrop, base); assert.equal(analyze(up(w => w - 1.2)).firstDrop, base); assert.equal(analyze(up((w, i) => (i === 10 ? 3 : w))).firstDrop, base);
+});
+ok('도징 제안은 저울로 잰 무게가 아니라 목표에서 시작한다', () => {
+  const s = { ...norm, setup: { ...norm.setup, dose: 17.6, aim: 18 }, taste: { balance: -2, spurt: 2, overall: 2 } }; assert.equal(advise(s, [s, s], g).apply.setup.dose, 17.5);
+  assert.equal(ai.toAdvice({ field: 'dose', value: 18.5 }, s).detail, '18g → 18.5g'); assert.equal(ai.toAdvice({ field: 'dose', value: 18 }, s), null);
+  assert.equal(cd.decode(cd.encode({ focus: { ...s, at: Date.now() }, shots: [] }, cd.ASKS[0])).dose, 18);
+});
+ok('제안하는 물 온도는 80~100℃를 벗어나지 않는다', () => { for (const water of [80, 88, 94, 97, 98, 100]) for (const balance of [-2, -1, 1, 2]) for (const endT of [28, 40]) { const x = advise({ ...norm, endT, setup: { ...norm.setup, water }, taste: { balance, spurt: 0, overall: 3 } }, [], g).apply; if (x.setup && x.setup.water != null) assert.ok(x.setup.water >= 80 && x.setup.water <= 100, `${water} → ${x.setup.water}`); } });
+ok('추출 기록: 레버를 놓자마자 컵을 들어도 그때까지의 무게만 남긴다', () => { for (const lift of [30.7, 30.9, 31.1, 31.5, 32, 33]) { const r = pull(press, pour, { lift }), want = lift > 32.5 ? 42 : 41.2; assert.equal(r.ev, 'start stop done'); assert.ok(r.data.w.every(w => w == null || w > -5), `${lift}: ${Math.min(...r.data.w)}`); near(r.endT, 30.5, 0.4); near(r.finalW, want, 0.7); } });
+const { stamp, plain } = await import('../tools/stamp.mjs'), html = (await import('node:fs')).readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+ok('올리는 파일의 이름표가 내용과 맞다 (node tools/stamp.mjs)', () => { assert.equal(stamp(html), html, 'node tools/stamp.mjs를 실행하세요'); assert.ok(!/\?v=|importmap|data-build/.test(plain(html))); });
 console.log(`\n${n}개 통과`);

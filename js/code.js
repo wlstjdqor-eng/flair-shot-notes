@@ -1,6 +1,6 @@
 // 샷 기록을 코치 창 주소에 실을 짧은 글자로 줄인다.
 // claude.ai는 주소의 # 뒤가 영문·숫자·줄표 128자 안일 때만 페이지에 전해 주고, 넘으면 통째로 버린다. 조금 여유를 둔다.
-import { analyze, measure } from './coach.js';
+import { aimed, analyze, measure } from './coach.js';
 import { at } from './chart.js';
 export const NOTES = ['딸기', '베리', '시트러스', '복숭아', '꽃', '꿀', '캐러멜', '초콜릿', '견과', '떫음', '풋내', '탄맛'];
 const LEVELS = ['약배전', '중약배전', '중배전', '중강배전', '강배전'];
@@ -32,7 +32,7 @@ const idx = (list, id) => { const i = list.indexOf(id); return i < 0 ? 2 : i; };
 
 function shotOf(s, bean, grinder) {
   const a = analyze(s), d = measure(s) || {}, m = s.measured || {}, u = s.setup, r = s.recipe, fl = a.flags || [], lv = LEVELS.indexOf(bean && bean.level), age = bean && bean.roast ? Math.floor((s.at - new Date(bean.roast + 'T00:00').getTime()) / 864e5) : null;
-  return { example: s.example || s.demo, grinder: idx(GRINDERS, u.grinderId), step: grinder && grinder.step, up: grinder && grinder.finer === 'up', basket: idx(BASKETS, u.basketId), paper: u.paper, grind: u.grind, dose: u.dose, water: u.water, preheat: u.preheat,
+  return { example: s.example || s.demo, grinder: idx(GRINDERS, u.grinderId), step: grinder && grinder.step, up: grinder && grinder.finer === 'up', basket: idx(BASKETS, u.basketId), paper: u.paper, grind: u.grind, dose: aimed(u), water: u.water, preheat: u.preheat,
     tPiP: r.piP, tPiT: r.piT, tRamp: r.ramp, tHoldP: r.holdP, tEndP: r.endP, tYield: r.yield, tTotal: r.total, piP: d.piP, piT: d.piT, ramp: d.ramp, holdP: d.holdP, endP: d.endP, beans: m.beans, grounds: m.grounds,
     time: s.endT, out: s.finalW, drop: a.firstDrop, avgP: a.avgP, avgF: a.avgF, flag0: fl[0], flag1: fl[1], flag2: fl[2], level: lv < 0 ? null : lv, age: age >= 0 ? age : null };
 }

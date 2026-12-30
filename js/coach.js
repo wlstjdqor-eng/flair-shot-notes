@@ -39,7 +39,7 @@ export function analyze(shot) {
   let main = -1;
   for (let i = 0; i < n; i++) if (p[i] != null && p[i] >= cut) { main = i; break; }
   out.pi = main >= 0 ? t[main] : null;
-  const drop = w.findIndex(x => x != null && x >= 0.5);
+  const w0 = (out.hasP && mid(w.filter((x, i) => x != null && t[i] <= 1.5))) || 0, drop = w.findIndex((x, i) => x != null && x - w0 >= 0.5 && !(w[i + 1] - w0 < 0.5)); // 0에서 시작하지 않았거나 잠깐 흔들린 것은 세지 않는다
   out.firstDrop = drop >= 0 ? t[drop] : null;
   if (main >= 0) {
     const idx = t.map((_, i) => i).filter(i => i >= main && t[i] <= end - 0.5);
@@ -67,7 +67,7 @@ export const channeled = s => !!(s.taste && s.taste.spurt === 2) || (s.taste && 
 
 const FIELDS = [
   ['분쇄도', s => s.setup.grind], ['도징', s => s.setup.dose, 'g'], ['물 온도', s => s.setup.water, '℃'], ['예열', s => s.setup.preheat, '단계'],
-  ['종이필터', s => (s.setup.paper ? '사용' : '없음')], ['프리인퓨전', s => s.recipe.piT, '초'], ['가압 시간', s => s.recipe.ramp, '초'],
+  ['종이필터', s => (s.setup.paper ? '사용' : '없음')], ['적시기', s => s.recipe.piT, '초'], ['가압 시간', s => s.recipe.ramp, '초'],
   ['유지 압력', s => s.recipe.holdP, '바'], ['목표 추출량', s => s.recipe.yield, 'g'],
 ];
 export function diff(prev, cur) {
@@ -76,15 +76,17 @@ export function diff(prev, cur) {
   // 둘 다 압력 기록이 있으면 설정이 아니라 실제로 한 추출을 견준다
   const A = measure(prev), B = measure(cur);
   if (A && B) {
-    const did = [['프리인퓨전', 'piT', '초', 2], ['가압 시간', 'ramp', '초', 2], ['유지 압력', 'holdP', '바', 0.5], ['끝 압력', 'endP', '바', 0.8], ['추출량', 'yield', 'g', 2]];
+    const did = [['적시기', 'piT', '초', 2], ['가압 시간', 'ramp', '초', 2], ['유지 압력', 'holdP', '바', 0.5], ['끝 압력', 'endP', '바', 0.8], ['추출량', 'yield', 'g', 2]];
     return [...FIELDS.slice(0, 5).filter(moved).map(([n, g, u = '']) => `${n} ${g(prev)}${u} → ${g(cur)}${u}`), ...did.filter(([, k, , min]) => A[k] != null && B[k] != null && Math.abs(A[k] - B[k]) >= min).map(([n, k, u]) => `${n} ${A[k]}${u} → ${B[k]}${u}`)];
   }
   return FIELDS.filter(moved).map(([n, g, u = '']) => `${n} ${g(prev)}${u} → ${g(cur)}${u}`);
 }
 
+// 목표로 한 도징. dose는 저울로 잰 무게일 수 있다
+export const aimed = u => u.aim ?? u.dose;
 // history: 같은 원두·바스켓·그라인더로 이 샷보다 먼저 내린 샷, 최신순
 export function advise(shot, history, grinder) {
-  const a = analyze(shot), T = shot.taste || {}, s = shot.setup, r = shot.recipe;
+  const a = analyze(shot), T = shot.taste || {}, s = { ...shot.setup, dose: aimed(shot.setup) }, r = shot.recipe;
   const step = (grinder && grinder.step) || 1, down = !grinder || grinder.finer !== 'up';
   const finer = r2(s.grind + (down ? -step : step)), coarser = r2(s.grind + (down ? step : -step));
   const sec = Math.round(a.total), fast = a.total < r.total - 3, slow = a.total > r.total + 5;

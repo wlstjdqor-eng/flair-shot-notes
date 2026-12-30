@@ -16,27 +16,30 @@ export function mount(el) {
     out.innerHTML = (v == null ? '–' : v.toFixed(1)) + `<small>${u}</small>`;
     el.querySelector(`[data-aim=${k}]`).innerHTML = aim;
   };
+  // 손을 대고 있는 동안 그 시점의 값을 알려 주고, 떼면 null
   c.scrub = fn => el.querySelectorAll('svg').forEach(s => {
-    const go = e => { const r = s.getBoundingClientRect(), x = (e.clientX - r.left - 30) / (r.width - 42) * c.last.xMax; fn(Math.max(0, Math.min(c.last.xMax, x))); };
-    s.addEventListener('pointermove', go); s.addEventListener('pointerdown', go);
+    const off = () => fn(null), go = e => { const r = s.getBoundingClientRect(), x = (e.clientX - r.left - 30) / (r.width - 42) * c.last.xMax; fn(Math.max(0, Math.min(c.last.xMax, x))); };
+    for (const x of ['pointermove', 'pointerdown']) s.addEventListener(x, go); for (const x of ['pointerleave', 'pointercancel']) s.addEventListener(x, off); s.addEventListener('pointerup', e => { if (e.pointerType !== 'mouse') off(); });
   });
   return c;
 }
 
+// 가장 큰 값. 저울을 건드려 한두 번 튄 값은 뺀다
+const usual = a => { const b = a.filter(x => x != null).sort((x, y) => x - y); return b.length ? b[Math.max(0, b.length - 1 - Math.floor(b.length * 0.015))] : 0; };
 // o: {data, ghost, guide(t), xMax, target, cursor, flags, end}
 function draw(el, o) {
   const keys = [];
   if (o.data && o.data.t.length) keys.push('<span><i></i>이번 샷</span>');
-  if (o.ghost) keys.push(`<span><i class="g"></i>기준 샷</span>`);
+  if (o.ghost) keys.push(`<span><i class="g"></i>${o.ghostName || '기준 샷'}</span>`);
   if (o.guide) keys.push('<span><i class="t"></i>목표</span>');
   el.querySelector('.keys').innerHTML = keys.join('');
   const max = { p: 9, f: 4, w: 50 };
-  for (const k of ['p', 'f', 'w']) for (const d of [o.data, o.ghost]) if (d) for (const v of d[k]) if (v > max[k]) max[k] = v;
+  for (const k of ['p', 'f', 'w']) for (const d of [o.data, o.ghost]) if (d) max[k] = Math.max(max[k], usual(d[k]));
   max.p = Math.ceil(max.p / 3) * 3; max.f = Math.ceil((max.f + (o.flags && o.flags.length ? 1 : 0)) / 2) * 2; max.w = Math.ceil(Math.max(max.w, (o.target || 0) + 5) / 25) * 25;
   el.querySelectorAll('svg').forEach(s => {
     const k = s.dataset.k, W = s.clientWidth, H = s.clientHeight; if (!W || !H) return;
     const L = 30, R = 12, T = 12, B = 24, gid = el.dataset.gid + k;
-    const X = t => L + t / o.xMax * (W - L - R), Y = v => H - B - Math.max(0, v) / max[k] * (H - T - B);
+    const X = t => L + t / o.xMax * (W - L - R), Y = v => H - B - Math.min(max[k], Math.max(0, v)) / max[k] * (H - T - B);
     const path = d => { let s = '', pen = false; d.t.forEach((t, i) => { const v = d[k][i]; if (v == null || t > o.xMax) { pen = false; return; } s += (pen ? 'L' : 'M') + X(t).toFixed(1) + ' ' + Y(v).toFixed(1); pen = true; }); return s; };
     // 선 아래를 옅게 채운다. 신호가 끊긴 구간은 채우지 않는다
     const area = d => { const segs = []; let c = null; d.t.forEach((t, i) => { const v = d[k][i]; if (v == null || t > o.xMax) { c = null; return; } if (!c) segs.push(c = []); c.push(X(t).toFixed(1) + ' ' + Y(v).toFixed(1)); });
@@ -57,9 +60,12 @@ function draw(el, o) {
     s.innerHTML = h;
   });
 }
-export function spark(d, end, fill) {
-  const x = t => 2 + t / Math.max(30, end + 2) * 136, y = v => 54 - Math.min(10, v) / 10 * 50; let s = '', pen = false; const pts = [];
-  d.t.forEach((t, i) => { if (d.p[i] == null) { pen = false; return; } const q = x(t).toFixed(1) + ' ' + y(d.p[i]).toFixed(1); s += (pen ? 'L' : 'M') + q; pts.push(q); pen = true; });
-  const under = fill && pts.length > 1 ? `<defs><linearGradient id="spark" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="var(--p)" stop-opacity=".22"/><stop offset="1" stop-color="var(--p)" stop-opacity="0"/></linearGradient></defs><path d="M${pts.join('L')}L${pts[pts.length - 1].split(' ')[0]} 54L${pts[0].split(' ')[0]} 54z" fill="url(#spark)"/>` : '';
-  return `<svg viewBox="0 0 140 56"${fill ? ' preserveAspectRatio="none"' : ''} aria-hidden="true">${under}<path d="${s}" fill="none" stroke="var(--p)" stroke-width="${fill ? 3 : 2}" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>`;
+// 작은 그림. kind가 없으면 목록용으로 눈금을 같게 두고, big과 wide는 자리를 채우게 가장 높은 곳에 맞춘다
+export function spark(d, end, kind) {
+  const top = kind ? Math.max(4, ...d.p.map(v => v ?? 0)) * 1.04 : 10, W = kind === 'wide' ? end + 1.5 : Math.max(30, end + 2);
+  const x = t => 2 + t / W * 136, y = v => 54 - Math.min(top, v) / top * 50, segs = []; let c = null;
+  d.t.forEach((t, i) => { if (d.p[i] == null || t > W) { c = null; return; } if (!c) segs.push(c = []); c.push(x(t).toFixed(1) + ' ' + y(d.p[i]).toFixed(1)); });
+  const id = 'spark-' + kind, col = kind === 'wide' ? 'var(--ghost)' : 'var(--p)', line = segs.map(a => 'M' + a.join('L')).join(''), of = a => a.split(' ')[0];
+  const under = kind ? `<defs><linearGradient id="${id}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${col}" stop-opacity="${kind === 'wide' ? 0.45 : 0.22}"/><stop offset="1" stop-color="${col}" stop-opacity="0"/></linearGradient></defs>` + segs.filter(a => a.length > 1).map(a => `<path d="M${a.join('L')}L${of(a[a.length - 1])} 56L${of(a[0])} 56z" fill="url(#${id})"/>`).join('') : '';
+  return `<svg viewBox="0 0 140 56"${kind ? ' preserveAspectRatio="none"' : ''} aria-hidden="true">${under}<path d="${line}" fill="none" stroke="${col}" stroke-width="${kind ? 3 : 2}" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>`;
 }

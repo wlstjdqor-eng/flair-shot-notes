@@ -2,25 +2,11 @@
 // 단계: cup(도징 컵) → beans(원두) → pf(커피 담은 포터필터) → lift(포터필터 내리기) → glass(추출 컵) → ready
 //      off = 앞 샷의 컵이 아직 저울에 있어 비워지기를 기다림
 const r1 = x => Math.round(x * 10) / 10;
-export const NAMES = { cup: '원두', beans: '원두', pf: '포터필터', lift: '포터필터', glass: '컵' };
 
 // 등록한 무게 가운데 가장 가까운 것. 물기 등을 생각해 2g까지 같은 것으로 본다
 export const nearest = (list, g, tol = 2) => (list || []).filter(x => x.g > 0 && Math.abs(x.g - g) <= tol).sort((a, b) => Math.abs(a.g - g) - Math.abs(b.g - g))[0] || null;
 
 // use: {dose, pf: 단계를 쓸지, pfs: [{id, g}] 빈 포터필터와 바스켓 조합, pfAll: 모든 조합의 무게를 아는지, cups: [{id, g, kind: 'drink'|'dose'}]}
-// 압력이 기준을 넘은 순간에서 거슬러 올라가, 쉬지 않고 오르기 시작한 자리를 찾는다. list는 { t, p } 순서대로
-// 물을 채우거나 레버를 얹어 살짝 눌린 채 멈춰 있던 시간은 세지 않는다
-export function onset(list) {
-  let j = list.length - 1; if (j < 0) return 0;
-  const rest = Math.min(...list.map(x => x.p));
-  while (j > 0 && list[j].p > rest + 0.08) {
-    let k = j; while (k > 0 && list[j].t - list[k].t < 0.8) k--;
-    if (list[j].t - list[k].t >= 0.8 && list[j].p - list[k].p < 0.04) break;
-    j--;
-  }
-  return j;
-}
-
 export class Follow {
   constructor(use = {}) { this.use = use; this.empty = null; this.reset(); }
   first() { return this.use.dose === false ? (this.use.pf === false ? 'glass' : 'pf') : 'cup'; }
@@ -47,7 +33,7 @@ export class Follow {
   // 저울이 다시 연결되면 눈금 기준이 바뀌었을 수 있다
   relink() { this.empty = null; this.win = []; }
 
-  // 빈 저울 기준과 지금 올라간 무게만 갱신한다. 다른 화면을 보는 동안에도 부른다
+  // 빈 저울 기준과 지금 올라간 무게만 갱신한다
   base(t, w) {
     this.still = false; if (w == null) return false;
     if (this.hold) { this.landed = Math.abs(w) <= 0.5; if (!this.landed) { this.sat = this.pre != null && Math.abs(w - this.pre) <= 1; this.pre = w; } return false; }
@@ -62,6 +48,9 @@ export class Follow {
     if (!still) this.rest = null; else if (!this.rest || Math.abs(this.rest.L - this.load) > 0.5) this.rest = { L: this.load, t };
     this.dwell = this.rest ? t - this.rest.t : 0; return true;
   }
+
+  // 다른 화면을 보는 동안. 앞 샷의 컵을 치운 것만 알아 둔다
+  idle(t, w) { if (this.base(t, w) && this.step === 'off' && this.still && this.load < 2) this.go(this.next); }
 
   // t: 초, w: 저울 눈금(g). 일어난 일이 있으면 돌려준다
   feed(t, w) {

@@ -65,12 +65,28 @@ let last = null; // 이 화면이 마지막으로 읽거나 쓴 내용
 // 다른 탭에서 답을 받아 저장했는지
 export const changed = () => { try { const x = localStorage.getItem(KEY); return x != null && x !== last; } catch { return false; } };
 export const peek = () => { try { return JSON.parse(localStorage.getItem(KEY)); } catch { return null; } };
-export function load() { try { db = JSON.parse(last = localStorage.getItem(KEY)); } catch { db = null; } if (!db || db.v !== 1) db = seed(); else migrate(db); return db; }
-export function save() { try { const x = JSON.stringify(db); localStorage.setItem(KEY, x); last = x; return true; } catch { return false; } }
+export let broken = false; // 저장된 내용을 읽지 못해 새로 시작했다
+export function load() {
+  db = null; try { last = localStorage.getItem(KEY); } catch { last = null; }
+  try { const x = JSON.parse(last); if (x && x.v === 1) db = migrate(x); } catch { /* 읽을 수 없는 내용 */ }
+  if (!db) { broken = !!last; if (last) try { localStorage.setItem(KEY + '-broken', last); } catch { /* 자리가 없다 */ } db = seed(); } // 되살릴 수 있게 따로 남겨 둔다
+  return db;
+}
+// 잘 저장되면 true, 자리가 모자라 오래된 곡선을 간단히 줄여 저장했으면 'thin', 못 했으면 false
+export function save() {
+  const put = () => { try { const x = JSON.stringify(db); localStorage.setItem(KEY, x); last = x; return true; } catch { return false; } };
+  return put() || (thin() && put() ? 'thin' : false);
+}
+// 최근 30개는 그대로 두고, 그보다 오래된 샷의 곡선은 네 점에 하나만 남긴다
+function thin() {
+  const old = [...db.shots].sort((a, b) => b.at - a.at).slice(30).filter(s => s.data.t.length > 60);
+  for (const { data: d } of old) { const n = d.t.length; for (const k of Object.keys(d)) d[k] = d[k].filter((_, i) => i % 4 === 0 || i === n - 1); }
+  return old.length > 0;
+}
 export const dump = () => JSON.stringify(db);
 export function restore(text) {
   const x = JSON.parse(text);
   if (!x || x.v !== 1 || !Array.isArray(x.shots) || !Array.isArray(x.beans) || !x.setup || !x.settings) throw new Error('bad');
-  db = migrate(x); return save();
+  const was = db; db = migrate(x); if (save()) return true; db = was; return false;
 }
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
