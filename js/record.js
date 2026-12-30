@@ -146,8 +146,8 @@ export class Recorder {
   get touched() { return this.max < this.base + 1 || this.hit < 1.5 || this.max < this.base + 2 && this.hit < 3; }
   // 끝. 마지막 방울을 몇 초 더 받고, 그사이 다시 누르면 이어서 적는다
   stop(t, endT = t - this.t0, manual = false) { this.mode = 'settle'; this.endT = endT; this.manual = manual; this.calm = false; this.until = t + (this.had != null ? 3 : manual ? 0 : 1.5); }
-  // 적을 만한 추출이었는지
-  get worth() { const d = this.data; return !!d && d.t.length > 1 && d.t[d.t.length - 1] > 5 && (this.max >= this.base + 2.5 || d.w.some(w => w > 5)); }
+  // 적을 만한 추출이었는지. 압력계도 저울도 없이 시간만 잰 것은 직접 시작한 것이니 그대로 적는다
+  get worth() { const d = this.data; return !!d && d.t.length > 1 && d.t[d.t.length - 1] > 5 && (this.max >= this.base + 2.5 || d.w.some(w => w > 5) || [...d.p, ...d.w].every(x => x == null)); }
 
   // 지금 실제로 하고 있는 동작: 적시기, 가압, 유지
   doing(s) {

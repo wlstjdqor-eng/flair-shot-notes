@@ -43,6 +43,36 @@ ok('이전 저장 데이터 옮기기', () => {
   box = JSON.stringify(old); const d = store.load(); assert.equal(d.setup.grind, 4.8); assert.equal(d.shots[0].setup.grind, 4.8); assert.equal(d.shots.at(-1).setup.grind, 12); assert.equal(d.shots.length, 4);
   old.setup.grind = 5; old.grinders[0].step = 0.5; box = JSON.stringify(old); const e = store.load(); assert.equal(e.setup.grind, 5); assert.equal(e.grinders[0].step, 0.5);
 });
+// 원두마다 내리는 법
+const pl = await import('../js/plan.js');
+const shelf = () => { const at = Date.now(), sim = simShot(RECIPES[0], { seed: 4 }), su = (id, o = {}) => ({ beanId: id, basketId: 'flat', grinderId: 'domus', grind: 4.8, dose: 18, water: 94, preheat: 3, paper: false, ...o });
+  const shot = (id, bean, ago, o, taste) => ({ id, at: at - ago * 36e5, setup: su(bean, o), recipe: { ...RECIPES[0] }, ...sim, taste });
+  return { grinders: [{ id: 'domus', step: 0.2, finer: 'down' }, { id: 'c40', step: 1, finer: 'down' }], baskets: [{ id: 'convex', convex: true }, { id: 'flat' }], recipes: RECIPES.map(r => ({ ...r })), beans: [{ id: 'a', level: '중약배전' }, { id: 'b', level: '중배전' }, { id: 'c', level: '약배전' }, { id: 'd', level: '강배전' }],
+    shots: [shot('a2', 'a', 1, { grind: 4.6 }, { overall: 4, balance: 0, spurt: 0 }), shot('b1', 'b', 2, { grind: 5.2, water: 92 }, { overall: 3, balance: -1, spurt: 0 }), shot('a1', 'a', 30, { grind: 5 }, { overall: 2 })], setup: { ...su('a', { grind: 4.6 }), recipe: { ...RECIPES[0] }, changed: null } }; };
+ok('원두를 바꾸면 그 원두로 내리던 값이 나오고, 돌아오면 고치던 값이 그대로다', () => {
+  const d = shelf(); d.setup.grind = 4.4; Object.assign(d.setup, { dose: 18.3, aim: 18 }); assert.ok(pl.pick(d, 'b')); assert.deepEqual([d.setup.beanId, d.setup.grind, d.setup.aim], ['b', 5.2, undefined]);
+  d.setup.recipe.yield = 40; assert.ok(pl.pick(d, 'a')); assert.deepEqual([d.setup.grind, d.setup.dose, d.setup.aim, d.setup.recipe.yield], [4.4, 18, undefined, 42]); assert.deepEqual(Object.keys(d.plans), ['b']); assert.ok(!pl.pick(d, 'a')); pl.pick(d, 'b'); assert.equal(d.setup.recipe.yield, 40);
+});
+ok('처음 내리는 원두는 최근에 맛있던 샷과 로스팅에서 어림한다', () => {
+  const d = shelf(); assert.deepEqual(['c', 'd'].map(id => { const x = pl.planFor(d, id); return [x.grind, x.water, x.dose]; }), [[4.4, 96, 18], [5, 88, 18]]); assert.equal(pl.startGrind(d, { beanId: 'a', basketId: 'convex', grinderId: 'domus' }), 5); assert.equal(pl.startGrind(d, { beanId: 'c', basketId: 'flat', grinderId: 'c40' }), 9);
+  d.setup.recipe = { ...RECIPES[1], piT: 14 }; assert.deepEqual(pl.planFor(d, 'c').recipe, RECIPES[1]); d.setup.recipe = { id: 'x', piT: 3 }; assert.deepEqual(pl.planFor(d, 'c').recipe, RECIPES[0]);
+});
+ok('지난 샷의 맛에서 배운 한 가지가 다음 샷에 들어가고, 맛을 고쳐 적으면 따라 바뀐다', () => {
+  const d = shelf(); pl.pick(d, 'b'); const su = d.setup, T = d.shots[1].taste; assert.deepEqual([su.water, su.changed.auto, su.changed.detail, pl.holds(su)], [94, true, '92℃ → 94℃', true]); assert.equal(pl.learn(d, su), false);
+  T.balance = 1; assert.ok(pl.learn(d, su)); assert.deepEqual([su.water, su.recipe.yield, su.changed.keys[0]], [92, 38, 'yield']); T.overall = 5; T.balance = 0; assert.ok(pl.learn(d, su)); assert.deepEqual([su.water, su.recipe.yield, su.recipe.total, su.changed], [92, 42, 28, null]);
+  Object.assign(T, { overall: 2, balance: null, spurt: 2 }); assert.ok(pl.learn(d, su)); assert.deepEqual([su.changed.keys, su.changed.undo], [['note'], []]); assert.ok(pl.holds(su)); d.shots.splice(1, 1); assert.ok(pl.learn(d, su)); assert.equal(su.changed, null);
+});
+ok('지난번대로를 고르거나 직접 고친 값은 저절로 바꾸지 않는다', () => {
+  const d = shelf(); pl.pick(d, 'b'); const su = d.setup; su.water = 95; assert.ok(!pl.holds(su)); pl.revert(su); assert.deepEqual([su.water, su.changed], [95, null]); assert.ok(!pl.learn(d, su)); su.water = 92; assert.ok(pl.learn(d, su)); assert.equal(su.water, 94);
+  pl.revert(su); pl.asIs(d, su); assert.ok(!pl.learn(d, su)); assert.deepEqual([su.water, su.asis], [92, 'b1']); pl.pick(d, 'a'); pl.pick(d, 'b'); assert.equal(d.setup.water, 92); // 다른 원두에 다녀와도
+  d.shots.unshift({ ...d.shots[1], id: 'b2', at: Date.now() }); assert.ok(pl.learn(d, d.setup)); assert.equal(d.setup.water, 94); // 새로 내리면 다시 배운다
+});
+ok('코치 제안은 그대로 두고, 원두를 잰 뒤에는 값을 바꾸지 않는다', () => {
+  const d = shelf(); pl.pick(d, 'b'); pl.revert(d.setup); d.setup.changed = { adviceId: 'z', title: '분쇄도 바꾸기', undo: [['', 'grind', 5.2, 5]], keys: ['grind'] }; d.setup.grind = 5; assert.ok(!pl.learn(d, d.setup)); assert.equal(d.setup.water, 92); pl.revert(d.setup); assert.equal(d.setup.grind, 5.2);
+  Object.assign(d.setup, { dose: 18.2, aim: 18 }); assert.ok(!pl.learn(d, d.setup)); d.setup.changed = { undo: [['', 'dose', 18.5, 18]], keys: ['dose'] }; assert.ok(pl.holds(d.setup)); pl.revert(d.setup); assert.deepEqual([d.setup.dose, d.setup.aim], [18.2, 18.5]);
+});
+ok('이 조합의 마지막 샷에서 배운 것만 다음 샷에 저절로 들어간다', () => { const d = shelf(); assert.ok(pl.lesson(d, d.shots[0]).auto && pl.lesson(d, d.shots[0]).good); assert.ok(!pl.lesson(d, d.shots[2]).auto); assert.deepEqual(pl.fromShot({ setup: { beanId: 'a', dose: 18.2, aim: 18, asis: 'q', grind: 5 }, recipe: { yield: 40 } }), { beanId: 'a', dose: 18, grind: 5, recipe: { yield: 40 }, changed: null }); });
+
 box = null; store.load();
 ok('도무스에서 시고 빠르면 4.8 → 4.6', () => assert.equal(advise({ ...norm, endT: 21, setup: { ...norm.setup, grind: 4.8 } }, [], store.db.grinders[0]).detail, '4.8 → 4.6'));
 
@@ -60,7 +90,7 @@ ok('Claude 답 읽기: 범위 밖 값과 모르는 항목은 버린다', () => {
   assert.throws(() => ai.parseReply('{"reply":'));
 });
 ok('제안을 다음 샷 설정으로 바꾼다', () => { const s = store.db.shots[0]; assert.deepEqual(ai.toAdvice({ field: 'ramp', value: 6 }, s).apply, { recipe: { ramp: 6 } }); assert.equal(ai.toAdvice({ field: 'grind', value: s.setup.grind }, s), null); });
-ok('Claude에게 보내는 기록', () => { const n = { bean: () => '원두', basket: () => '일반', grinder: () => '도무스' }, d = ai.context({ focus: store.db.shots[0], shots: store.db.shots, bean: store.db.beans[0], grinder: store.db.grinders[0], names: n }); assert.ok(d.includes('물 98℃') && d.includes('[예시]') && !/undefined|NaN/.test(d), d); console.log('   기록 길이', d.length, '자'); });
+ok('Claude에게 보내는 기록', () => { const n = { bean: () => '원두', basket: () => '일반', grinder: () => '도무스' }, d = ai.context({ focus: store.db.shots[0], shots: store.db.shots, bean: store.db.beans[0], grinder: store.db.grinders[0], names: n }); assert.ok(d.includes('물 94℃') && d.includes('[예시]') && !/undefined|NaN/.test(d), d); console.log('   기록 길이', d.length, '자'); });
 ok('대화는 사용자 말로 시작하고 기록은 마지막에만', () => { const t = ai.turns([{ role: 'assistant', text: 'x' }, { role: 'user', text: 'a' }, { role: 'assistant', text: 'b' }, { role: 'user', text: 'c' }], 'DATA'); assert.deepEqual(t, [{ role: 'user', content: 'a' }, { role: 'assistant', content: 'b' }, { role: 'user', content: 'DATA\n\nc' }]); });
 
 ok('Claude의 답 읽기', () => {

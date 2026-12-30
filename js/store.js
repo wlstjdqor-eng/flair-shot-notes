@@ -17,9 +17,9 @@ function seed() {
   s.setup = { beanId: 'ex-bean', basketId: 'flat', grinderId: 'domus', grind: 4.8, dose: 18, water: 94, preheat: 3, paper: false, recipe: { ...RECIPES[0] } };
   const mk = (ago, grind, sim, taste, water = 94) => ({ id: 'ex-' + ago, at: Date.now() - ago * day, example: true, setup: { ...s.setup, recipe: undefined, grind, water }, recipe: { ...RECIPES[0] }, ...simShot(RECIPES[0], sim), taste });
   s.shots = [
-    mk(1, 4.8, { seed: 5, k: 1.02 }, { balance: 0, body: 0, aroma: 4, overall: 4, spurt: 0, notes: ['딸기', '꿀'], memo: '물을 98℃로 올렸더니 신맛이 줄고 단맛이 올라왔다.' }, 98),
-    mk(2, 4.8, { seed: 9, k: 1 }, { balance: -1, body: 0, aroma: 3, overall: 3, spurt: 0, notes: ['베리'], memo: '' }),
-    mk(3, 5.2, { seed: 3, k: 0.8, channelAt: 17 }, { balance: -2, body: -1, aroma: 2, overall: 2, spurt: 2, notes: ['풋내'], memo: '왼쪽에서 물총.' }),
+    mk(1, 4.8, { seed: 5, k: 1.02 }, { balance: 0, body: 0, aroma: 4, overall: 4, spurt: 0, notes: ['딸기', '꿀'], memo: '물을 94℃로 올렸더니 신맛이 줄고 단맛이 올라왔다.' }),
+    mk(2, 4.8, { seed: 9, k: 1 }, { balance: -1, body: 0, aroma: 3, overall: 3, spurt: 0, notes: ['베리'], memo: '' }, 90),
+    mk(3, 5.2, { seed: 3, k: 0.8, channelAt: 17 }, { balance: -2, body: -1, aroma: 2, overall: 2, spurt: 2, notes: ['풋내'], memo: '왼쪽에서 물총.' }, 90),
   ];
   return s;
 }

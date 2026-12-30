@@ -1,42 +1,43 @@
 <!DOCTYPE html>
-<html lang="ko" data-build="7ef14f2a">
+<html lang="ko" data-build="e1ffdd75">
 <head>
 <meta charset="utf-8">
 <title>플레어 샷 노트</title>
-<meta name="claude:search" content="플레어 58 수동 에스프레소 머신과 부쿠 저울·압력계를 위한 추출 기록 앱. 준비할 때는 원두 무게와 분쇄도를, 추출할 때는 시간과 압력과 무게를 크게 보여 주고 기준 샷 곡선을 겹쳐 준다. 추출 후 맛을 터치로 기록하면 다음 샷에서 바꿀 한 가지를 제안하고, 코치 화면에서 Claude와 대화할 수 있다. 흑백 바탕에 붉은 압력 곡선이 돋보이는 태블릿 가로 화면, 에스프레소 로그, espresso shot tracker, brew journal.">
+<meta name="claude:search" content="플레어 58 수동 에스프레소 머신과 부쿠 저울·압력계를 위한 추출 기록 앱. 원두를 고르면 그 원두를 어떻게 내릴지(도징, 분쇄도, 물 온도, 추출량, 압력 곡선)를 보여 주고, 추출을 시작하면 원두 재기부터 레버를 풀 때까지 한 단계씩 따라간다. 추출 후 맛을 터치로 기록하면 다음 샷에서 바꿀 한 가지가 저절로 들어가고, 코치 화면에서 Claude와 대화할 수 있다. 흑백 바탕에 붉은 압력 곡선이 돋보이는 태블릿 가로 화면, 에스프레소 로그, espresso shot tracker, brew journal.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" media="(prefers-color-scheme:light)" content="#ffffff">
 <meta name="theme-color" media="(prefers-color-scheme:dark)" content="#101113">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.css">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-flair-180.png">
-<link rel="stylesheet" href="app.css?v=da4e77f9">
+<link rel="stylesheet" href="app.css?v=4c4be0ed">
 </head>
 <body>
 <nav aria-label="화면">
   <a href="#brew" id="nav-brew"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18c3 0 3-4 6-4h6c3 0 3-8 6-8"/></svg>추출</a>
   <a href="#log" id="nav-log"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14M5 12h14M5 18h9"/></svg>기록</a>
   <a href="#coach" id="nav-coach"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 19 17h-7l-4.5 3.5V17H5a1.5 1.5 0 0 1-1.5-1.5v-9A1.5 1.5 0 0 1 5 5z"/></svg>코치</a>
-  <a href="#beans" id="nav-beans"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="12" rx="6" ry="9" transform="rotate(35 12 12)"/><path d="M8 18c1-5 7-7 8-12"/></svg>원두</a>
-  <a href="#gear" id="nav-gear"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17.5 7H20M4 17h2.500M11 17h9"/><circle cx="15.200" cy="7" r="2.300"/><circle cx="8.800" cy="17" r="2.300"/></svg>설정</a>
+  <a href="#gear" id="nav-gear"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17.500 7H20M4 17h2.500M11 17h9"/><circle cx="15.200" cy="7" r="2.300"/><circle cx="8.800" cy="17" r="2.300"/></svg>설정</a>
 </nav>
 
 <main>
-  <section id="view-brew" class="view">
+  <section id="view-brew" class="view"><header class="hh"><h1>어떤 원두로 내릴까요?</h1></header></section>
+  <section id="view-plan" class="view" hidden></section>
+  <section id="view-go" class="view" hidden>
     <div class="stage">
+      <div id="bar" class="bar"><a class="back" href="#plan" aria-label="내리는 법으로 돌아가기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></a><ol id="seq" class="seq" aria-label="추출 순서"></ol></div>
       <header id="strip" class="strip">
-        <div class="say"><h1 id="say">준비하기</h1><p id="sub"></p></div>
+        <div class="say"><h1 id="say"></h1><p id="sub"></p></div>
         <div class="acts" id="acts"></div>
       </header>
-      <ol id="seq" class="seq" aria-label="저울 순서" hidden></ol>
+      <div id="pair" class="pair" hidden></div>
       <div id="one" class="one" hidden>
         <p class="name" id="one-name"></p>
-        <div class="big"><button type="button" id="one-less" aria-label="줄이기">−</button><output id="one-num"></output><button type="button" id="one-more" aria-label="늘리기">+</button></div>
-        <div class="meter" id="one-meter"><i></i></div>
+        <div class="big"><button type="button" id="one-less" aria-label="줄이기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.500 12h13"/></svg></button><output id="one-num"></output><button type="button" id="one-more" aria-label="늘리기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.500 12h13M12 5.500v13"/></svg></button></div>
         <p id="one-note"></p>
+        <div class="meter" id="one-meter"><i></i></div>
       </div>
       <div id="echo" class="echo" hidden></div>
-      <div id="last" class="last" hidden></div>
       <div id="nums" class="nums" hidden>
         <div><span>시간</span><output id="n-t"></output></div>
         <div style="--c:var(--p)"><span class="lab">압력</span><output id="n-p"></output></div>
@@ -44,19 +45,17 @@
       </div>
       <div class="plots" id="live" hidden></div>
     </div>
-    <aside id="setup" class="side" aria-label="이번 샷 설정"></aside>
   </section>
 
   <section id="view-log" class="view" hidden></section>
   <section id="view-shot" class="view" hidden></section>
   <section id="view-coach" class="view" hidden></section>
-  <section id="view-beans" class="view" hidden></section>
   <section id="view-gear" class="view" hidden></section>
 </main>
 
 <dialog id="dlg"><form id="dlg-form"></form></dialog>
 <div id="toast" role="status" hidden></div>
-<script type="importmap">{"imports":{"./js/ai.js":"./js/ai.js?v=f0cf3f0d","./js/beans.js":"./js/beans.js?v=e1227271","./js/beat.js":"./js/beat.js?v=4520aa01","./js/ble.js":"./js/ble.js?v=a47ac2b4","./js/chart.js":"./js/chart.js?v=81d8f7a7","./js/coach.js":"./js/coach.js?v=c149068f","./js/code.js":"./js/code.js?v=00f78a7c","./js/follow.js":"./js/follow.js?v=e9a7e625","./js/record.js":"./js/record.js?v=aee4e9c5","./js/relay.js":"./js/relay.js?v=f702a511","./js/store.js":"./js/store.js?v=4ca6d8b9","./js/trace.js":"./js/trace.js?v=275c515f","./js/zero.js":"./js/zero.js?v=2e7a9855"}}</script>
-<script type="module" src="js/app.js?v=74b3dce5"></script>
+<script type="importmap">{"imports":{"./js/ai.js":"./js/ai.js?v=f0cf3f0d","./js/beans.js":"./js/beans.js?v=e1227271","./js/beat.js":"./js/beat.js?v=4520aa01","./js/ble.js":"./js/ble.js?v=a47ac2b4","./js/chart.js":"./js/chart.js?v=c04ce3cf","./js/coach.js":"./js/coach.js?v=c149068f","./js/code.js":"./js/code.js?v=00f78a7c","./js/follow.js":"./js/follow.js?v=e9a7e625","./js/plan.js":"./js/plan.js?v=fd115800","./js/record.js":"./js/record.js?v=803cff11","./js/relay.js":"./js/relay.js?v=f702a511","./js/store.js":"./js/store.js?v=c4c7b340","./js/trace.js":"./js/trace.js?v=275c515f","./js/zero.js":"./js/zero.js?v=2e7a9855"}}</script>
+<script type="module" src="js/app.js?v=19dbd574"></script>
 </body>
 </html>

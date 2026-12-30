@@ -28,8 +28,8 @@ export function mount(el) {
 const usual = a => { const b = a.filter(x => x != null).sort((x, y) => x - y); return b.length ? b[Math.max(0, b.length - 1 - Math.floor(b.length * 0.015))] : 0; };
 // o: {data, ghost, guide(t), xMax, target, cursor, flags, end}
 function draw(el, o) {
-  const keys = [];
-  if (o.data && o.data.t.length) keys.push('<span><i></i>이번 샷</span>');
+  const keys = [], blank = !o.data || !NS.some(([k]) => o.data[k].some(v => v != null)); // blank: 재는 기기 없이 시간만 있다
+  if (!blank) keys.push('<span><i></i>이번 샷</span>');
   if (o.ghost) keys.push(`<span><i class="g"></i>${o.ghostName || '기준 샷'}</span>`);
   if (o.guide) keys.push('<span><i class="t"></i>목표</span>');
   el.querySelector('.keys').innerHTML = keys.join('');
@@ -48,6 +48,8 @@ function draw(el, o) {
     let h = ticks.map(v => `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${L - 8}" y="${Y(v) + 4}" text-anchor="end">${v}</text>`).join('');
     for (let t = 0; t <= o.xMax; t += 10) h += `<text x="${X(t)}" y="${H - 4}" text-anchor="middle">${t}초</text>`;
     if (k === 'p' && o.guide) { let g = ''; for (let t = 0; t <= Math.min(o.guideEnd || o.xMax, o.xMax); t += 0.25) g += (g ? 'L' : 'M') + X(t).toFixed(1) + ' ' + Y(o.guide(t)).toFixed(1); h += `<path d="${g}" fill="none" stroke="var(--mute)" stroke-width="1.5" stroke-dasharray="6 4"/>`; }
+    // 압력을 모르면 지금 눌러야 할 자리를 목표 곡선 위에 찍는다
+    if (k === 'p' && o.guide && o.live && blank && o.data && o.data.t.length) { const c = o.data.t[o.data.t.length - 1]; if (c <= Math.min(o.guideEnd || o.xMax, o.xMax)) h += `<circle cx="${X(c)}" cy="${Y(o.guide(c))}" r="8" fill="var(--p)" stroke="var(--bg)" stroke-width="2"/>`; }
     if (k === 'w' && o.target) h += `<line x1="${L}" x2="${W - R}" y1="${Y(o.target)}" y2="${Y(o.target)}" stroke="var(--mute)" stroke-width="1.5" stroke-dasharray="6 4"/><text x="${L + 6}" y="${Y(o.target) - 6}">목표 ${o.target}g</text>`;
     if (o.ghost) h += `<path d="${path(o.ghost)}" fill="none" stroke="var(--ghost)" stroke-width="2.5" stroke-linejoin="round"/>`;
     if (o.data && o.data.t.length) {
@@ -60,12 +62,22 @@ function draw(el, o) {
     s.innerHTML = h;
   });
 }
+// 내릴 압력 곡선. 눈금 대신 할 일을 곡선 옆에 적는다. guide(t): 그때의 압력, keys: 이번에 바꾸는 값들
+export function course(r, guide, keys = []) {
+  const top = Math.max(r.holdP, r.endP, r.piP, 3) * 1.22, span = r.total * 1.2, X = t => +(t / span * 100).toFixed(2), Y = p => +(100 - p / top * 100).toFixed(2), full = Math.min(r.total, r.piT + r.ramp), end = X(r.total * 1.025); let d = '';
+  for (let t = 0; t < r.total; t += 0.25) d += (d ? 'L' : 'M') + X(t) + ' ' + Y(guide(t)); d += `L${X(r.total)} ${Y(guide(r.total))}L${end} 100`;
+  const tag = (cls, at, text, on) => `<span class="${cls}${keys.some(k => on.includes(k)) ? ' on' : ''}" style="${at}">${text}</span>`, tight = r.holdP - r.piP < top * 0.2; // 두 압력이 비슷하면 적시기는 곡선 아래에 적는다
+  return `<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="course-fill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="var(--p)" stop-opacity=".2"/><stop offset="1" stop-color="var(--p)" stop-opacity="0"/></linearGradient></defs><path d="${d}L0 100z" fill="url(#course-fill)"/><path d="${d}" fill="none" stroke="var(--p)" stroke-width="3" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/></svg>`
+    + (r.piP > 0 && r.piT > 0 ? tag('a', `left:${X(1.2)}%;${tight ? `top:calc(${Y(r.piP)}% + 8px)` : `bottom:calc(${100 - Y(r.piP)}% + 8px)`}`, `${r.piP}바로 ${r.piT}초 적시기`, ['piP', 'piT']) : '')
+    + tag('b', `left:${X(full)}%;bottom:calc(${100 - Y(Math.max(r.holdP, r.endP))}% + 8px)`, r.endP === r.holdP ? `${r.holdP}바 유지` : `${r.holdP}바에서 ${r.endP}바로 서서히`, ['ramp', 'holdP', 'endP'])
+    + tag('c', `left:${end}%`, `${r.yield}g에서<br>레버 풀기`, ['yield', 'total']);
+}
 // 작은 그림. kind가 없으면 목록용으로 눈금을 같게 두고, big과 wide는 자리를 채우게 가장 높은 곳에 맞춘다
 export function spark(d, end, kind) {
   const top = kind ? Math.max(4, ...d.p.map(v => v ?? 0)) * 1.04 : 10, W = kind === 'wide' ? end + 1.5 : Math.max(30, end + 2);
   const x = t => 2 + t / W * 136, y = v => 54 - Math.min(top, v) / top * 50, segs = []; let c = null;
   d.t.forEach((t, i) => { if (d.p[i] == null || t > W) { c = null; return; } if (!c) segs.push(c = []); c.push(x(t).toFixed(1) + ' ' + y(d.p[i]).toFixed(1)); });
   const id = 'spark-' + kind, col = kind === 'wide' ? 'var(--ghost)' : 'var(--p)', line = segs.map(a => 'M' + a.join('L')).join(''), of = a => a.split(' ')[0];
-  const under = kind ? `<defs><linearGradient id="${id}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${col}" stop-opacity="${kind === 'wide' ? 0.45 : 0.22}"/><stop offset="1" stop-color="${col}" stop-opacity="0"/></linearGradient></defs>` + segs.filter(a => a.length > 1).map(a => `<path d="M${a.join('L')}L${of(a[a.length - 1])} 56L${of(a[0])} 56z" fill="url(#${id})"/>`).join('') : '';
+  const under = kind ? `<defs><linearGradient id="${id}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${col}" stop-opacity="${kind === 'wide' ? 0.32 : 0.22}"/><stop offset="1" stop-color="${col}" stop-opacity="0"/></linearGradient></defs>` + segs.filter(a => a.length > 1).map(a => `<path d="M${a.join('L')}L${of(a[a.length - 1])} 56L${of(a[0])} 56z" fill="url(#${id})"/>`).join('') : '';
   return `<svg viewBox="0 0 140 56"${kind ? ' preserveAspectRatio="none"' : ''} aria-hidden="true">${under}<path d="${line}" fill="none" stroke="${col}" stroke-width="${kind ? 3 : 2}" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>`;
 }
