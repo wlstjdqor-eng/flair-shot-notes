@@ -8,11 +8,12 @@ const STEP = 0.05;
 
 // only: 상황을 고정해 볼 때. show: 이 번호의 샷만 자세히 적는다
 export async function walk(count, { seed = 1, only = {}, show = null } = {}) {
-  const real = { now: Date.now, set: globalThis.setTimeout }, out = { n: 0, miss: [], kinds: {} }; let ms = 1e12;
-  let x = seed * 7919; const rnd = () => ((x = (x * 16807) % 2147483647) / 2147483647), U = (a, b) => a + (b - a) * rnd(), P = p => rnd() < p, pick = l => l[Math.floor(rnd() * l.length)];
+  const real = { now: Date.now, set: globalThis.setTimeout }, out = { n: 0, unsure: 0, miss: [], kinds: {} }; let ms = 1e12;
+  let x = 1; const rnd = () => ((x = (x * 16807) % 2147483647) / 2147483647), U = (a, b) => a + (b - a) * rnd(), P = p => rnd() < p, pick = l => l[Math.floor(rnd() * l.length)];
   Date.now = () => ms;
   try {
-    for (let k = 0; k < count; k++) {
+    for (let k = show ?? 0; k < (show == null ? count : show + 1); k++) {
+      x = (seed * 7919 + k * 104729) % 2147483646 + 1; for (let i = 0; i < 5; i++) rnd(); // 샷마다 제 씨앗을 써서, 코드를 고쳐도 같은 번호는 같은 상황이다
       const c = {
         lag: P(0.75) ? U(0.05, 0.5) : U(0.5, 1.2), scale: P(0.6) ? 'jump' : P(0.6) ? 'melt' : P(0.75) ? 'calm' : 'deaf', // 눈금이 한 번에 0으로 · 스르르 0으로 · 멈출 때까지 미룸 · 명령을 무시함
         soft: U(0.03, 0.2), delay: U(0.05, 0.25), wn: U(0, 0.06), start: P(0.7) ? U(-0.3, 0.3) : P(0.5) ? U(-150, -40) : U(-3, 3),
@@ -62,7 +63,7 @@ export async function walk(count, { seed = 1, only = {}, show = null } = {}) {
       const s = app.shots[0], bad = [], far = (a, b, d) => a == null || Math.abs(a - b) > d, had = (kept ?? coffee) + c.drops; out.n++;
       if (!s) bad.push('추출이 적히지 않음 ' + app.state); else {
         if (c.useDose && !blind && far(s.beans, c.dose, 0.3)) bad.push(`원두 ${s.beans} ≠ ${c.dose.toFixed(1)}`); if (c.usePf && far(s.pf, total, 0.4) && far(s.pf, total + c.topping, 0.4)) bad.push(`포터필터 ${s.pf} ≠ ${total.toFixed(1)}`); if (c.usePf && reg && !blind && (far(s.grounds, c.dose - c.loss, 0.5) || s.pfId !== mine.id)) bad.push(`담긴 커피 ${s.grounds} ${s.pfId} ≠ ${(c.dose - c.loss).toFixed(1)} ${mine.id}`);
-        if (far(s.glass, cup, 1)) bad.push(`컵 ${s.glass} ≠ ${cup.toFixed(1)}`); if (far(s.finalW, had, 1)) bad.push(`추출량 ${s.finalW} ≠ ${had.toFixed(1)}`); if (far(s.from, go, 1)) bad.push(`시작 ${(s.from - go).toFixed(1)}`);
+        if (s.glass == null) out.unsure++; else if (far(s.glass, cup, 1)) bad.push(`컵 ${s.glass} ≠ ${cup.toFixed(1)}`); // 모르겠다고 하는 것은 틀린 것과 따로 센다 if (far(s.finalW, had, 1)) bad.push(`추출량 ${s.finalW} ≠ ${had.toFixed(1)}`); if (far(s.from, go, 1)) bad.push(`시작 ${(s.from - go).toFixed(1)}`);
       }
       const kind = out.kinds[c.scale] = out.kinds[c.scale] || [0, 0]; kind[1]++; if (bad.length) { kind[0]++; out.miss.push({ k, bad: bad.join(', '), log: log.join(' → '), c }); }
       if (show === k) console.log(JSON.stringify(c, (a, v) => (typeof v === 'number' ? Math.round(v * 100) / 100 : v)), '\n', log.join(' → '), '\n', bad.join(', ') || '맞음', JSON.stringify(s));

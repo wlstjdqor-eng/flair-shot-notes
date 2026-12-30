@@ -15,24 +15,24 @@ export class Shadow {
   drop() { if (this.follow) { this.follow = false; this.flow.waitGlass(); } this.rec.drop(); }
   tap(name, t) {
     const { rec, flow } = this;
-    if (name === 'seq-skip') flow.skip(); if (name === 'seq-reset') { flow.reset(flow.load > 5); this.got = {}; } if (name === 'kit-now' || name === 'kit-add') { flow.reset(true); this.got = {}; } if (name === 'relink') this.zero.relink();
+    if (name === 'seq-skip') flow.skip(); if (name === 'seq-reset') { flow.reset(flow.load > 5); this.got = {}; } if (name === 'kit-now' || name === 'kit-add') { flow.reset(true); this.got = {}; } if (name === 'relink') this.zero.relink(); if (name === 'zero') { if (flow.empty != null) flow.tare(flow.load); this.tare(t); }
     if (name === 'arm') { if (this.on) { this.follow = true; flow.glass = null; flow.tare(flow.load); } this.arm(t); } if (name === 'start') rec.begin(t, false); if (name === 'cancel' || name === 'stop' && !rec.worth) this.drop(); else if (name === 'stop') rec.stop(t, undefined, true);
   }
   event(ev, t) {
     const { flow } = this, pfs = flow.use.pfs || [];
     if (ev.type === 'tare') { this.got = {}; this.tare(t); } if (ev.type === 'beans') this.got = { beans: ev.g };
     if (ev.beans != null && this.got.beans == null) this.got.beans = ev.beans;
-    if (ev.type === 'pf') { const { got } = this, more = ev.more && got.grounds != null, m = grounds(ev.total, more ? pfs.filter(p => p.id === got.pfId) : pfs, got.pfId, got.beans); if (!more || m.g != null) Object.assign(got, { pf: ev.total, grounds: m.g, pfId: m.id }); }
+    if (ev.type === 'pf') { const { got } = this, more = (ev.more || ev.fix) && got.grounds != null, slight = ev.fix && Math.abs(ev.total - got.pf) <= 5, m = grounds(ev.total, more && !slight ? pfs.filter(p => p.id === got.pfId) : pfs, got.pfId, got.beans); if (!more || m.g != null) Object.assign(got, { pf: ev.total, grounds: m.g, pfId: m.id }); }
     if (ev.type === 'glass') { this.follow = true; this.arm(t); }
   }
   // raw: 저울의 눈금이 그대로 든 값
   tick(t, raw) {
-    const { rec, flow, zero } = this, w = zero.feed(t, raw.w, flow.empty); let ev = null; if (zero.moved) { zero.moved = false; flow.relink(); } if (zero.rough) { zero.rough = false; flow.unsure(t); }
+    const { rec, flow, zero } = this, w = zero.feed(t, raw.w, flow.empty); let ev = null; if (zero.moved) { zero.moved = false; flow.relink(); } if (zero.rough) { zero.rough = false; flow.unsure(t); } flow.late = zero.lost(t);
     if (rec.mode === 'idle' && this.on) { if (this.away) flow.idle(t, w); else ev = flow.feed(t, w); }
     else if (this.follow && rec.mode === 'ready') { ev = flow.watch(t, w); if (ev && ev.type !== 'glass') { const { step } = flow; this.drop(); flow.go(step); if (ev.type === 'beans') this.event(ev, t); return ev; } if (ev) { this.event(ev, t); return ev; } }
     if (ev) this.event(ev, t);
     const x = rec.feed(t, { ...raw, w: w == null ? null : zero.w }, { auto: this.auto, goal: this.goal }); if (x === 'caught') { if (this.on && flow.begun() && flow.pf == null) delete this.got.pf; rec.begin(t); }
-    if (x === 'done') { const { endT, finalW } = rec.result(), { worth } = rec; this.shots.push({ from: rec.t0, endT, finalW, worth, glass: flow.glass, ...this.got }); this.drop(); if (worth) { flow.reset(true); this.got = {}; } }
+    if (x === 'done') { const { endT, finalW } = rec.result(), { worth } = rec; this.shots.push({ from: rec.t0, endT, finalW, worth, glass: flow.sure(), ...this.got }); this.drop(); if (worth) { flow.reset(true); this.got = {}; } }
     return ev;
   }
 }

@@ -115,16 +115,16 @@ function usePf(m) {
   if (pf && pf.basketId !== su.basketId) { su.basketId = pf.basketId; if (!basketOf(pf.basketId).convex) su.paper = false; toast(`${basketOf(pf.basketId).name} 바스켓으로 바꿨어요. 분쇄도를 확인하세요.`); }
 }
 // 올라간 컵이 저장된 컵인지. 처음 보는 무게면 묻는다
-function know() { const c = flow.drink(flow.glass); got.cup = c && c.id; got.ask = !c && !passed.some(g => Math.abs(g - flow.glass) <= 2); }
+function know() { const c = flow.drink(flow.glass); got.cup = c && c.id; got.ask = !c && flow.sure() != null && !passed.some(g => Math.abs(g - flow.glass) <= 2); }
 function onFlow(ev) {
   used = now(); const su = db.setup;
   if (ev.type === 'step') beep(660);
   if (ev.type === 'tare') { beep(660); got = {}; tare(); }
   if (ev.type === 'beans') { got = { beans: ev.g }; weighed(ev.g); if (!ev.fix) beep(880); persist(); renderSetup(); }
   if (ev.beans != null && got.beans == null) { got.beans = ev.beans; if (got.grounds == null) weighed(ev.beans); } // 빈 도징 컵을 다시 올렸다 내린 사이에 지워진 것
-  if (ev.type === 'pf' && ev.more && got.grounds != null) { // 커피를 더 담거나 덜어 냈을 때만. 퍽스크린이나 탬퍼를 얹은 무게는 무시한다
-    const m = grounds(ev.total, combos().filter(c => c.id === got.pfId), got.pfId, got.beans, aimDose()); if (m.g == null || m.g === got.grounds) return;
-    got.pf = ev.total; got.alts = null; usePf(m); persist(); renderSetup(); return;
+  if (ev.type === 'pf' && (ev.more || ev.fix) && got.grounds != null) { // 커피를 더 담거나 덜어 냈을 때만. 퍽스크린이나 탬퍼를 얹은 무게는 무시한다
+    const slight = ev.fix && Math.abs(ev.total - got.pf) <= 5, m = grounds(ev.total, slight ? combos() : combos().filter(c => c.id === got.pfId), got.pfId, got.beans, aimDose()); if (m.g == null || m.g === got.grounds) return;
+    got.pf = ev.total; got.alts = slight ? m.alts : null; usePf(m); persist(); renderSetup(); return;
   }
   if (ev.type === 'pf') {
     const all = combos(), mine = all.filter(p => p.basketId === su.basketId), cur = by(mine, db.settings.pfId) || mine[0];
@@ -168,7 +168,7 @@ function stop() {
 // 추출이 끝났다. 준비 없이 시작됐고 커피도 나오지 않았으면 청소한 것으로 보고 남길지 묻는다
 function finish() {
   const out = rec.result(), { recipe, changed, aim, ...setup } = db.setup; if (!run.isSim) keepTrace(out); if (aim != null && aim !== setup.dose) setup.aim = aim;
-  const m = run.isSim ? {} : Object.fromEntries(Object.entries({ beans: got.beans, grounds: got.grounds, pf: got.pf, pfName: (by(combos(), got.pfId) || {}).pfName, glass: flow.glass, cup: (by(kit().cups, got.cup) || {}).name }).filter(([, x]) => x != null));
+  const m = run.isSim ? {} : Object.fromEntries(Object.entries({ beans: got.beans, grounds: got.grounds, pf: got.pf, pfName: (by(combos(), got.pfId) || {}).pfName, glass: flow.sure(), cup: (by(kit().cups, got.cup) || {}).name }).filter(([, x]) => x != null));
   const shot = { id: uid(), at: Date.now(), setup, recipe: { ...recipe }, planned: changed ? { title: changed.title, detail: changed.detail, adviceId: changed.adviceId } : null, data: out.data, endT: out.endT, finalW: out.finalW, taste: { notes: [], memo: '' }, ...(Object.keys(m).length ? { measured: m } : {}), ...(run.isSim ? { demo: true } : {}) };
   const { worth } = rec, rinse = rec.origin === 'idle' && rec.data.w.some(w => w != null) && !(out.finalW >= 5);
   const keep = () => { if (!shot.demo) { flow.reset(true); got = {}; } db.setup.changed = null; undose(); talkId = null; db.shots.unshift(shot); persist(); location.hash = '#shot/' + shot.id; };
@@ -183,7 +183,7 @@ function tick() {
   if (run.sim && (rec.mode === 'run' || rec.mode === 'settle' || (rec.mode === 'ready' && t > run.simAt))) for (let left = dt; left > 0.001; left -= 0.05) run.now = run.sim(Math.min(0.05, left));
   if (++beat % 10 === 0) { stayOn(); if (!document.hidden) { gear.pulse(); if (beat % 100 === 0) gear.look(); } }
   if (link !== gear.scale.since) { link = gear.scale.since; zero.relink(); trace.tap('relink'); }
-  const fresh = gear.read(800); if (fresh.w != null) zero.feed(t, fresh.w, flow.empty); if (zero.moved) { zero.moved = false; flow.relink(); } if (zero.rough) { zero.rough = false; flow.unsure(t); }
+  const fresh = gear.read(800); if (fresh.w != null) zero.feed(t, fresh.w, flow.empty); if (zero.moved) { zero.moved = false; flow.relink(); } if (zero.rough) { zero.rough = false; flow.unsure(t); } flow.late = zero.lost(t);
   const s = readNow(); if (s.p > 0.5) used = t;
   if (zero.quick !== (db.settings.quick === true)) { db.settings.quick = zero.quick; persist(); } // 저울이 영점 명령에 어떻게 답하는지 배워 둔다
   if (zero.missed && !toldMiss) { toldMiss = true; toast('저울을 일반 무게 모드로 바꿔 주세요. 영점은 앱이 대신 맞췄어요.'); }
@@ -829,7 +829,7 @@ const acts = {
   'name-cup': () => { $('dlg-form').innerHTML = `<h3>컵 이름 붙이기</h3><p class="tip">빈 무게 ${n1(by(db.shots, shotId).measured.glass)}g으로 기억해 두고, 다음부터 알아볼게요.</p><label>이름<input id="cn" required placeholder="예: 흰색 데미타세"></label><div class="acts2"><button class="btn main" type="submit">저장</button><button class="btn" type="button" data-act="close">취소</button></div>`; $('dlg-form').dataset.kind = 'cup'; $('dlg').showModal(); },
   stay: async () => toast(gear.live('scale') && await gear.write('scale', CMD.offAfter30) ? '저울에 30분 자동 꺼짐을 보냈어요.' : '저울에 보내지 못했어요. 연결을 확인해 주세요.'),
   'use-did': () => { const s = by(db.shots, shotId), d = measure(s), r = { ...s.recipe, ...d, id: uid(), name: `${dateOf(s.at)} 내 추출` }; db.recipes.push(r); useShot({ setup: s.setup, recipe: r }); toast('레시피로 저장했어요.'); },
-  tare: () => { if (flow.empty != null) flow.tare(flow.load); tare(); }, off: el => gear.disconnect(el.dataset.id === 'em' ? 'em' : 'scale'),
+  tare: () => { trace.tap('zero'); if (flow.empty != null) flow.tare(flow.load); tare(); }, off: el => gear.disconnect(el.dataset.id === 'em' ? 'em' : 'scale'),
   apply: () => { const s = by(db.shots, shotId); useShot(s, advise(s, historyOf(s), grinderOf(s.setup.grinderId))); }, again: () => useShot(by(db.shots, shotId)),
   ref: () => { const s = by(db.shots, shotId), k = refKey(s), off = db.refs[k] === s.id; if (off) delete db.refs[k]; else db.refs[k] = s.id; persist(); renderShot(); toast(off ? '기준 샷을 해제했어요.' : '기준 샷으로 정했어요.'); },
   'fix-shot': fixShot,

@@ -254,7 +254,7 @@ ok('컵을 언제 바꿔 올려도 알아챈다', () => {
   console.log('   바꿔 올린 경우', n, '· 무게를 놓친 경우', miss.length); assert.ok(miss.length / n < 0.02, miss.slice(0, 5).join('\n')); // 영점이 잡히는 바로 그 순간에 올린 컵은 눈금에 나타나지 않는다
 });
 const walked = [await walk(300, { seed: 11 }), await walk(300, { seed: 12, only: { scale: 'jump', swap: null, back: null, twice: false, button: null, lost: null, finger: false, topping: 0, eager: false } })]; // 시계를 바꿔 쓰니 차례로 돌린다
-ok('제각각으로 올리고 내려도 순서와 무게를 알아본다', () => { const [any, usual] = walked.map(x => x.rate), pc = x => (x * 100).toFixed(1) + '%'; console.log(`   온갖 버릇 ${pc(any)} · 흔한 순서 ${pc(usual)}`); assert.ok(any >= 0.96 && usual >= 0.985, walked.flatMap(x => x.miss).map(m => m.bad).join('\n')); });
+ok('제각각으로 올리고 내려도 순서와 무게를 알아본다', () => { const [any, usual] = walked.map(x => x.rate), pc = x => (x * 100).toFixed(1) + '%'; console.log(`   온갖 버릇 ${pc(any)} · 흔한 순서 ${pc(usual)}`); assert.ok(any >= 0.97 && usual >= 0.99, walked.flatMap(x => x.miss).map(m => m.bad).join('\n')); });
 ok('물을 채우다 몇 방울 떨어져도 컵을 바꾼 것으로 보지 않는다', () => { const r = swap([], 0.3, [[1, 0], [2, 160], [2, 166]]); assert.deepEqual(r.log, [160]); assert.equal(r.f.glass, 160); });
 const mine = { pfAll: true, pfs: [{ id: 'a', g: 502 }, { id: 'b', g: 530 }], cups: [{ id: 'd', g: 82, kind: 'dose' }, { id: 'x', g: 160, kind: 'drink' }, { id: 'y', g: 163, kind: 'drink' }] };
 ok('컵을 무게로 알아본다', () => {

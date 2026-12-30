@@ -20,7 +20,8 @@ export class Follow {
   isPf(L) { return (this.use.pfs || []).some(p => p.g > 0 && L > p.g - 2 && L < p.g + 30); }
   drink(L) { const c = nearest(this.use.cups, L); return c && c.kind !== 'dose' && !this.isPf(L) ? c : null; }
   toPf(L) { this.pf = r1(L); this.took = null; this.go('lift'); return { type: 'pf', total: this.pf, beans: this.beans }; }
-  toGlass(L) { this.glass = r1(L); const c = this.drink(L); this.go('ready'); this.kept = 0; this.left = null; return { ...this.tare(L, 'glass'), g: this.glass, cup: c && c.id, beans: this.beans }; }
+  toGlass(L) { this.glass = r1(L); const c = this.drink(L); this.hazy = !!(this.rough || this.late) && !c; // 기준이 흔들린 채 잰 무게라 믿을 수 없다. 아는 컵과 맞으면 맞는 것이다
+    this.go('ready'); this.kept = 0; this.left = null; return { ...this.tare(L, 'glass'), g: this.glass, cup: c && c.id, beans: this.beans }; }
   // 원두가 담긴 채로 올라온 도징 컵
   filled(L) { return !nearest(this.use.cups, L) && (this.use.cups || []).find(c => c.kind === 'dose' && c.g > 0 && L - c.g > 2 && L - c.g <= 30); }
   net() { return this.step === 'beans' ? this.load - this.cup : this.load; }
@@ -41,10 +42,11 @@ export class Follow {
     const still = this.still = ws.length >= 5 && t - this.win[0][0] > sec - 0.05 && Math.max(...ws) - Math.min(...ws) <= (heavy ? 0.5 : 0.25);
     if (this.empty == null) { if (!still) { this.load = 0; return false; } this.empty = Math.abs(w) < 3 || w < 0 ? w : 0; }
     // 빈 저울이 음수로 멈춰 있으면(저울에서 직접 영점을 누른 경우 등) 그 값을 새 기준으로 삼는다
-    if (still && w - this.empty < -1) { this.empty = w; }
+    if (still && w - this.empty < -1) this.empty = this.floor != null && w - this.floor > 5 ? this.floor : w;
     this.load = w - this.empty;
     if (this.min != null) { // 잠깐이라도 바닥에 머물렀으면 그 눈금을 기억한다
-      this.min = Math.min(this.min, w); const l = this.win.slice(-3).map(x => x[1]); if (l.length > 2 && Math.max(...l) - Math.min(...l) <= 0.3 && l[1] - this.min <= 0.5) this.floor = l[1];
+      this.min = Math.min(this.min, w); const [a, b, c] = this.win.slice(-3).map(x => x[1]), d = a - b, e = b - c;
+      if (c != null && Math.max(a, b, c) - Math.min(a, b, c) <= 0.3) { if (b - this.min <= (this.rough ? 40 : 0.5)) { this.floor = b; this.guess = 0; } } else if (c === this.min && e > 0 && e <= 10 && e < d * 0.8) { this.guess = e * e / (d - e); this.floor = c - this.guess; } // 채 멈추기 전이면 줄어드는 빠르기로 어림한다
     }
     // 같은 무게로 가만히 있은 시간
     if (!still) this.rest = null; else if (!this.rest || Math.abs(this.rest.L - this.load) > 0.5) this.rest = { L: this.load, t };
@@ -70,10 +72,10 @@ export class Follow {
     const all = r1(Math.abs(x.w - w - x.was) < Math.max(5, x.was * 0.04) || x.rough ? x.w - w : x.was), next = this.use.pf === false ? 'glass' : 'pf';
     if (x.key === 'beans') {
       if (!this.cup) { this.cup = all - this.beans; return null; } // 영점이 잡힌 채로 원두를 부었다. 컵의 무게는 내려야 안다
-      const g = r1(all - this.cup); if (Math.abs(g - this.beans) < 0.25 || g < 5 || g > 45) return null; this.beans = g; return { type: 'beans', g, fix: true };
+      const g = r1(all - this.cup); if (Math.abs(g - this.beans) < 0.15 || g < 5 || g > 45) return null; this.beans = g; return { type: 'beans', g, fix: true };
     }
     if (x.key === 'late') { const g = r1(x.w - w - this.cup); if (this.step !== 'cup' || g < 5 || g > 45) return null; this.beans = g; this.go(next); return { type: 'beans', g }; } // 재기도 전에 내린 원두
-    if (x.key === 'pf') { if (Math.abs(all - this.pf) < 0.25 || all < 100) return null; this.pf = all; return { type: 'pf', total: all, beans: this.beans, fix: true }; }
+    if (x.key === 'pf') { if (Math.abs(all - this.pf) < 0.15 || all < 100) return null; this.pf = all; return { type: 'pf', total: all, beans: this.beans, fix: true }; }
     // 알아보기도 전에 내렸다
     if (this.use.pf !== false && this.step !== 'glass' && (this.isPf(all) || all >= 350)) { this.pf = all; this.go('glass'); return { type: 'pf', total: all, beans: this.beans }; }
     if (this.step !== 'cup') return null; this.ghost = all;
@@ -91,7 +93,7 @@ export class Follow {
     if (this.step === 'cup') { if (this.load < 1.5) this.left = t; }
     if (still && ['cup', 'pf', 'glass'].includes(this.step)) {
       if (Math.abs(this.load) < 5 || this.min != null && w - this.min <= 1 && !nearest(this.use.cups, this.load)) { const ev = this.emptied(w); if (ev) return ev; }
-      else if (this.min != null) { if (this.floor != null) { this.empty = this.floor; this.load = w - this.floor; this.rough = false; } this.min = null; } // 비었던 자리가 짧아 지나쳤으면 이제라도 그 눈금을 쓴다
+      else if (this.min != null) { if (this.floor != null) { if (this.rough || !this.guess || Math.abs(this.floor - this.empty) > Math.max(2, this.guess)) this.empty = this.floor; this.load = w - this.empty; this.rough = false; } this.min = null; } // 비었던 자리가 짧아 지나쳤으면 이제라도 그 눈금을 쓴다
     }
     const L = this.load;
     this.low = this.step === 'beans' && L < Math.min(this.cup * 0.5, this.cup - 3) || this.step === 'lift' && L < this.pf * 0.5 || this.step === 'off' && L < 5 ? this.low + 1 : 0;
@@ -102,15 +104,15 @@ export class Follow {
     }
     if (this.step === 'beans') {
       const g = L - this.cup;
-      if (this.low >= 2) {
+      if (this.low >= 2 || still && g < -5) { // 컵은 나뉘지 않으니, 컵보다 가벼워진 채 멈췄으면 내린 것이다
         const at = this.flat(this.cup - 1.5, 0.3, 0.6, 5), G = at == null ? null : at - this.empty - this.cup; if (G >= 5 && G <= 45) this.beans = r1(G);
         const real = this.beans != null; if (!real && this.prev != null) this.beans = this.prev; // 빈 도징 컵을 잠깐 내려놓은 것
         if (this.beans == null) { const late = this.flat(-1e9, 0.3); this.lifted(w); this.go('cup'); this.took = late != null ? this.hold('late', late) : null; return { type: 'step' }; }
         this.prev = null; this.lifted(w); this.go(this.use.pf === false ? 'glass' : 'pf'); this.took = real && at != null ? this.hold('beans', at) : null; return { type: 'beans', g: this.beans };
       }
       if (still && g >= 5 && g <= 45) this.beans = r1(g);
-      // 원두일 수 없이 무거워졌으면 영점이 잡힐 때 컵은 이미 내려가 있었던 것이다. 빈 저울에서 다시 본다
-      if (still && g > 45 && (this.isPf(g) || g >= 350 || g > this.cup - 1.5 && g < this.cup + 30 || this.drink(g))) { if (this.beans == null) this.beans = this.prev; this.prev = null; this.empty += this.cup; this.load = g; this.step = this.use.pf !== false && this.beans != null ? 'pf' : 'cup'; return this.place(g, t); }
+      // 원두일 수 없이 무거워졌으면(1초 사이에 40g 넘게 뛴 것도) 영점이 잡힐 때 컵은 이미 내려가 있었던 것이다. 빈 저울에서 다시 본다
+      if (still && g > 45 && (this.isPf(g) || g >= 350 || g > this.cup - 1.5 && g < this.cup + 30 || this.drink(g) || w - this.win[0][1] > 40)) { if (this.beans == null) this.beans = this.prev; this.prev = null; this.empty += this.cup; this.load = g; this.step = this.use.pf !== false && this.beans != null ? 'pf' : 'cup'; return this.place(g, t); }
       return null;
     }
     if (this.step === 'lift') {
@@ -121,7 +123,7 @@ export class Follow {
     // 멈추기 전에 잠깐 머문 자리도 기억해 둔다
     const at = L > 15 ? this.flat(15, 0.3) : null;
     if (['cup', 'pf'].includes(this.step) && at != null) this.took = this.hold('seen', at);
-    const calm = this.step === 'cup' && at != null ? this.flat(15, 0.3, 0.3) : null; if (calm != null && (!this.foot || calm - this.empty < this.foot.L + 1)) this.foot = { L: calm - this.empty, t };
+    const calm = this.step === 'cup' && at != null ? this.flat(15, 0.3, 0.3) : null; if (calm != null && (!this.foot || calm - this.empty < this.foot.L + 1)) this.foot = { L: calm - this.empty, t: this.flatAt };
     return still ? this.place(L, t) : null;
   }
   // 멈춰 있는 무게 L이 무엇인지
@@ -161,10 +163,12 @@ export class Follow {
     }
     return null;
   }
+  // 확실히 잰 컵의 무게. late: 영점을 청했는데 언제 잡혔는지 모른 채 다음 것이 올라왔다(app.js가 알려 준다)
+  sure() { return this.hazy ? null : this.glass; }
   // 준비를 마치기 전에 추출이 시작됐다. 포터필터는 기계에 끼워져 있으니 저울에 있는 것은 잔이다
   begun() {
     const L = this.step === 'lift' ? this.pf : this.load; if (!['cup', 'beans', 'pf', 'lift', 'glass'].includes(this.step) || this.step === 'beans' && this.beans != null || L < 15 || L >= 400 || this.isPf(L)) return false;
-    if (this.step === 'lift') this.pf = null; this.glass = r1(L); return true;
+    if (this.step === 'lift') this.pf = null; this.glass = r1(L); this.hazy = !!(this.rough || this.late) && !this.drink(L); return true;
   }
   // 추출을 기다리는 동안 컵을 떼거나 다른 컵으로 바꾸는지 지켜본다. 지금 컵이 앱의 0이다
   watch(t, w) {
@@ -173,6 +177,7 @@ export class Follow {
     if (this.left == null || Math.abs(d) < 1.5) this.left = t; if (this.still && d > -5) this.kept = d; if (d < -5 && this.min == null) this.lifted(w);
     const sunk = this.still && d < -5 && d - this.dip < 1.5; // 줄어든 채 멈췄다. 컵은 나뉘지 않으니 들어 낸 것이고, 이 눈금이 빈 저울이다
     if (this.low >= 2 || sunk) {
+      const at = this.flat(this.glass + 5, 0.3, 0.6, 5); if (at != null) this.kept = at; // 붓자마자 들고 가서 채 멈추지 못한 무게
       const was = this.glass, c = (this.use.cups || []).find(x => x.kind === 'dose' && was - x.g > -2 && was - x.g < 20), cup = c ? c.g : was, g = r1(was + this.kept - cup); this.empty = this.floor ?? (sunk ? d : -was);
       if (this.use.dose !== false && this.beans == null && this.pf == null && this.kept >= 5 && g >= 10 && g <= 25) { // 잔인 줄 알았는데 원두를 부어 들고 갔다
         this.cup = cup; this.beans = g; this.glass = null; this.go(this.use.pf === false ? 'glass' : 'pf'); return { type: 'beans', g };
