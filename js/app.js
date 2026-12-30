@@ -20,9 +20,9 @@ const gear = new Gear(() => { if (view === 'gear') renderGear(); strip(); });
 let view = 'brew', shotId = null, cursor = null, filter = { bean: '', good: false }, undo = null, detail = null;
 
 function persist() { if (!save()) toast('저장하지 못했어요. 설정에서 백업해 주세요.'); }
-function toast(text, act) {
+function toast(text, act, label = '되돌리기') {
   const t = $('toast'); t.textContent = text; t.hidden = false;
-  if (act) { const b = document.createElement('button'); b.textContent = '되돌리기'; b.onclick = () => { act(); t.hidden = true; }; t.append(b); }
+  if (act) { const b = document.createElement('button'); b.textContent = label; b.onclick = () => { act(); t.hidden = true; }; t.append(b); }
   clearTimeout(toast.t); toast.t = setTimeout(() => (t.hidden = true), act ? 7000 : 4500);
 }
 const beanName = id => (by(db.beans, id) || { name: '원두 미지정' }).name;
@@ -73,6 +73,7 @@ function combos() {
 const flow = new Follow(); const flowUse = () => (flow.use = { dose: db.settings.seqDose !== false, pf: db.settings.seqPf !== false, pfs: combos(), pfAll: combos().every(c => c.g), cups: kit().cups });
 flowUse(); flow.reset();
 let got = {};
+const passed = []; // 저장하지 않기로 한 컵의 무게. 앱을 다시 열 때까지 묻지 않는다
 // 목표 도징은 실제로 잰 무게와 따로 둔다. 갈면서 줄어든 양이 다음 목표에 쌓이지 않게
 const aimDose = () => db.setup.aim ?? db.setup.dose;
 const weighed = g => { db.setup.aim = aimDose(); db.setup.dose = g; };
@@ -81,6 +82,9 @@ function usePf(m) {
   const su = db.setup, pf = by(combos(), m.id); got.grounds = m.g; got.pfId = m.id; weighed(m.g); db.settings.pfId = m.id;
   if (pf && pf.basketId !== su.basketId) { su.basketId = pf.basketId; if (!basketOf(pf.basketId).convex) su.paper = false; toast(`${basketOf(pf.basketId).name} 바스켓으로 바꿨어요. 분쇄도를 확인하세요.`); }
 }
+// 올라간 컵이 저장된 컵인지. 처음 보는 무게면 묻는다
+function know() { const c = flow.drink(flow.glass); got.cup = c && c.id; got.ask = !c && !passed.some(g => Math.abs(g - flow.glass) <= 2); }
+function seated() { const was = flow.glass; flow.zeroed(); if (flow.glass !== was) know(); strip(); }
 function onFlow(ev) {
   if (ev.type !== 'zero') awake(true); // 분쇄하는 동안 화면이 꺼지면 연결도 끊긴다
   const su = db.setup;
@@ -98,7 +102,7 @@ function onFlow(ev) {
     if (m.g != null) usePf(m);
     persist(); renderSetup();
   }
-  if (ev.type === 'glass') { got.cup = ev.cup; run.follow = true; arm(false).then(() => flow.zeroed()); }
+  if (ev.type === 'glass') { know(); run.follow = true; arm(false).then(seated); }
 }
 
 let lock; const awake = async on => { try { if (on) lock = await navigator.wakeLock.request('screen'); else { lock && lock.release(); lock = null; } } catch { /* 미지원 */ } };
@@ -122,7 +126,7 @@ function nowPhase(e, s) {
   const back = at(run.data, 'p', e - 1); if (e > 2 && back != null && s.p - back < 0.35) run.held = true;
   return run.held ? 'hold' : 'ramp';
 }
-function start() { run.held = false; run.mode = 'run'; run.t0 = now(); run.data = { t: [], p: [], f: [], w: [] }; run.cue = null; run.max = 0; run.quiet = null; run.rest = null; run.simT = 0; strip(); }
+function start() { if ($('dlg').open && $('dlg-form').dataset.kind === 'cup-name') $('dlg').close(); got.ask = false; run.drip = null; run.held = false; run.mode = 'run'; run.t0 = now(); run.data = { t: [], p: [], f: [], w: [] }; run.cue = null; run.max = 0; run.quiet = null; run.rest = null; run.simT = 0; strip(); }
 // 저절로 시작할 때는 압력이 오르기 시작한 때부터 센다
 function startBack() {
   const list = run.pre, i = list.length ? onset(list) : -1; start(); if (i < 0) return;
@@ -157,11 +161,15 @@ function tick() {
     const ev = view === 'brew' && !$('dlg').open ? flow.feed(t, s.w) : void flow.base(t, s.w); if (ev) onFlow(ev);
   }
   if (gear.missed && !toldMiss) { toldMiss = true; toast('저울을 일반 무게 모드로 바꿔 주세요. 영점은 앱이 대신 맞췄어요.'); }
-  if (run.mode === 'ready' && run.follow && flow.glassGone(s.w)) { cancel(); flow.go('glass'); return; }
+  if (run.follow && run.mode === 'tare') flow.base(t, s.w);
+  if (run.follow && run.mode === 'ready') { const ev = flow.watch(t, s.w); if (ev && ev.type === 'gone') { cancel(); flow.go('glass'); return; } if (ev) return onFlow(ev); }
   if (run.mode === 'ready') {
     const auto = db.settings.auto || run.isSim;
     if (s.p != null ? s.p < 0.4 : true) run.low = true;
-    if (auto && run.low && (s.p != null ? s.p >= 0.5 : s.w != null && s.w > 0.8)) startBack();
+    // 압력계가 없으면 커피가 떨어지는 것으로 안다. 컵을 올린 것처럼 갑자기 무거워진 것은 세지 않는다
+    if (s.p != null || s.w == null || s.w <= 0.8 || s.w > 8) run.drip = null; else run.drip = run.drip ?? t;
+    if (auto && run.low && s.p == null && run.drip != null && t - run.drip >= 0.6 && s.f > 0.2) { const from = run.drip; start(); run.t0 = from; }
+    else if (auto && run.low && s.p != null && s.p >= 0.5) startBack();
     else if (s.p != null) { run.pre.push({ t, p: s.p, f: s.f, w: s.w }); while (t - run.pre[0].t > 8) run.pre.shift(); }
   }
   if (run.mode === 'run' || run.mode === 'settle') {
@@ -214,7 +222,7 @@ function oneNow() {
     if (got.grounds == null) return { name: '포터필터', v: (got.pf || L).toFixed(1), u: 'g', note: got.off != null ? '등록한 무게와 달라 원두 무게로 기록해요' : '설정에서 빈 무게를 재 두면 담긴 양도 나와요' };
     return { name: '담긴 커피', v: got.grounds.toFixed(1), u: 'g', note: [pf && pf.name, loss >= 0.3 && `${loss.toFixed(1)}g 줄었어요`].filter(Boolean).join(' · ') };
   }
-  if (st === 'glass') return { name: '물 온도', v: su.water, u: '℃', key: 'water', by: 1 };
+  if (st === 'glass') return { name: '물 온도', v: su.water, u: '℃', key: 'water', by: 1, note: L > 2 ? `저울 ${g}g` : '' };
   return { name: '저울', v: g, u: 'g' };
 }
 const put = (n, v) => { if (n.dataset.v !== v) { n.innerHTML = v; n.dataset.v = v; } };
@@ -254,6 +262,8 @@ function strip() {
   else if (m === 'ready') {
     const cup = run.follow && by(kit().cups, got.cup), auto = run.isSim || (db.settings.auto && gear.live('em')); say = run.follow ? '물을 채우고 레버를 내리세요' : '레버를 내리세요';
     sub = [cup && cup.name, run.follow && `물 ${db.setup.water}℃`].filter(Boolean).join(' · '); acts = '<button class="btn" data-act="cancel">취소</button>' + (auto ? '' : '<button class="btn main" data-act="start">시작</button>');
+    // 저장된 컵과 무게가 다르면 묻는다. 답하지 않고 레버를 내려도 그대로 추출된다
+    if (run.follow && got.ask) { say = '처음 보는 컵이에요'; sub = `${flow.glass.toFixed(0)}g`; acts = '<button class="btn" data-act="cup-pass">그냥 추출</button><button class="btn main" data-act="cup-save">컵 추가</button>'; }
   }
   else if (m === 'run') {
     const c = run.cue, left = r.yield - (s.w || 0);
@@ -339,10 +349,34 @@ const BAL = ['찌르는 신맛', '살짝 심', '딱 좋음', '살짝 씀', '씀'
 
 const tasteWord = T => (!T || T.overall == null && T.balance == null ? '평가 전' : [T.balance != null && BAL[T.balance + 2], T.spurt ? '물총 ' + SPURT[T.spurt] : ''].filter(Boolean).join(' · ') || '–');
 const tags = s => { const r = refShot(s.setup); return [s.example && '<span class="tag">예시</span>', s.demo && '<span class="tag">시연</span>', r && r.id === s.id && '<span class="tag ref">기준 샷</span>'].filter(Boolean).join(''); };
+let picked = null; // 편집 중이면 고른 샷들
+const dayName = ms => { const d = Math.round((new Date(localDate() + 'T00:00') - new Date(localDate(ms) + 'T00:00')) / 864e5); return d === 0 ? '오늘' : d === 1 ? '어제' : when(ms).replace(/ [\d:]+$/, ''); };
+// 분쇄도마다 맛이 어땠는지 한눈에. 그라인더와 바스켓이 다르면 눈금을 견줄 수 없어 가장 최근 조합만 모은다
+function tasteMap(list) {
+  const rated = list.filter(s => s.taste && s.taste.balance != null && s.taste.overall != null); if (!rated.length) return '';
+  const { grinderId, basketId } = rated[0].setup, use = rated.filter(s => s.setup.grinderId === grinderId && s.setup.basketId === basketId), g = grinderOf(grinderId);
+  const cols = [...new Set(use.map(s => s.setup.grind))].slice(0, 8).sort((a, b) => a - b); if (use.length < 3 || cols.length < 2) return '';
+  const avg = l => l.reduce((n, s) => n + s.taste.overall, 0) / l.length, of = x => use.filter(s => s.setup.grind === x);
+  const best = [...cols].sort((a, b) => avg(of(b)) - avg(of(a)) || of(b).length - of(a).length)[0], fine = g.finer !== 'up';
+  const cell = (x, y) => { const l = of(x).filter(s => s.taste.balance === y); return `<div>${l.length ? `<a href="#shot" data-shot="${esc(l[0].id)}" class="${avg(l) >= 4 ? 'good' : ''}" aria-label="분쇄도 ${esc(x)}, ${BAL[y + 2]}, ${n1(avg(l))}점, ${l.length}번">${n1(avg(l))}</a>` : ''}</div>`; };
+  return `<section class="map"><p><b>분쇄도 ${esc(best)}에서 가장 좋았어요</b><span>${esc(basketOf(basketId).name)}</span></p><div class="grid" style="--n:${cols.length}">
+    ${[-2, -1, 0, 1, 2].map(y => `<div class="r${y === 0 ? ' mid' : ''}"><span>${{ '-2': '신맛', 0: '딱 좋음', 2: '쓴맛' }[y] || ''}</span>${cols.map(x => cell(x, y)).join('')}</div>`).join('')}
+    <div class="r foot"><span></span>${cols.map((x, i) => `<div>${i === 0 ? `<small>${fine ? '곱게' : '굵게'}</small>` : i === cols.length - 1 ? `<small>${fine ? '굵게' : '곱게'}</small>` : ''}<b>${esc(x)}</b></div>`).join('')}</div></div></section>`;
+}
 function renderLog() {
-  const pool = shown(), list = pool.filter(s => (!filter.bean || s.setup.beanId === filter.bean) && (!filter.good || (s.taste && s.taste.overall >= 4))).sort((a, b) => b.at - a.at), used = db.beans.filter(b => pool.some(s => s.setup.beanId === b.id));
-  $('view-log').innerHTML = `<div class="top"><h2>기록</h2>${pool.length > 6 || filter.good || filter.bean ? `<label class="check">4점 이상<input type="checkbox" id="f-good" data-filter="good"${filter.good ? ' checked' : ''}></label>${used.length > 1 || filter.bean ? `<select id="f-bean" data-filter="bean" aria-label="원두 고르기">${opts([['', '모든 원두'], ...used.map(b => [b.id, b.name])], filter.bean)}</select>` : ''}` : ''}</div>${dueText()}
-  ${list.length ? `<ul class="shots">${list.slice(0, 200).map(s => `<li><a href="#shot" data-shot="${esc(s.id)}">${spark(s.data, s.endT)}<div><b>${esc(beanName(s.setup.beanId))}</b><span>${when(s.at)}</span>${tags(s) ? `<div class="tags">${tags(s)}</div>` : ''}</div><div><b class="num">${n1(s.finalW)}g · ${Math.round(s.endT)}초</b><span>분쇄도 ${esc(s.setup.grind)}</span></div><div>${esc(tasteWord(s.taste))}</div><div class="score" aria-label="총점">${s.taste && s.taste.overall != null ? s.taste.overall : '–'}</div></a></li>`).join('')}</ul>` : '<div class="empty"><h3>아직 기록이 없어요</h3><a class="btn main" href="#brew">추출하러 가기</a></div>'}`;
+  const pool = shown(), used = db.beans.filter(b => pool.some(s => s.setup.beanId === b.id)); if (!used.some(b => b.id === filter.bean)) filter.bean = '';
+  const mine = pool.filter(s => !filter.bean || s.setup.beanId === filter.bean).sort((a, b) => b.at - a.at), list = mine.filter(s => !filter.good || (s.taste && s.taste.overall >= 4)).slice(0, 200);
+  const chip = (id, name, on) => `<button type="button" data-act="f-log" data-id="${esc(id)}" aria-pressed="${on}">${esc(name)}</button>`, days = [];
+  for (const s of list) { const d = dayName(s.at); if (!days.length || days[days.length - 1][0] !== d) days.push([d, []]); days[days.length - 1][1].push(s); }
+  const item = s => `<li><a href="#shot" data-shot="${esc(s.id)}"${picked ? ` role="checkbox" aria-checked="${picked.has(s.id)}"` : ''}>${picked ? '<i class="tick"></i>' : ''}${spark(s.data, s.endT)}<div><b>${esc(beanName(s.setup.beanId))}</b><span>${when(s.at).split(' ').pop()}</span>${tags(s) ? `<div class="tags">${tags(s)}</div>` : ''}</div><div><b class="num">${n1(s.finalW)}g · ${Math.round(s.endT)}초</b><span>분쇄도 ${esc(s.setup.grind)}</span></div><div>${esc(tasteWord(s.taste))}</div><div class="score" aria-label="총점">${s.taste && s.taste.overall != null ? s.taste.overall : '–'}</div></a></li>`;
+  $('view-log').innerHTML = `<div class="top"><h2>${picked ? (picked.size ? `${picked.size}개 선택` : '지울 샷을 고르세요') : '기록'}</h2>${picked ? `<button class="btn" data-act="pick-all">${picked.size === list.length ? '선택 해제' : '모두 선택'}</button><button class="btn danger" data-act="pick-del"${picked.size ? '' : ' disabled'}>삭제</button><button class="btn main" data-act="pick">완료</button>` : pool.length ? '<button class="btn" data-act="pick">편집</button>' : ''}</div>
+  ${picked ? '' : `${dueText()}${used.length > 1 || pool.length > 6 ? `<div class="chips filters">${used.length > 1 ? chip('', '모두', !filter.bean) + used.map(b => chip(b.id, b.name, filter.bean === b.id)).join('') : ''}${chip('good', '4점 이상', filter.good)}</div>` : ''}${filter.bean || used.length === 1 ? tasteMap(mine) : ''}`}
+  ${days.length ? days.map(([d, l]) => `<h3 class="day">${d}</h3><ul class="shots${picked ? ' picking' : ''}">${l.map(item).join('')}</ul>`).join('') : `<div class="empty"><h3>${pool.length ? '맞는 샷이 없어요' : '아직 기록이 없어요'}</h3>${pool.length ? '' : '<a class="btn main" href="#brew">추출하러 가기</a>'}</div>`}`;
+}
+// 지운 샷은 잠시 되돌릴 수 있다
+function dropShots(ids) {
+  const old = db.shots.slice(); db.shots = db.shots.filter(s => !ids.has(s.id)); persist();
+  toast(ids.size > 1 ? `샷 ${ids.size}개를 삭제했어요.` : '샷을 삭제했어요.', () => { const now = new Set(db.shots.map(s => s.id)); db.shots = [...db.shots, ...old.filter(s => ids.has(s.id) && !now.has(s.id))].sort((a, b) => b.at - a.at); persist(); route(); });
 }
 
 function open(id) { shotId = id; cursor = null; renderShot(); }
@@ -360,13 +394,13 @@ function renderShot() {
   const rows = []; for (let t = 0; t <= s.endT + 0.1; t += 5) rows.push(`<tr><td>${t}초</td>${['p', 'f', 'w'].map(k => `<td>${n1(at(s.data, k, t))}</td>`).join('')}</tr>`);
   const seg = (key, names, base, big) => `<div class="seg${big ? ' big' : ''}">${names.map((n, i) => `<button type="button" data-taste="${key}" data-v="${i + base}" aria-pressed="${T[key] === i + base}">${n}</button>`).join('')}</div>`;
   v.innerHTML = `<div class="left">
-    <div class="top"><a class="back" href="#log" aria-label="기록으로"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a><h2>${esc(beanName(s.setup.beanId))}<span class="mute">${when(s.at)}</span></h2>${tags(s)}</div>
+    <div class="top"><a class="back" href="#log" aria-label="기록으로"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a><h2>${esc(beanName(s.setup.beanId))}<span class="mute">${when(s.at)}</span></h2>${tags(s)}<button class="back" data-act="del-shot" aria-label="샷 삭제"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.500 7h15M9.500 7V4.500h5V7M6.500 7l.8 12.500h9.400L17.500 7M10.200 11v5M13.800 11v5"/></svg></button></div>
     <dl class="facts">${fact('시간', n1(s.endT), '초')}${fact('추출량', n1(s.finalW), 'g' + (a.ratio ? ` · 1:${a.ratio.toFixed(1)}` : ''))}${a.firstDrop != null ? fact('첫 방울', n1(a.firstDrop), '초') : ''}${fact('분쇄도', esc(s.setup.grind), ' ' + esc(grinderOf(s.setup.grinderId).name))}</dl>
     <div class="plots" id="detail"></div>
     <label class="hide" aria-label="그래프 시점"><input type="range" id="scrub" min="0" max="${s.endT}" step="0.2" value="${s.endT}"></label>
     ${ch.length ? `<p class="mute">지난 샷과 다른 점 · ${esc(ch.join(', '))}</p>` : ''}
     <details id="deep"${openDeep ? ' open' : ''}><summary>자세히</summary><div class="deep">${didRow(s)}${a.flags.length ? '<p class="tip">유량이 갑자기 빨라진 곳은 채널링일 수 있어요.</p>' : ''}
-    <div class="acts2"><button class="btn" data-act="ref">${isRef ? '기준 샷이에요' : '기준 샷으로 쓰기'}</button><button class="btn" data-act="again">이 설정으로 내리기</button><button class="btn" data-act="del-shot">삭제</button></div>
+    <div class="acts2"><button class="btn" data-act="ref">${isRef ? '기준 샷이에요' : '기준 샷으로 쓰기'}</button><button class="btn" data-act="again">이 설정으로 내리기</button></div>
     <div class="scroll"><table><thead><tr><th>시간</th><th>압력(바)</th><th>유량(g/초)</th><th>무게(g)</th></tr></thead><tbody>${rows.join('')}</tbody></table></div></div></details>
   </div>
   <div class="right">
@@ -440,6 +474,10 @@ function renderBeans() {
 function splitName(v) {
   const m = v.name.match(/^\s*[[(【]([^\])】]+)[\])】]\s*(.+)$/); return m ? { name: m[2].trim(), roaster: v.roaster || m[1].trim() } : {};
 }
+function nameCup(x) {
+  $('dlg-form').innerHTML = `<h3>컵 이름</h3><input id="cn" required aria-label="컵 이름" value="${esc(x.name)}"><div class="acts2"><button class="btn main" type="submit">저장</button></div>`;
+  $('dlg-form').dataset.kind = 'cup-name'; $('dlg-form').dataset.id = x.id; $('dlg').showModal(); $('cn').select();
+}
 function editBean(id) {
   const b = by(db.beans, id) || { name: '', roaster: '', level: '중약배전', roast: '', cup: '' };
   $('dlg-form').innerHTML = `<h3>${id ? '원두 수정' : '원두 추가'}</h3><label>상품명<input id="b-name" required value="${esc(b.name)}"${id ? '' : ' placeholder="[로스터리] 원두 이름"'}></label><label>로스팅한 날<input id="b-roast" type="date" value="${esc(b.roast)}"></label><details${id ? ' open' : ''}><summary>더 적기</summary><div class="deep"><div class="two"><label>로스터리<input id="b-roaster" value="${esc(b.roaster)}"></label><label>로스팅 정도<select id="b-level">${opts(['약배전', '중약배전', '중배전', '중강배전', '강배전'].map(x => [x, x]), b.level)}</select></label></div><label>컵노트<input id="b-cup" value="${esc(b.cup)}"></label></div></details><div class="acts2"><button class="btn main" type="submit">저장</button><button class="btn" type="button" data-act="close">취소</button>${id ? '<button class="btn" type="button" data-act="del-bean">삭제</button>' : ''}</div>`;
@@ -451,6 +489,8 @@ $('dlg-form').addEventListener('submit', e => {
     const v = { name: $('b-name').value.trim(), roaster: $('b-roaster').value.trim(), level: $('b-level').value, roast: $('b-roast').value, cup: $('b-cup').value.trim() }; if (!v.name) return;
     Object.assign(v, splitName(v));
     const b = by(db.beans, f.id); if (b) Object.assign(b, v); else { const x = { id: uid(), ...v }; db.beans.unshift(x); db.setup.beanId = x.id; db.setup.changed = null; }
+  } else if (f.kind === 'cup-name') {
+    const x = by(kit().cups, f.id), name = $('cn').value.trim(); if (x && name) { x.name = name; persist(); }
   } else if (f.kind === 'cup') {
     const name = $('cn').value.trim(), s = by(db.shots, shotId); if (!name || !s) return; const c = { id: uid(), name, kind: 'drink', g: s.measured.glass }; kit().cups.push(c); flowUse();
     for (const x of db.shots) if (x.measured && x.measured.glass && !x.measured.cup && nearest([c], x.measured.glass)) x.measured.cup = name; // 같은 컵으로 내린 앞선 샷에도
@@ -661,8 +701,10 @@ const acts = {
   'tab-stay': () => { waitingTab(false); $('dlg').close(); gear.resume(); },
   // 한 번 누르면 바로 묻는다
   talk: () => { talkId = shotId; if (embedded()) { location.hash = '#coach'; view = 'coach'; } send(ASKS[0]); },
-  connect: () => connect(false), 'connect-any': () => connect(true), sim: () => arm(true), arm: () => { if (!following()) return arm(false); run.follow = true; flow.glass = null; got.cup = null; flow.tare(flow.load); arm(false).then(() => flow.zeroed()); }, start, cancel, stop: () => stop(now() - run.t0),
+  connect: () => connect(false), 'connect-any': () => connect(true), sim: () => arm(true), arm: () => { if (!following()) return arm(false); run.follow = true; flow.glass = null; got.cup = null; got.ask = false; flow.tare(flow.load); arm(false).then(() => flow.zeroed()); }, start, cancel, stop: () => stop(now() - run.t0),
   'seq-skip': () => { flow.skip(); strip(); }, 'seq-reset': () => { flow.reset(flow.load > 5); got = {}; undose(); run.panel = false; persist(); renderSetup(); strip(); },
+  'cup-pass': () => { passed.push(flow.glass); got.ask = false; strip(); },
+  'cup-save': () => { const list = kit().cups, x = { id: uid(), name: `컵 ${list.length + 1}`, kind: 'drink', g: flow.glass }; list.push(x); got.cup = x.id; got.ask = false; flowUse(); persist(); strip(); toast(`${x.name}로 저장했어요.`, () => nameCup(x), '이름 짓기'); },
   panel: () => { run.panel = !run.panel; strip(); },
   'kit-now': el => { const { kit: key, i } = el.dataset, x = listOf(key)[+i], w = onScale(LEAST[key]); if (w == null) return toast(following() ? '저울에 올리고 숫자가 멈추면 눌러 주세요.' : '저울을 먼저 연결해 주세요.'); x.g = w; flowUse(); persist(); renderGear(); toast(`${x.name} ${w}g으로 등록했어요.`); },
   'kit-add': el => { const key = el.dataset.kit, list = listOf(key), w = onScale(LEAST[key]); list.push(key === 'pf' ? { id: uid(), name: `포터필터 ${list.length + 1}`, basketId: '', g: w } : { id: uid(), name: `컵 ${list.length + 1}`, kind: 'drink', g: w }); flowUse(); persist(); renderGear(); toast(w == null ? '칸을 추가했어요. 이름과 무게를 적어 주세요.' : `${w}g으로 추가했어요. 이름을 적어 주세요.`); },
@@ -674,7 +716,11 @@ const acts = {
   tare: () => gear.tare(), off: el => gear.disconnect(el.dataset.id === 'em' ? 'em' : 'scale'),
   apply: () => { const s = by(db.shots, shotId); useShot(s, advise(s, historyOf(s), grinderOf(s.setup.grinderId))); }, again: () => useShot(by(db.shots, shotId)),
   ref: () => { const s = by(db.shots, shotId); db.refs[s.setup.beanId + '|' + s.setup.basketId] = s.id; persist(); renderShot(); toast('기준 샷으로 정했어요.'); },
-  'del-shot': () => { const i = db.shots.findIndex(s => s.id === shotId), [s] = db.shots.splice(i, 1); persist(); location.hash = '#log'; toast('샷을 삭제했어요.', () => { db.shots.splice(i, 0, s); persist(); route(); }); },
+  'del-shot': () => { const id = shotId; location.hash = '#log'; dropShots(new Set([id])); },
+  pick: () => { picked = picked ? null : new Set(); renderLog(); },
+  'pick-all': () => { const all = [...document.querySelectorAll('.shots a')].map(a => a.dataset.shot); picked = new Set(picked.size === all.length ? [] : all); renderLog(); },
+  'pick-del': () => { const ids = picked; picked = null; dropShots(ids); renderLog(); },
+  'f-log': el => { const id = el.dataset.id; if (id === 'good') filter.good = !filter.good; else filter.bean = id; renderLog(); },
   'add-bean': () => editBean(), 'edit-bean': el => editBean(el.dataset.id), 'use-bean': el => { const f = { value: el.dataset.id }; setSetup('beanId', f); location.hash = '#brew'; },
   'del-bean': () => { const id = $('dlg-form').dataset.id, i = db.beans.findIndex(b => b.id === id), [b] = db.beans.splice(i, 1), was = db.setup.beanId; if (was === id) db.setup.beanId = db.beans[0] ? db.beans[0].id : ''; persist(); $('dlg').close(); route(); toast('원두를 삭제했어요. 샷 기록은 남아 있어요.', () => { db.beans.splice(i, 0, b); db.setup.beanId = was; persist(); route(); }); },
   close: () => $('dlg').close(),
@@ -687,6 +733,7 @@ document.addEventListener('click', e => {
   const d = el.dataset;
   if (d.quick) return send(d.quick);
   if (d.act) return acts[d.act](el);
+  if (d.shot && picked && view === 'log') { e.preventDefault(); if (!picked.delete(d.shot)) picked.add(d.shot); return renderLog(); }
   if (d.shot) { shotId = d.shot; cursor = null; if (location.hash === '#shot') renderShot(); return; }
   if (d.step) { const i = $(d.for), v = r2((parseFloat(i.value) || 0) + +d.step); i.value = v; setSetup(i.dataset.set, i); const b = document.querySelector(`[data-for="${d.for}"][data-step="${d.step}"]`); if (b) b.focus({ preventScroll: true }); return; }
   const T = by(db.shots, shotId).taste;
@@ -698,7 +745,6 @@ document.addEventListener('change', e => {
   const el = e.target, d = el.dataset;
   if (el.id === 'restore-file') { const f = el.files[0]; if (f) f.text().then(bring, () => toast('파일을 읽을 수 없어요.')); el.value = ''; return; }
   if (d.set) setSetup(d.set, el);
-  else if (d.filter) { filter[d.filter] = el.type === 'checkbox' ? el.checked : el.value; renderLog(); }
   else if (d.grinder) { const g = db.grinders[+d.grinder]; if (d.k === 'step') { const v = parseFloat(el.value); if (v > 0) g.step = v; else el.value = g.step; } else g.finer = el.value; persist(); }
   else if (d.seq) { db.settings[d.seq] = el.checked; flowUse(); flow.reset(); got = {}; persist(); renderGear(); }
   else if (d.kit) { const x = listOf(d.kit)[+d.i]; if (d.k === 'g') { const v = parseFloat(el.value); x.g = v >= LEAST[d.kit] && v < 3000 ? r1(v) : null; el.value = x.g || ''; } else x[d.k] = d.k === 'basketId' ? el.value : el.value.trim() || x[d.k]; flowUse(); persist(); if ($('known')) $('known').textContent = knownText(); }
@@ -710,6 +756,7 @@ function route() {
   const h = location.hash.slice(1); view = ['brew', 'log', 'shot', 'coach', 'beans', 'gear'].includes(h) ? h : 'brew';
   if (view === 'shot' && !by(db.shots, shotId)) view = 'log';
   if (run.mode !== 'idle' && view !== 'brew') cancel();
+  picked = null;
   for (const v of ['brew', 'log', 'shot', 'coach', 'beans', 'gear']) { $('view-' + v).hidden = v !== view; const n = $('nav-' + v); if (n) { if (v === view || (v === 'log' && view === 'shot')) n.setAttribute('aria-current', 'page'); else n.removeAttribute('aria-current'); } }
   ({ brew: () => { renderSetup(); strip(); drawLive(); }, log: renderLog, shot: renderShot, coach: renderCoach, beans: renderBeans, gear: renderGear })[view]();
 }

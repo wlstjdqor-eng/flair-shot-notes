@@ -26,20 +26,22 @@ const layout = async () => {
   await Promise.all([[390, 780, 'light'], [720, 800, 'dark'], [1194, 760, 'dark']].map(async ([w, h, d]) => { const q = await b.newPage({ viewport: { width: w, height: h }, colorScheme: d }); q.on('pageerror', e => errs.push(e.stack)); await q.goto(url); for (const v of ['brew', 'log', 'coach', 'beans', 'gear']) { await q.click('#nav-' + v); await q.waitForTimeout(150); const o = await q.evaluate(() => document.documentElement.scrollWidth - innerWidth); if (o > 0) errs.push(`${w} ${v} 가로 넘침 ${o}`); if (v === 'brew' || v === 'coach') await q.screenshot({ path: `${out}/n-${w}-${d}-${v}.png` }); } await q.click('#nav-log'); await q.click('[data-shot=ex-2]'); await q.waitForTimeout(200); await q.screenshot({ path: `${out}/n-${w}-${d}-shot.png` }); }));
   await b.close(); srv.close(); done(errs);
 };
-// 실제 기기 경로: 규격대로 신호를 보내는 가짜 저울(120g 컵, 영점 명령을 무시하는 모드)과 압력계
-const device = async () => {
-  const { url, b, errs, srv } = await boot(), p = await b.newPage({ viewport: { width: 1194, height: 760 } });
-  p.on('pageerror', e => errs.push(e.stack));
-  await p.addInitScript(() => {
+// 규격대로 신호를 보내는 가짜 저울과 압력계. lag은 영점 명령에 저울이 반응하기까지 걸리는 시간(ms)
+const fake = () => {
     const U = n => `0000${n}-0000-1000-8000-00805f9b34fb`, sum = a => new Uint8Array([...a, a.reduce((x, y) => x ^ y, 0)]);
-    const T = window.__shot = { base: 0, zero: 0, on: 0, w: 0, f: 0, p: 0, em: false };
+    const T = window.__shot = { base: 0, zero: 0, on: 0, w: 0, f: 0, p: 0, em: false, lag: 0 };
     const mk = (name, svc, data, cmd, packet) => { let cb; setInterval(() => cb && packet() && cb({ target: { value: new DataView(packet().buffer) } }), 100);
-      return { name, addEventListener() {}, gatt: { disconnect() {}, connect: async () => ({ getPrimaryService: async u => { if (u !== svc) throw new Error('x'); return { getCharacteristic: async c => c === cmd ? { writeValue: async v => { if (v[0] === 2 && v[2] === 1) T.em = true; if (v[0] === 3) T.zero = T.base + T.w; } } : { startNotifications: async () => {}, addEventListener: (_, f) => (cb = f) } }; } }) } }; };
+      return { name, addEventListener() {}, gatt: { disconnect() {}, connect: async () => ({ getPrimaryService: async u => { if (u !== svc) throw new Error('x'); return { getCharacteristic: async c => c === cmd ? { writeValue: async v => { if (v[0] === 2 && v[2] === 1) T.em = true; if (v[0] === 3) setTimeout(() => (T.zero = T.base + T.w), T.lag); } } : { startNotifications: async () => {}, addEventListener: (_, f) => (cb = f) } }; } }) } }; };
     setInterval(() => { if (!T.on) return; const e = (performance.now() - T.on) / 1000; T.p = e < 8 ? Math.min(2, e * 0.4) : e < 12 ? 2 + (e - 8) : e < 28 ? 6 : Math.max(0, 6 - (e - 28) * 6); T.f = e < 9 || e > 29.5 ? 0 : 2.05; T.w += T.f * 0.05; }, 50);
     const sc = mk('BOOKOO_SC 1', U('0ffe'), U('ff11'), U('ff12'), () => { const W = Math.round(Math.abs(T.base + T.w - T.zero) * 100), sg = T.base + T.w - T.zero < 0 ? 45 : 43, F = Math.round(T.f * 100); return sum([3, 11, 0, 0, 0, 1, sg, W >> 16, W >> 8 & 255, W & 255, 43, F >> 8, F & 255, 90, 0, 0, 0, 0, 0]); });
     const em = mk('BOOKOO_EM 1', U('0fff'), U('ff02'), U('ff01'), () => { const P = Math.round(T.p * 100); return T.em && new Uint8Array([2, 27, 0, 0, P >> 8, P & 255, 80, 0, 0, 0]); });
     const list = [em, sc]; Object.defineProperty(navigator, 'bluetooth', { value: { requestDevice: async () => list.shift() } });
-  });
+};
+// 실제 기기 경로: 규격대로 신호를 보내는 가짜 저울(120g 컵, 영점 명령을 무시하는 모드)과 압력계
+const device = async () => {
+  const { url, b, errs, srv } = await boot(), p = await b.newPage({ viewport: { width: 1194, height: 760 } });
+  p.on('pageerror', e => errs.push(e.stack));
+  await p.addInitScript(fake);
   await p.goto(url); await p.click('[data-act=connect]'); await p.waitForTimeout(400); await p.click('[data-act=connect]'); await p.waitForTimeout(400);
   console.log('연결:', await p.textContent('#say')); const set = (g, ms = 1300) => p.evaluate(x => (window.__shot.base = x), g).then(() => p.waitForTimeout(ms)), say = async w => { const x = await p.textContent('#say'); console.log('  ', x, '|', await p.textContent('#sub')); if (!x.includes(w)) errs.push(`${w} ≠ ${x}`); };
   await p.evaluate(() => { location.hash = '#gear'; }); const put = async (k, i, v) => { const q = `[data-kit=${k}][data-i="${i}"][data-k=g]`; await p.fill(q, v); await p.press(q, 'Tab'); }; for (const id of ['pf', 'cups']) await p.click(`[data-row=${id}]>summary`); await put('pf', 1, '470'); await put('baskets', 0, '40'); await set(480, 1500); await p.click('[data-act=kit-now][data-kit=pf][data-i="0"]'); await set(0); await set(22, 1500); await p.click('[data-act=kit-now][data-kit=baskets][data-i="1"]'); console.log(await p.textContent('#known')); await set(0); await set(160, 1500); await p.click('[data-act=kit-add][data-kit=cups]'); await p.fill('[data-kit=cups][data-k=name]', '흰 잔'); await p.press('[data-kit=cups][data-k=name]', 'Tab'); const reg = await p.evaluate(() => [...document.querySelectorAll('.kit [data-k=g]')].map(x => x.value).join()); if (reg !== '480,470,40,22,160') errs.push('등록 ' + reg); await set(0, 600); await p.screenshot({ path: `${out}/s0-gear.png`, fullPage: true }); await p.locator('.kit').first().scrollIntoViewIfNeeded(); await p.screenshot({ path: `${out}/s0-gear.png` }); await p.locator('[data-act=kit-add][data-kit=cups]').scrollIntoViewIfNeeded(); await p.screenshot({ path: `${out}/s0-cups.png` }); await p.evaluate(() => { location.hash = '#brew'; }); await p.fill('#s-dose', '18.2'); await p.press('#s-dose', 'Tab'); await p.waitForTimeout(1500);
@@ -52,6 +54,27 @@ const device = async () => {
   const s = await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('flair-shot-notes-1')), x = d.shots[0]; return { aim: d.setup.aim, next: d.setup.dose, dose: x.setup.dose, m: x.measured, end: x.endT, w: x.finalW, demo: x.demo, drip: d.settings.drip, n: x.data.t.length, kb: JSON.stringify(x).length / 1024 }; });
   console.log('저장된 샷', JSON.stringify(s)); if (s.next !== 18.2 || s.aim != null) errs.push('목표 도징이 바뀜'); if (s.dose !== 18 || s.m.beans !== 18.3 || s.m.grounds !== 18 || s.m.cup !== '흰 잔' || s.m.pfName !== '포터필터 1') errs.push('저울 순서 값 이상'); await p.waitForTimeout(300); console.log(await p.textContent('.did')); const ph = await p.evaluate(() => document.querySelector('#detail').clientHeight); if (ph < 400) errs.push('그래프 높이 ' + ph); await p.screenshot({ path: `${out}/s4-shot.png` }); if (s.demo || Math.abs(s.w - 42) > 1.5 || Math.abs(s.end - 28.9) > 0.5) errs.push('측정값 이상'); await b.close(); srv.close(); done(errs);
 };
+// 컵을 바꿔 올리기: 처음 보는 컵은 묻고, 떼면 다시 기다린다
+const cups = async () => {
+  const { url, b, errs, srv } = await boot(), p = await b.newPage({ viewport: { width: 1194, height: 760 } }); p.on('pageerror', e => errs.push(e.stack)); await p.addInitScript(fake); await p.goto(url);
+  await p.click('[data-act=connect]'); await p.waitForTimeout(300); await p.click('[data-act=connect]'); await p.waitForTimeout(900); await p.click('[data-act=seq-skip]'); await p.waitForTimeout(150); await p.click('[data-act=seq-skip]'); await p.evaluate(() => (window.__shot.lag = 350));
+  // 저울만 연결: 컵을 올리고 바꿀 때는 시작하지 않고, 커피가 떨어지면 시작한다
+  const solo = (async () => {
+    const q = await b.newPage({ viewport: { width: 1194, height: 760 } }); q.on('pageerror', e => errs.push(e.stack)); await q.addInitScript(fake); await q.goto(url); await q.evaluate(() => navigator.bluetooth.requestDevice());
+    await q.click('[data-act=connect]'); await q.waitForTimeout(900); await q.click('[data-act=seq-skip]'); await q.waitForTimeout(150); await q.click('[data-act=seq-skip]'); await q.evaluate(() => (window.__shot.lag = 350));
+    const on = (g, ms) => q.evaluate(x => (window.__shot.base = x), g).then(() => q.waitForTimeout(ms)), running = async () => parseFloat(await q.textContent('#n-t')) > 0;
+    for (const [g, ms] of [[160, 1900], [0, 900], [205, 2300]]) { await on(g, ms); if (await running()) errs.push(`저울만: ${g}g에서 잘못 시작`); }
+    await q.evaluate(() => (window.__shot.on = performance.now() - 8500)); await q.waitForTimeout(3000); if (!(await running())) errs.push('저울만: 커피가 떨어져도 시작되지 않음'); console.log('   저울만:', await q.textContent('#say'), await q.textContent('#n-t'));
+  })();
+  const set = (g, ms) => p.evaluate(x => (window.__shot.base = x), g).then(() => p.waitForTimeout(ms)), see = async (w, sub = '') => { const x = await p.textContent('#say'), y = await p.textContent('#sub'), z = await p.textContent('#n-w'); console.log('  ', x, '|', y, '|', z); if (!x.includes(w) || !y.includes(sub) || w !== '컵을 올려' && !/^0\.0/.test(z)) errs.push(`${w} ${sub} ≠ ${x} ${y} ${z}`); };
+  await set(160, 1900); await see('처음 보는 컵', '160g'); await p.screenshot({ path: `${out}/k1-ask.png` }); await p.click('[data-act=cup-save]'); await see('레버를', '컵 1'); await p.click('#toast button'); await p.fill('#cn', '흰 잔'); await p.click('#dlg button[type=submit]'); await see('레버를', '흰 잔');
+  await set(0, 900); await see('컵을 올려'); await set(205, 2100); await see('처음 보는 컵', '205g'); await p.click('[data-act=cup-pass]'); await see('레버를'); // 다른 컵
+  await set(0, 400); await set(160, 2100); await see('레버를', '흰 잔'); await set(0, 1100); await set(205, 2100); await see('레버를'); // 저장된 컵은 알아보고, 넘긴 컵은 다시 묻지 않는다
+  await set(0, 1200); await set(120, 750); await set(0, 1600); await set(160, 2300); await see('레버를', '흰 잔'); // 영점을 잡는 중에 떼도
+  await p.evaluate(() => (window.__shot.on = performance.now())); await p.waitForTimeout(3000); if (!(await p.textContent('#say')).includes('적시는')) errs.push('추출이 시작되지 않음');
+  await solo;
+  await b.close(); srv.close(); done(errs);
+};
 // 백업 파일
 const backup = async () => {
   const { url, b, errs, srv } = await boot(), { decode } = await import(path.join(root, 'js/code.js')), tail = u => u.slice(u.indexOf('#'));
@@ -61,7 +84,10 @@ const backup = async () => {
   const [dl] = await Promise.all([g.waitForEvent('download'), g.click('.due button')]), file = `${out}/backup.json`; await dl.saveAs(file); if (!/^flair-shot-notes-\d{4}-\d\d-\d\d\.json$/.test(dl.suggestedFilename())) errs.push('파일 이름 ' + dl.suggestedFilename()); await g.waitForSelector('.due', { state: 'detached' });
   await g.evaluate(() => { location.hash = '#gear'; }); await g.waitForSelector('#restore-file', { state: 'attached' }); if (!(await g.textContent('#view-gear')).includes('모두 저장됨')) errs.push('저장 표시 이상'); await g.click('[data-row=backup]>summary'); await g.locator('[data-act=backup-file]').scrollIntoViewIfNeeded(); await g.screenshot({ path: `${out}/b2-gear.png` });
   await g.evaluate(() => { localStorage.clear(); }); await g.goto('about:blank'); await g.goto(url + '#gear'); await g.setInputFiles('#restore-file', file); await g.waitForFunction(() => JSON.parse(localStorage.getItem('flair-shot-notes-1')).shots.length === 14); await g.setInputFiles('#restore-file', { name: 'x.json', mimeType: 'application/json', buffer: Buffer.from('{}') }); await g.waitForFunction(() => document.getElementById('toast').textContent.includes('읽을 수 없어요'));
-  await g.evaluate(() => { location.hash = '#log'; }); await g.click('.shots a[data-shot=r0]'); const [cw] = await Promise.all([bk.waitForEvent('page'), g.click('[data-act=talk]')]); await cw.waitForLoadState(); const sent = decode(tail(cw.url())); if (sent.example || !sent.past.length || sent.past.some(x => x.example)) errs.push('예시 샷이 전달됨'); await bk.close();
+  await g.evaluate(() => { location.hash = '#log'; }); await g.waitForSelector('.shots a'); await g.click('[data-act=pick]'); await g.click('.shots a[data-shot=r1]'); await g.click('.shots a[data-shot=r2]'); await g.screenshot({ path: `${out}/b3-pick.png` }); if (!g.url().endsWith('#log')) errs.push('고르는 중에 샷이 열림');
+  const left = () => g.evaluate(() => JSON.parse(localStorage.getItem('flair-shot-notes-1')).shots.map(s => s.id).join()), was = await left(); await g.click('[data-act=pick-del]'); if (/r1,|r2,/.test(await left())) errs.push('기록이 안 지워짐'); await g.click('#toast button'); if ((await left()).split(',').sort().join() !== was.split(',').sort().join()) errs.push('되돌리기 실패');
+  await g.click('.shots a[data-shot=r3]'); await g.click('[data-act=del-shot]'); await g.waitForSelector('.shots a'); if ((await left()).includes('r3,')) errs.push('샷 화면에서 안 지워짐'); await g.screenshot({ path: `${out}/b4-log.png` });
+  await g.click('.shots a[data-shot=r0]'); const [cw] = await Promise.all([bk.waitForEvent('page'), g.click('[data-act=talk]')]); await cw.waitForLoadState(); const sent = decode(tail(cw.url())); if (sent.example || !sent.past.length || sent.past.some(x => x.example)) errs.push('예시 샷이 전달됨'); await bk.close();
   await b.close(); srv.close(); done(errs);
 };
 // 코치: Claude 열기, 답 가져오기, 음성 입력 (claude.ai에는 접속하지 않는다)
@@ -126,4 +152,4 @@ const coach = async () => {
   await b.close(); srv.close(); done(errs);
 };
 const done = errs => { console.log(errs.length ? '오류:\n' + errs.join('\n') : '화면 오류 없음'); process.exitCode = errs.length ? 1 : 0; };
-({ flow, layout, device, coach, backup })[process.argv[3]]().catch(e => { console.error(e); process.exit(1); });
+({ flow, layout, device, coach, backup, cups })[process.argv[3]]().catch(e => { console.error(e); process.exit(1); });

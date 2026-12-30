@@ -25,6 +25,6 @@ claude.ai는 주소의 # 뒤를 128자까지만 페이지에 전해 주므로, �
 빌드 과정이 없습니다. 폴더를 정적 웹 서버로 열면 됩니다.
 
     npm test                              # 통신 규격, 분석, 저장 데이터 테스트
-    node test/ui.cjs <캡처 폴더> flow     # 화면 테스트 (flow, layout, device, coach, backup), Playwright 필요
+    node test/ui.cjs <캡처 폴더> flow     # 화면 테스트 (flow, layout, device, coach, backup, cups), Playwright 필요
 
 블루투스 규격: https://github.com/BooKooCode/OpenSource

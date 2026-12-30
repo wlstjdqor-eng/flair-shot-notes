@@ -29,9 +29,15 @@ export class Follow {
   skip() { this.go({ off: this.next, cup: this.use.pf === false ? 'glass' : 'pf', beans: this.use.pf === false ? 'glass' : 'pf', pf: 'glass', lift: 'glass' }[this.step] || this.step); }
   // 컵이 올라간 채로 취소했을 때: 컵을 한 번 내렸다가 올리면 다시 이어진다
   waitGlass() { this.go('off'); this.next = 'glass'; }
-  // 영점을 잡은 뒤 호출. 저울 눈금 0 = 지금 올라가 있는 무게
-  zeroed() { this.empty = -this.tareLoad; this.win = []; this.hold = false; }
-  tare(load, type) { this.tareLoad = load; this.hold = true; this.win = []; return { type }; }
+  // 영점을 잡은 뒤 호출. 눈금 0 = 저울이 영점을 잡은 순간에 올라가 있던 무게
+  // 저울이 반응하기까지 1초쯤 걸리므로, 그 사이에 컵을 떼거나 다른 것을 올렸으면 그것까지 헤아린다
+  zeroed() {
+    const want = this.tareLoad, was = this.landed && this.pre != null ? this.pre - this.from : want;
+    const load = was > want + 1 || was < want - 1 && this.sat ? was : was < want - 3 ? 0 : want; // 내려가던 중이면 치운 것으로 본다
+    if (this.step === 'ready' && Math.abs(load - want) > 1 && load > 5) this.glass = r1(load);
+    this.empty = -load; this.win = []; this.hold = false; this.rest = null;
+  }
+  tare(load, type) { this.tareLoad = load; this.from = this.empty || 0; this.pre = null; this.sat = this.landed = false; this.hold = true; this.win = []; return { type }; }
   isPf(L) { return (this.use.pfs || []).some(p => p.g > 0 && L > p.g - 2 && L < p.g + 30); }
   drink(L) { const c = nearest(this.use.cups, L); return c && c.kind !== 'dose' && !this.isPf(L) ? c : null; }
   toPf(L) { this.pf = r1(L); this.go('lift'); return { type: 'pf', total: this.pf }; }
@@ -43,14 +49,18 @@ export class Follow {
 
   // 빈 저울 기준과 지금 올라간 무게만 갱신한다. 다른 화면을 보는 동안에도 부른다
   base(t, w) {
-    this.still = false; if (w == null || this.hold) return false;
+    this.still = false; if (w == null) return false;
+    if (this.hold) { this.landed = Math.abs(w) <= 0.5; if (!this.landed) { this.sat = this.pre != null && Math.abs(w - this.pre) <= 1; this.pre = w; } return false; }
     this.win.push([t, w]); while (t - this.win[0][0] > 0.8) this.win.shift();
     const ws = this.win.map(x => x[1]), lo = Math.min(...ws), hi = Math.max(...ws);
     const still = this.still = this.win.length >= 5 && t - this.win[0][0] >= 0.6 && hi - lo <= 0.25;
     if (this.empty == null) { if (!still) { this.load = 0; return false; } this.empty = Math.abs(w) < 3 || w < 0 ? w : 0; }
     // 빈 저울이 음수로 멈춰 있으면(저울에서 직접 영점을 누른 경우 등) 그 값을 새 기준으로 삼는다
     if (still && w - this.empty < -1) { this.empty = w; }
-    this.load = w - this.empty; return true;
+    this.load = w - this.empty;
+    // 같은 무게로 가만히 있은 시간
+    if (!still) this.rest = null; else if (!this.rest || Math.abs(this.rest.L - this.load) > 0.5) this.rest = { L: this.load, t };
+    this.dwell = this.rest ? t - this.rest.t : 0; return true;
   }
 
   // t: 초, w: 저울 눈금(g). 일어난 일이 있으면 돌려준다
@@ -58,7 +68,8 @@ export class Follow {
     if (!this.base(t, w)) return null;
     const L = this.load, still = this.still;
     // 비었는데 눈금이 0이 아니면 영점을 다시 잡는다. 사용자가 저울의 영점을 직접 누를 일이 없게
-    if (still && !['off', 'beans', 'lift'].includes(this.step) && Math.abs(L) < 0.5 && Math.abs(this.empty) > 0.5) return this.tare(0, 'zero');
+    // 컵을 바꾸는 중(glass)에는 하지 않는다. 영점 명령이 새로 올린 컵까지 0으로 만들 수 있다
+    if (this.dwell >= 2 && ['cup', 'pf'].includes(this.step) && Math.abs(L) < 0.5 && Math.abs(this.empty) > 0.5) return this.tare(0, 'zero');
     this.low = this.step === 'beans' && L < Math.min(this.cup * 0.5, this.cup - 3) || this.step === 'lift' && L < this.pf * 0.5 || this.step === 'off' && still && L < 2 ? this.low + 1 : 0;
 
     if (this.step === 'off') { if (this.low) { this.go(this.next); return { type: 'step' }; } return null; }
@@ -98,13 +109,22 @@ export class Follow {
     }
     if (this.step === 'glass' && L >= 15) {
       if (this.pf != null && Math.abs(L - this.pf) < 5) return this.toPf(L);
-      const c = nearest(this.use.cups, L); if (c ? c.kind === 'dose' : this.cup != null && Math.abs(L - this.cup) < 1.5) return null; // 도징 컵을 잠깐 올린 것
+      const c = nearest(this.use.cups, L); if ((c ? c.kind === 'dose' : this.cup != null && Math.abs(L - this.cup) < 1.5) && this.dwell < 2.5) return null; // 도징 컵을 잠깐 올린 것
       return this.toGlass(L);
     }
     return null;
   }
-  // 추출을 기다리는 동안 컵을 치웠는지 (저울 눈금 기준)
-  glassGone(w) { this.low = this.glass != null && w != null && w < -this.glass * 0.5 ? this.low + 1 : 0; return this.low >= 2; }
+  // 추출을 기다리는 동안 컵을 떼거나 다른 컵으로 바꾸는지 지켜본다. 지금 컵이 눈금 0이다
+  watch(t, w) {
+    if (!this.base(t, w) || this.glass == null) return null;
+    const d = w; this.low = d < -this.glass * 0.5 ? this.low + 1 : 0;
+    if (this.low >= 2) { this.empty = -this.glass; this.go('glass'); return { type: 'gone' }; }
+    if (!this.still || Math.abs(d) < 5) return null;
+    // 떼는 모습 없이 무거워졌으면 빈 저울에서 영점이 잡힌 것이라 눈금이 곧 새 컵의 무게다
+    const alone = nearest(this.use.cups, d), both = nearest(this.use.cups, this.glass + d); if (d > 0 && d < 15 && !both) return null; // 물을 채우다 떨어진 방울
+    const L = d > 0 && (alone || !both) ? d : this.glass + d;
+    this.empty = d - L; this.load = L; return this.toGlass(L);
+  }
 }
 
 // 포터필터 무게에서 어떤 포터필터인지, 커피가 얼마나 담겼는지 구한다. pfs: [{id, g: 빈 무게}], cur: 지금 고른 것, near: 원두를 재지 않았을 때 견줄 양

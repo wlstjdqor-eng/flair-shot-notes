@@ -110,7 +110,7 @@ const near = (a, b, d = 0.2) => assert.ok(Math.abs(a - b) <= d, `${a} ≠ ${b}`)
 ok('저울 순서: 컵, 원두, 포터필터, 추출 컵', () => {
   const o = scale().sec(1.5).sec(1.5, 82); assert.equal(o.f.step, 'beans'); o.sec(1, 82 + 11, 'pour').sec(1.2).sec(2, 82 + 18.2, 'pour').sec(1.2); near(o.f.beans, 18.2);
   o.sec(0.3, 112).sec(1.5, 0); assert.equal(o.f.step, 'pf'); near(o.f.beans, 18.2); o.sec(20).sec(1.5, 520); assert.equal(o.f.step, 'lift'); near(o.f.pf, 520); o.sec(1.5, 0); assert.equal(o.f.step, 'glass'); o.sec(1.5, 160); assert.equal(o.f.step, 'ready'); near(o.f.glass, 160);
-  assert.equal(o.f.glassGone(0.3), false); o.f.glassGone(-160); assert.equal(o.f.glassGone(-160), true);
+  near(o.f.glass, 160);
 });
 ok('저울 순서: 저울에서 직접 영점을 눌러도 이어진다', () => { const o = scale().sec(1).sec(1.5, 82).sec(2, 100, 'pour').sec(1.2).press().sec(1.5).sec(1.5, 0); assert.equal(o.f.step, 'pf'); near(o.f.beans, 18); o.sec(1.5, 520); near(o.f.pf, 520, 0.4); });
 ok('저울 순서: 빈 컵을 들었다 놓기, 덜어 내기, 원두 다시 재기', () => {
@@ -120,7 +120,7 @@ ok('저울 순서: 빈 컵을 들었다 놓기, 덜어 내기, 원두 다시 재
 ok('저울 순서: 앞 샷의 컵이 남아 있으면 비울 때까지 기다린다', () => { const o = scale({ dose: false, pf: false }).sec(1).sec(1.5, 160); assert.equal(o.f.step, 'ready'); o.on = 202; o.f.reset(true); o.sec(3); assert.equal(o.f.step, 'off'); o.sec(1.5, 0); assert.equal(o.f.step, 'glass'); });
 ok('저울 순서: 껐다 켜도 이어진다', () => { const o = scale().sec(1).sec(1.5, 82).sec(1.5, 100).sec(1.2, 0); o.t += 30; o.off = 0; o.f.relink(); o.sec(1.5, 0); assert.equal(o.f.step, 'pf'); o.sec(1.5, 520); near(o.f.pf, 520); });
 ok('저울 순서: 다른 화면에 다녀와도 컵과 원두를 잃지 않는다', () => { const o = scale().sec(1).sec(1.5, 82).sec(1.5, 100); o.t += 40; o.sec(1.5); assert.equal(o.f.step, 'beans'); near(o.f.beans, 18); near(o.f.load, 100); });
-ok('저울 순서: 비우면 저절로 0으로 돌아가 영점을 눌러도 틀어지지 않는다', () => { const o = scale().sec(1).sec(1.5, 82).sec(1.5, 100).sec(3, 0); assert.ok(o.ev.includes('zero')); near(o.off, 0); o.press().sec(2); assert.equal(o.f.step, 'pf'); o.sec(1.5, 520); near(o.f.pf, 520); });
+ok('저울 순서: 비우면 저절로 0으로 돌아가 영점을 눌러도 틀어지지 않는다', () => { const o = scale().sec(1).sec(1.5, 82).sec(1.5, 100).sec(4, 0); assert.ok(o.ev.includes('zero')); near(o.off, 0); o.press().sec(2); assert.equal(o.f.step, 'pf'); o.sec(1.5, 520); near(o.f.pf, 520); });
 ok('저울 순서: 원두를 재지 않고 바로 포터필터', () => { const o = scale().sec(1).sec(1.5, 520); assert.equal(o.f.step, 'lift'); near(o.f.pf, 520); });
 ok('담긴 커피 계산과 포터필터 알아채기', () => {
   const A = { id: 'a', g: 502 }, B = { id: 'b', g: 510 };
@@ -133,6 +133,26 @@ ok('저울 순서: 빈 도징 컵을 잠깐 내려놓거나 퍽스크린을 얹�
   const o = scale().sec(1).sec(1.5, 82).sec(1.5, 100).sec(1.8, 0).sec(1.5, 82); assert.equal(o.f.step, 'beans'); o.sec(1.8, 0); assert.equal(o.f.step, 'pf'); near(o.f.beans, 18);
   o.sec(1.5, 520).sec(1.5, 535); assert.equal(o.f.step, 'lift'); assert.ok(/^pf53/.test(o.ev[o.ev.length - 1])); o.sec(1.8, 0); assert.equal(o.f.step, 'glass'); o.sec(1.5, 82); assert.equal(o.f.step, 'glass'); o.sec(1.5, 0).sec(1.5, 160); assert.equal(o.f.step, 'ready');
 });
+// 저울이 영점 명령에 늦게 반응하는 것까지 흉내 낸다. act: [초, 올라간 무게]들, lag: 영점이 잡히기까지 걸리는 초
+const swap = (cups, lag, acts) => {
+  const f = new Follow({ dose: false, pf: false, cups }), log = []; let t = 0, on = 0, off = 0, due = null, ready = false;
+  for (const [sec, w] of acts) for (let i = 0; i < sec * 10; i++) {
+    t += 0.1; on = w; if (due && t >= due) { off = on; due = null; }
+    const raw = Math.round((on - off) * 10) / 10; let ev = null;
+    if (f.hold) { f.base(t, raw); if (!due && t >= f.done) { f.zeroed(); } } else ev = ready ? f.watch(t, raw) : f.feed(t, raw);
+    if (!ev) continue; log.push(ev.type === 'glass' ? Math.round(ev.g) : ev.type); ready = ev.type === 'glass'; if (f.hold) { due = t + lag; f.done = t + lag + 0.1; }
+  }
+  return { f, log, ready, zero: Math.round(on - off) };
+};
+ok('컵을 언제 바꿔 올려도 알아챈다', () => {
+  let n = 0; const miss = [];
+  for (const lag of [0.05, 0.3, 0.6, 0.9]) for (const other of [160, 205, 120, 400]) for (let gap = 0; gap <= 2; gap += 0.1) for (let first = 0.5; first <= 2; first += 0.1) {
+    const r = swap([], lag, [[1, 0], [first, 160], ...(gap ? [[gap, 0]] : []), [3.5, other]]), why = `반응 ${lag} · 첫 컵 ${first.toFixed(1)}초 · 빈 시간 ${gap.toFixed(1)}초 · ${other}g: ${r.log} 영점 ${r.zero}`;
+    if (gap === 0 && other === 160) continue; assert.ok(r.ready && r.zero === 0, why); n++; if (gap > 0.2 && Math.abs(r.f.glass - other) > 1) miss.push(why);
+  }
+  console.log('   바꿔 올린 경우', n, '· 무게를 놓친 경우', miss.length); assert.ok(miss.length / n < 0.01, miss.slice(0, 5).join('\n')); // 영점이 잡히는 바로 그 순간에 올린 컵은 눈금에 나타나지 않는다
+});
+ok('물을 채우다 몇 방울 떨어져도 컵을 바꾼 것으로 보지 않는다', () => { const r = swap([], 0.3, [[1, 0], [2, 160], [2, 166]]); assert.deepEqual(r.log, [160]); assert.equal(r.f.glass, 160); });
 const mine = { pfAll: true, pfs: [{ id: 'a', g: 502 }, { id: 'b', g: 530 }], cups: [{ id: 'd', g: 82, kind: 'dose' }, { id: 'x', g: 160, kind: 'drink' }, { id: 'y', g: 163, kind: 'drink' }] };
 ok('컵을 무게로 알아본다', () => {
   let last; const go = (use, ...w) => { const o = scale(use).sec(1); const t = o.f.toGlass.bind(o.f); o.f.toGlass = L => (last = t(L)); w.forEach(x => o.sec(1.8, x)); return o; };
