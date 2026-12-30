@@ -1,5 +1,5 @@
 import { Gear, supported, CMD } from './ble.js';
-import { Follow, grounds, nearest } from './follow.js';
+import { Follow, grounds, nearest, onset } from './follow.js';
 import { guideP, phase, analyze, measure, advise, diff, simulator, channeled } from './coach.js';
 import { mount, spark, at } from './chart.js';
 import { ask, context, parsePasted, embedded, toRecord } from './ai.js';
@@ -106,7 +106,7 @@ async function arm(sim) {
   if (sim) { const k = Math.max(0.6, Math.min(1.7, db.setup.grinderId === 'domus' ? 1 + (4.8 - db.setup.grind) * 0.5 : 1)); run.sim = simulator(db.setup.recipe, { seed: 1 + Math.floor(Math.random() * 9999), k, channelAt: Math.random() < 0.3 ? 18 : 0 }); run.now = { p: 0, f: 0, w: 0 }; run.simAt = now() + 1.6; }
   else await gear.tare();
   if (run.mode !== 'tare') return;
-  run.low = false; run.mode = 'ready'; strip();
+  run.low = false; run.pre = []; run.mode = 'ready'; strip();
 }
 // 지금 실제로 하고 있는 동작: 적시기, 가압, 유지
 function nowPhase(e, s) {
@@ -117,6 +117,11 @@ function nowPhase(e, s) {
   return run.held ? 'hold' : 'ramp';
 }
 function start() { run.held = false; run.mode = 'run'; run.t0 = now(); run.data = { t: [], p: [], f: [], w: [] }; run.cue = null; run.max = 0; run.quiet = null; run.simT = 0; strip(); }
+// 저절로 시작할 때는 압력이 오르기 시작한 때부터 센다
+function startBack() {
+  const list = run.pre, i = list.length ? onset(list) : -1; start(); if (i < 0) return;
+  run.t0 = list[i].t; for (const x of list.slice(i)) { const d = run.data; d.t.push(x.t - run.t0); d.p.push(x.p); d.f.push(x.f); d.w.push(x.w); }
+}
 function stop(endT) { run.mode = 'settle'; run.endT = endT; run.settleAt = now() + (readNow().w == null ? 0 : 3); beep(520); strip(); }
 function cancel() { if (run.follow) { run.follow = false; flow.waitGlass(); } run.mode = 'idle'; run.sim = null; run.data = null; awake(false); strip(); drawLive(); }
 
@@ -150,7 +155,8 @@ function tick() {
   if (run.mode === 'ready') {
     const auto = db.settings.auto || run.isSim;
     if (s.p != null ? s.p < 0.4 : true) run.low = true;
-    if (auto && run.low && (s.p != null ? s.p >= 0.5 : s.w != null && s.w > 0.8)) start();
+    if (auto && run.low && (s.p != null ? s.p >= 0.5 : s.w != null && s.w > 0.8)) startBack();
+    else if (s.p != null) { run.pre.push({ t, p: s.p, f: s.f, w: s.w }); while (t - run.pre[0].t > 8) run.pre.shift(); }
   }
   if (run.mode === 'run' || run.mode === 'settle') {
     const e = t - run.t0, d = run.data, r = db.setup.recipe;

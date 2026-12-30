@@ -90,7 +90,15 @@ ok('대화 속 제안을 코치 내역으로 옮긴다', () => {
 
 // 저울 순서: 실제 저울처럼 0.1초마다 무게를 넣는다. zero=true면 저울이 영점 명령을 따른다
 const coachMod = await import('../js/coach.js');
-const { Follow, grounds } = await import('../js/follow.js');
+const { Follow, grounds, onset } = await import('../js/follow.js');
+ok('압력이 오르기 시작한 때부터 시간 세기', () => {
+  const mk = f => { const l = []; for (let i = 0; ; i++) { const p = f(i / 10); l.push({ t: i / 10, p }); if (p >= 0.45 || i > 200) return l; } }, near = (l, want, tol = 0.25) => { const t = l[onset(l)].t; assert.ok(Math.abs(t - want) <= tol, `${t} ≠ ${want}`); };
+  near(mk(t => (t < 3 ? 0 : (t - 3) * 0.2)), 3.3, 0.35); // 천천히
+  near(mk(t => (t < 3 ? 0 : (t - 3) * 4)), 3); // 빠르게
+  near(mk(t => 0.05 + 0.03 * Math.sin(t * 9) + (t < 3 ? 0 : (t - 3) * 0.3)), 3.2, 0.35); // 흔들리는 센서
+  near(mk(t => (t < 1 ? 0 : t < 5 ? 0.25 : 0.25 + (t - 5) * 0.4)), 5, 0.35); // 살짝 눌린 채 기다린 시간은 빼기
+  assert.equal(onset([]), 0); assert.equal(onset([{ t: 0, p: 0.2 }]), 0);
+});
 const scale = (use, start = 0) => {
   const f = new Follow(use), o = { f, t: 0, on: 0, off: -start, ev: [], x: 1 };
   o.sec = (n, load = o.on, how = 'jump') => { const from = o.on, k = Math.round(n * 10);
