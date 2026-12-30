@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>플레어 샷 노트</title>
-<meta name="claude:search" content="플레어 58 수동 에스프레소 머신과 부쿠 저울·압력계를 위한 추출 기록 앱. 추출 중 압력을 큰 그래프로, 유량과 무게를 그 아래 실시간 그래프로 보여 주고 목표 곡선과 기준 샷을 겹쳐 준다. 추출 후 맛을 터치로 기록하면 다음 샷에서 바꿀 한 가지를 제안하고, 코치 화면에서 Claude와 대화할 수 있다. 흑백 바탕에 붉은 압력 곡선이 돋보이는 태블릿 가로 화면, 에스프레소 로그, espresso shot tracker, brew journal.">
+<meta name="claude:search" content="플레어 58 수동 에스프레소 머신과 부쿠 저울·압력계를 위한 추출 기록 앱. 준비할 때는 원두 무게와 분쇄도를, 추출할 때는 시간과 압력과 무게를 크게 보여 주고 기준 샷 곡선을 겹쳐 준다. 추출 후 맛을 터치로 기록하면 다음 샷에서 바꿀 한 가지를 제안하고, 코치 화면에서 Claude와 대화할 수 있다. 흑백 바탕에 붉은 압력 곡선이 돋보이는 태블릿 가로 화면, 에스프레소 로그, espresso shot tracker, brew journal.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" media="(prefers-color-scheme:light)" content="#ffffff">
 <meta name="theme-color" media="(prefers-color-scheme:dark)" content="#101113">
@@ -26,11 +26,22 @@
     <div class="stage">
       <header id="strip" class="strip">
         <div class="say"><h1 id="say">준비하기</h1><p id="sub"></p></div>
-        <output id="clock" class="clock" aria-label="추출 시간" hidden>0.0<small>초</small></output>
         <div class="acts" id="acts"></div>
       </header>
       <ol id="seq" class="seq" aria-label="저울 순서" hidden></ol>
-      <div class="plots" id="live"></div>
+      <div id="one" class="one" hidden>
+        <p class="name" id="one-name"></p>
+        <div class="big"><button type="button" id="one-less" aria-label="줄이기">−</button><output id="one-num"></output><button type="button" id="one-more" aria-label="늘리기">+</button></div>
+        <div class="meter" id="one-meter"><i></i></div>
+        <p id="one-note"></p>
+      </div>
+      <div id="last" class="last" hidden></div>
+      <div id="nums" class="nums" hidden>
+        <div><span>시간</span><output id="n-t"></output></div>
+        <div style="--c:var(--p)"><span class="lab">압력</span><output id="n-p"></output></div>
+        <div style="--c:var(--w)"><span class="lab">무게</span><output id="n-w"></output><div class="meter" id="n-meter"><i></i></div></div>
+      </div>
+      <div class="plots" id="live" hidden></div>
     </div>
     <aside id="setup" class="side" aria-label="이번 샷 설정"></aside>
   </section>

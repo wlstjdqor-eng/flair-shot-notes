@@ -72,13 +72,14 @@ const FIELDS = [
 ];
 export function diff(prev, cur) {
   if (!prev) return [];
+  const moved = ([n, g]) => (n === '도징' ? Math.abs(g(prev) - g(cur)) >= 0.3 : String(g(prev)) !== String(g(cur))); // 저울로 잰 0.1g 차이는 바꾼 것이 아니다
   // 둘 다 압력 기록이 있으면 설정이 아니라 실제로 한 추출을 견준다
   const A = measure(prev), B = measure(cur);
   if (A && B) {
     const did = [['프리인퓨전', 'piT', '초', 2], ['가압 시간', 'ramp', '초', 2], ['유지 압력', 'holdP', '바', 0.5], ['끝 압력', 'endP', '바', 0.8], ['추출량', 'yield', 'g', 2]];
-    return [...FIELDS.slice(0, 5).filter(([, g]) => String(g(prev)) !== String(g(cur))).map(([n, g, u = '']) => `${n} ${g(prev)}${u} → ${g(cur)}${u}`), ...did.filter(([, k, , min]) => A[k] != null && B[k] != null && Math.abs(A[k] - B[k]) >= min).map(([n, k, u]) => `${n} ${A[k]}${u} → ${B[k]}${u}`)];
+    return [...FIELDS.slice(0, 5).filter(moved).map(([n, g, u = '']) => `${n} ${g(prev)}${u} → ${g(cur)}${u}`), ...did.filter(([, k, , min]) => A[k] != null && B[k] != null && Math.abs(A[k] - B[k]) >= min).map(([n, k, u]) => `${n} ${A[k]}${u} → ${B[k]}${u}`)];
   }
-  return FIELDS.filter(([, g]) => String(g(prev)) !== String(g(cur))).map(([n, g, u = '']) => `${n} ${g(prev)}${u} → ${g(cur)}${u}`);
+  return FIELDS.filter(moved).map(([n, g, u = '']) => `${n} ${g(prev)}${u} → ${g(cur)}${u}`);
 }
 
 // history: 같은 원두·바스켓·그라인더로 이 샷보다 먼저 내린 샷, 최신순

@@ -46,7 +46,6 @@ function draw(el, o) {
     for (let t = 0; t <= o.xMax; t += 10) h += `<text x="${X(t)}" y="${H - 4}" text-anchor="middle">${t}초</text>`;
     if (k === 'p' && o.guide) { let g = ''; for (let t = 0; t <= Math.min(o.guideEnd || o.xMax, o.xMax); t += 0.25) g += (g ? 'L' : 'M') + X(t).toFixed(1) + ' ' + Y(o.guide(t)).toFixed(1); h += `<path d="${g}" fill="none" stroke="var(--mute)" stroke-width="1.5" stroke-dasharray="6 4"/>`; }
     if (k === 'w' && o.target) h += `<line x1="${L}" x2="${W - R}" y1="${Y(o.target)}" y2="${Y(o.target)}" stroke="var(--mute)" stroke-width="1.5" stroke-dasharray="6 4"/><text x="${L + 6}" y="${Y(o.target) - 6}">목표 ${o.target}g</text>`;
-    if (o.ghost && !(o.data && o.data.t.length)) h += area(o.ghost);
     if (o.ghost) h += `<path d="${path(o.ghost)}" fill="none" stroke="var(--ghost)" stroke-width="2.5" stroke-linejoin="round"/>`;
     if (o.data && o.data.t.length) {
       h += area(o.data);
@@ -58,8 +57,9 @@ function draw(el, o) {
     s.innerHTML = h;
   });
 }
-export function spark(d, end) {
-  const x = t => 2 + t / Math.max(30, end + 2) * 136, y = v => 54 - Math.min(10, v) / 10 * 50; let s = '', pen = false;
-  d.t.forEach((t, i) => { if (d.p[i] == null) { pen = false; return; } s += (pen ? 'L' : 'M') + x(t).toFixed(1) + ' ' + y(d.p[i]).toFixed(1); pen = true; });
-  return `<svg viewBox="0 0 140 56" aria-hidden="true"><path d="${s}" fill="none" stroke="var(--p)" stroke-width="2" stroke-linejoin="round"/></svg>`;
+export function spark(d, end, fill) {
+  const x = t => 2 + t / Math.max(30, end + 2) * 136, y = v => 54 - Math.min(10, v) / 10 * 50; let s = '', pen = false; const pts = [];
+  d.t.forEach((t, i) => { if (d.p[i] == null) { pen = false; return; } const q = x(t).toFixed(1) + ' ' + y(d.p[i]).toFixed(1); s += (pen ? 'L' : 'M') + q; pts.push(q); pen = true; });
+  const under = fill && pts.length > 1 ? `<defs><linearGradient id="spark" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="var(--p)" stop-opacity=".22"/><stop offset="1" stop-color="var(--p)" stop-opacity="0"/></linearGradient></defs><path d="M${pts.join('L')}L${pts[pts.length - 1].split(' ')[0]} 54L${pts[0].split(' ')[0]} 54z" fill="url(#spark)"/>` : '';
+  return `<svg viewBox="0 0 140 56"${fill ? ' preserveAspectRatio="none"' : ''} aria-hidden="true">${under}<path d="${s}" fill="none" stroke="var(--p)" stroke-width="${fill ? 3 : 2}" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>`;
 }
