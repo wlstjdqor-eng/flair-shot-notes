@@ -121,6 +121,10 @@ const coach = async () => {
   await p.evaluate(() => { location.hash = '#coach'; }); await p.click('[data-act=clear-chat]'); await p.evaluate(() => { location.hash = '#plan'; }); await p.click('[data-act=advice]'); await p.waitForSelector('.adv'); await p.click('.adv summary'); await p.screenshot({ path: `${out}/a2-list.png` });
   await p.click('.adv [data-act=set-advice]'); await p.waitForSelector('.changed'); await val('#s-water', '96', '내역에서 적용'); await val('#s-dose', '18', '내역에서 적용'); if (await p.evaluate(() => document.getElementById('dlg').open)) errs.push('창이 안 닫힘');
   await p.click('[data-act=advice]'); console.log('내역 버튼:', await p.textContent('.adv .btn')); await p.click('.adv [data-act=drop-advice]'); await val('#s-water', '94', '내역에서 취소'); await p.click('#dlg [data-act=close]');
+  // 받은 피드백은 대화를 지워도 기록에 남아 있다
+  await p.evaluate(() => { location.hash = '#log'; }); await p.waitForSelector('#view-log:not([hidden]) .fb'); const fb = p.locator('#view-log li', { has: p.locator('.fb i', { hasText: '코치' }) }), one = await fb.locator('.fb').allTextContents();
+  if (one.length !== 1 || one[0] !== '코치물 온도 94℃ → 96℃ 30초에 42g이라 시간은 괜찮아요. <b>물</b>을 조금 낮춰 볼게요.') errs.push('목록의 피드백: ' + JSON.stringify(one)); await p.screenshot({ path: `${out}/a3-log.png` });
+  await fb.locator('a').click(); await p.waitForSelector('#view-shot:not([hidden]) .said'); const told = await p.locator('.said').allInnerTexts(); if (told.length !== 1 || !told[0].includes('물 온도 94℃ → 96℃') || !told[0].includes('<b>물</b>을 조금')) errs.push('샷 화면의 피드백: ' + JSON.stringify(told)); if ((await p.textContent('#next')).trim()) errs.push('코치와 다른 제안이 함께 보임');
   // 코치 창으로 묻고 한 번에 적용하기
   await p.evaluate(() => { location.hash = '#coach'; window.__deny = true; }); await p.waitForTimeout(200); await p.click('.mic'); await p.waitForTimeout(200); if (await p.locator('.mic').count()) errs.push('안 되는 마이크가 남음');
   await p.evaluate(() => { location.hash = '#log'; }); await p.click('#view-log .shots a'); await p.waitForSelector('[data-act=talk]'); await p.screenshot({ path: `${out}/r0-shot.png` });

@@ -11,7 +11,7 @@ import { ask, context, parsePasted, embedded, toRecord } from './ai.js';
 import { NOTES, ASKS, WORDS, encode } from './code.js';
 import { ORIGINS, OTHER, groupBeans, guessOrigin } from './beans.js';
 import { COACH, shotIn, readAnswer, welcome, start as startRelay } from './relay.js';
-import { db, load, save, broken, changed as storeChanged, peek, dump, restore, keepRaw, uid, localDate } from './store.js';
+import { db, load, save, broken, changed as storeChanged, peek, dump, restore, keepRaw, noteShots, uid, localDate } from './store.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -294,7 +294,7 @@ function renderPlan() {
   <details id="more"${openMore ? ' open' : ''}><summary>압력 곡선 바꾸기</summary><div class="lines">${stepper('piP', '적시기 압력', 0.5, '바')}${stepper('piT', '적시기 시간', 1, '초')}${stepper('ramp', '가압 시간', 1, '초')}${stepper('holdP', '유지 압력', 0.5, '바')}${stepper('endP', '끝 압력', 0.5, '바')}${stepper('total', '예상 시간', 1, '초')}
   <label class="check">추출할 때 기준 샷 겹쳐 보기<input type="checkbox" id="s-ghost" data-set="ghost"${db.settings.ghost ? ' checked' : ''}></label>${wide ? `<label class="check">32mm 종이필터<input type="checkbox" id="s-paper" data-set="paper"${su.paper ? ' checked' : ''}></label>` : ''}</div>
   <div class="acts2"><button type="button" class="link" data-act="save-recipe">새 레시피로 저장</button>${by(db.recipes, r.id) && !by(RECIPES, r.id) ? '<button type="button" class="link" data-act="del-recipe">이 레시피 삭제</button>' : ''}</div></details>
-  ${l.length ? `<h3 class="day"><b>이 원두로 내린 샷</b></h3>${tasteMap(l)}<ul class="shots">${l.slice(0, 6).map(s => shotRow(s, [dayName(s.at), new Set(l.map(x => x.setup.basketId)).size > 1 && basketOf(s.setup.basketId).name])).join('')}</ul>${l.length > 6 ? `<button type="button" class="link" data-act="bean-log" data-id="${esc(su.beanId)}">샷 ${l.length}개 모두 보기</button>` : ''}` : ''}`;
+  ${l.length ? `<h3 class="day"><b>이 원두로 내린 샷</b></h3>${tasteMap(l)}<ul class="shots">${l.slice(0, 6).map(s => shotRow(s, dayName(s.at), [new Set(l.map(x => x.setup.basketId)).size > 1 && basketOf(s.setup.basketId).name])).join('')}</ul>${l.length > 6 ? `<button type="button" class="link" data-act="bean-log" data-id="${esc(su.beanId)}">샷 ${l.length}개 모두 보기</button>` : ''}` : ''}`;
   $('more').addEventListener('toggle', e => (openMore = e.target.open)); planLive();
 }
 // 값이 바뀔 때마다 고쳐 쓰는 부분. 누르고 있는 단추와 적고 있는 칸은 새로 그리지 않는다
@@ -475,8 +475,16 @@ function tasteMap(list) {
     ${[-2, -1, 0, 1, 2].map(y => `<div class="r${y === 0 ? ' mid' : ''}"><span>${{ '-2': '신맛', 0: '딱 좋음', 2: '쓴맛' }[y] || ''}</span>${cols.map(x => cell(x, y)).join('')}</div>`).join('')}
     <div class="r foot"><span></span>${cols.map((x, i) => `<div>${i === 0 ? `<small>${fine ? '곱게' : '굵게'}</small>` : i === cols.length - 1 ? `<small>${fine ? '굵게' : '곱게'}</small>` : ''}<b>${esc(x)}</b></div>`).join('')}</div></div></section>`;
 }
-// 샷 한 줄. subs: 분쇄도 아래에 적을 것들, pick: 편집 중이면 고른 샷들
-const shotRow = (s, subs, pick) => { const T = s.taste || {}; return `<li><a href="#shot/${esc(s.id)}" data-id="${esc(s.id)}"${pick ? ` role="checkbox" aria-checked="${pick.has(s.id)}"` : ''}>${pick ? '<i class="tick"></i>' : ''}${spark(s.data, s.endT)}<div><b>분쇄도 ${esc(s.setup.grind)}</b>${tags(s)}<span>${esc(subs.filter(Boolean).join(' · '))}</span></div><div class="num">${Math.round(s.endT)}초 · ${n1(s.finalW)}g</div><div>${esc(tasteWord(T))}</div><div class="score" aria-label="총점">${T.overall != null ? T.overall : '–'}</div></a></li>`; };
+// 한 줄로 줄인 평가와 피드백. 피드백은 코치에게 받은 것, 없으면 앱이 제안한 다음 한 가지
+const tasteSum = T => [tasteWord(T), T.body && BODY[T.body + 2], T.aroma != null && `향 ${T.aroma}점`, T.notes && T.notes.join(', ')].filter(x => x && x !== '–').join(' · ') || '–';
+const advised = n => (n.title ? `${n.title.replace(/ 바꾸기$/, '')} ${n.detail}` : '');
+const feedback = s => once('fb ' + s.id, () => { const [n] = s.coach || []; if (n) return ['코치', advised(n), n.text]; const x = rated(s) && how.lesson(db, s); return x && !x.wait && !x.good ? ['제안', x.title, x.detail] : null; });
+function summary(s) {
+  const T = s.taste || {}, f = feedback(s), memo = (T.memo || '').trim();
+  return `<div class="sum"><p>${esc(tasteSum(T))}</p>${memo ? `<p class="memo">${esc(memo)}</p>` : ''}${f ? `<p class="fb"><i>${f[0]}</i>${f[1] ? `<b>${esc(f[1])}</b> ` : ''}${esc(f[2])}</p>` : ''}</div>`;
+}
+// 샷 한 줄. subs: 시간과 추출량 아래에 적을 것들, pick: 편집 중이면 고른 샷들
+const shotRow = (s, at, subs, pick) => { const T = s.taste || {}, more = subs.filter(Boolean).join(' · '); return `<li><a href="#shot/${esc(s.id)}" data-id="${esc(s.id)}"${pick ? ` role="checkbox" aria-checked="${pick.has(s.id)}"` : ''}>${pick ? '<i class="tick"></i>' : ''}${spark(s.data, s.endT)}<div class="what"><b>분쇄도 ${esc(s.setup.grind)}</b>${tags(s)}<span class="num">${esc(at)} · ${Math.round(s.endT)}초 · ${n1(s.finalW)}g</span>${more ? `<span>${esc(more)}</span>` : ''}</div>${summary(s)}<div class="score" aria-label="총점">${T.overall != null ? T.overall : '–'}</div></a></li>`; };
 // 기록 화면에 보이는 샷. 원두나 점수로 걸러 볼 수 있다
 const usedBeans = () => once('usedBeans', () => { const seen = [...new Set(latest().map(s => s.setup.beanId))]; return seen.map(id => by(db.beans, id)).filter(Boolean); });
 const logBean = () => latest().filter(s => !filter.bean || s.setup.beanId === filter.bean), logList = () => logBean().filter(s => !filter.good || (s.taste && s.taste.overall >= 4));
@@ -489,7 +497,7 @@ function renderLog() {
   for (const s of page) {
     const d = dayName(s.at), b = s.setup.beanId, name = used.length > 1 && !filter.bean ? beanName(b) : '';
     if (d !== day || (name && b !== bean)) { html += `${html ? '</ul>' : ''}<h3 class="day">${d !== day ? `<b>${d}</b>` : ''}${name ? `<span>${esc(name)}</span>` : ''}</h3><ul class="shots${picked ? ' picking' : ''}">`; day = d; bean = b; }
-    html += shotRow(s, [clock(s.at), baskets && basketOf(s.setup.basketId).name, grinders && grinderOf(s.setup.grinderId).name], picked);
+    html += shotRow(s, clock(s.at), [baskets && basketOf(s.setup.basketId).name, grinders && grinderOf(s.setup.grinderId).name], picked);
   }
   $('view-log').innerHTML = `<div class="top"><h2>${picked ? (picked.size ? `${picked.size}개 선택` : '지울 샷을 고르세요') : '기록'}</h2>${picked ? `<button class="btn" data-act="pick-all">${picked.size === page.length ? '선택 해제' : '모두 선택'}</button><button class="btn danger" data-act="pick-del"${picked.size ? '' : ' disabled'}>삭제</button><button class="btn main" data-act="pick">완료</button>` : pool.length ? '<button class="btn" data-act="pick">편집</button>' : ''}</div>
   ${picked ? '' : `${chips ? `<div class="chips filters">${chip('good', '4점 이상', filter.good)}${used.length > 1 ? used.map(b => chip(b.id, b.name, filter.bean === b.id)).join('') : ''}</div>` : ''}${dueText()}${filter.bean || used.length === 1 ? tasteMap(logBean()) : ''}`}
@@ -535,6 +543,7 @@ function renderShot() {
     <fieldset><legend>총점</legend>${seg('overall', [1, 2, 3, 4, 5], 1, true)}</fieldset>
     <fieldset><legend>맛</legend>${seg('balance', BAL, -2)}</fieldset>
     <fieldset><legend>물총</legend>${seg('spurt', SPURT, 0)}</fieldset>
+    ${(s.coach || []).map(n => `<section class="said"><h4>코치</h4>${n.title ? `<b>${esc(advised(n))}</b>` : ''}<p>${esc(n.text)}</p></section>`).join('')}
     <details id="taste-more"${openTaste || T.memo || (T.notes || []).length ? ' open' : ''}><summary>더 적기</summary><div class="deep">
     <fieldset><legend>향이 터지는 정도</legend>${seg('aroma', [1, 2, 3, 4, 5], 1, true)}</fieldset>
     <fieldset><legend>농도</legend>${seg('body', BODY, -2)}</fieldset>
@@ -580,7 +589,7 @@ function drawShot() {
 // 맛을 적으면 다음에 바꿀 한 가지가 정해진다. 마지막 샷이면 다음 샷에 저절로 들어간다
 function renderNext() {
   const s = by(db.shots, shotId), x = how.lesson(db, s);
-  $('next').innerHTML = x.wait ? '' : `<div class="next"><small>다음 샷</small><b>${esc(x.title)}</b>${x.detail ? `<span>${esc(x.detail)}</span>` : ''}</div>`;
+  $('next').innerHTML = x.wait || ((s.coach || [])[0] || {}).title ? '' : `<div class="next"><small>다음 샷</small><b>${esc(x.title)}</b>${x.detail ? `<span>${esc(x.detail)}</span>` : ''}</div>`;
 }
 const goTo = h => { if (location.hash === h) route(); else location.hash = h; };
 // 이미 잰 무게는 원두나 내리는 법을 바꿔도 이어 간다
@@ -696,7 +705,7 @@ const say = m => { db.chat.push({ at: Date.now(), ...m }); if (db.chat.length > 
 function addAnswer(r, s, q) {
   const a = toRecord(uid(), Date.now(), q || '', r, s || { setup: fromShot({ setup: db.setup, recipe: db.setup.recipe }), recipe: db.setup.recipe });
   if (a) { db.advice = [a, ...(db.advice || [])].slice(0, 40); }
-  say({ role: 'assistant', text: r.text, change: r.change, shotId: s && s.id, adviceId: a ? a.id : undefined });
+  say({ role: 'assistant', text: r.text, change: r.change, shotId: s && s.id, adviceId: a ? a.id : undefined }); noteShots(db);
 }
 function takeAnswer(raw) {
   try {
@@ -752,7 +761,7 @@ function syncTabs() {
     const now = db.setup.changed && db.setup.changed.adviceId;
     if (now && now !== was && view !== 'plan') { location.hash = '#plan'; toast('코치 제안대로 맞췄어요.'); } else route();
   }
-  else { const x = peek(); if (x && x.chat) { db.chat = x.chat; db.advice = x.advice || []; } }
+  else { const x = peek(); if (x && x.chat) { db.chat = x.chat; db.advice = x.advice || []; noteShots(db); } }
 }
 window.addEventListener('storage', syncTabs);
 // 코치 창이 분석할 때마다 쌓이지 않게 앞서 연 창을 기억해 닫는다. 브라우저가 막으면 그대로 남는다
@@ -868,7 +877,7 @@ async function connect(any) {
 /* ───── 입력 처리 ───── */
 const acts = {
   plan: () => send(PLAN), 'ask-again': () => { const m = db.chat[db.chat.length - 1]; if (!m || m.role !== 'user') return renderCoach(); if (by(db.shots, m.shotId)) talkId = m.shotId; send(m.text); }, 'drop-here': () => { dropChange(); renderCoach(); }, 'stop-ask': () => busy && busy.abort(), mic: toggleMic,
-  'clear-chat': () => { if (busy) busy.abort(); const old = db.chat; db.chat = []; chatErr = ''; persist(); renderCoach(); toast('대화를 지웠어요.', () => { db.chat = old; persist(); if (view === 'coach') renderCoach(); }); },
+  'clear-chat': () => { if (busy) busy.abort(); const old = db.chat; db.chat = []; chatErr = ''; persist(); renderCoach(); toast('대화를 지웠어요. 받은 피드백은 기록에 남아 있어요.', () => { db.chat = old; persist(); if (view === 'coach') renderCoach(); }); },
   'set-advice': el => { const a = by(db.advice, el.dataset.id); if (!a) return; $('dlg').close(); useShot(a.base, a); toast('코치 제안대로 맞췄어요.'); },
   advice: openAdvice, 'drop-change': dropChange, 'drop-advice': () => { dropChange(); openAdvice(); }, 'go-coach': () => { $('dlg').close(); location.hash = '#coach'; },
   'tab-close': () => { window.close(); setTimeout(() => toast('이 탭은 직접 닫아 주세요. 원래 탭에 이미 반영돼 있어요.'), 300); },

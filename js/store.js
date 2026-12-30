@@ -1,13 +1,14 @@
 // 이 기기 안에만 저장 (localStorage). 백업은 글자로 내보내고 다시 붙여 넣는다.
 import { RECIPES, simShot } from './coach.js';
 import { toRecord } from './ai.js';
+import { ASKS } from './code.js';
 const KEY = 'flair-shot-notes-1', RAW = 'flair-shot-notes-raw';
 const day = 864e5;
 export const localDate = (ms = Date.now()) => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
 function seed() {
   const s = {
-    v: 1, scale: 4,
+    v: 1, scale: 5,
     settings: { beep: true, look: 'auto', auto: true, drip: 1.6, ghost: true },
     grinders: [{ id: 'domus', name: 'WPM 도무스', step: 0.2, finer: 'down' }, { id: 'c40', name: '코만단테 C40', step: 1, finer: 'down' }],
     baskets: [{ id: 'convex', name: '아이카페 가변직경 18g', convex: true }, { id: 'flat', name: '일반 18g' }],
@@ -29,7 +30,27 @@ export function migrate(x) {
   if (x.scale < 2) toFlatBasket(x);
   if (x.scale < 3) toDegrees(x);
   if (x.scale < 4) toAdviceList(x);
+  if (x.scale < 5) toShotNotes(x);
   return x;
+}
+// 코치의 답을 그 샷에도 적어 둔다(s.coach, 최신순). 대화를 지우거나 오래된 말이 밀려나도 기록에서 볼 수 있다. 여러 번 불러도 같은 답은 한 번만 적는다
+const note = (s, n) => { const l = s.coach || []; if (n.text && !l.some(y => y.text === n.text)) s.coach = [n, ...l].sort((a, b) => b.at - a.at).slice(0, 5); };
+export function noteShots(x) {
+  let q = null; // 바로 앞의 질문
+  for (const m of x.chat || []) {
+    if (m.role === 'user') { q = m.text; continue; }
+    const s = x.shots.find(y => y.id === m.shotId), a = (x.advice || []).find(y => y.id === m.adviceId); if (!s || q === ASKS[5]) continue; // 앞으로의 계획은 샷 하나의 이야기가 아니다
+    note(s, { at: m.at ?? (a ? a.at : s.at), text: m.text, ...(a ? { title: a.title, detail: a.detail } : {}) });
+  }
+}
+// 예전에 받은 답을 샷에 옮긴다. 대화를 지워 코치 내역에만 남은 것은 그때 설정이 똑같은 샷을 찾아 붙인다
+function toShotNotes(x) {
+  noteShots(x); const KEYS = ['beanId', 'basketId', 'grinderId', 'grind', 'dose', 'water', 'preheat'];
+  for (const a of x.advice || []) {
+    if (a.q === ASKS[5] || x.shots.some(s => (s.coach || []).some(n => n.text === a.text))) continue;
+    const s = x.shots.filter(s => s.at <= a.at && KEYS.every(k => s.setup[k] === a.base.setup[k])).sort((a, b) => b.at - a.at)[0]; if (s) note(s, { at: a.at, text: a.text, title: a.title, detail: a.detail });
+  }
+  x.scale = 5;
 }
 // 대화 속 제안을 코치 내역으로 옮긴다
 function toAdviceList(x) {

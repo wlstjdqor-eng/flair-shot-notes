@@ -124,6 +124,15 @@ ok('대화 속 제안을 코치 내역으로 옮긴다', () => {
   const d = store.migrate(o); assert.equal(d.advice.length, 1); assert.deepEqual([d.advice[0].q, d.advice[0].apply, d.advice[0].base.recipe.holdP, d.chat[1].adviceId], ['시어요', { setup: { water: 96 } }, 6, d.advice[0].id]);
 });
 
+ok('코치의 답을 샷에도 적어 둔다', () => {
+  const o = JSON.parse(store.dump()), PLAN = cd.ASKS[5], base = id => { const s = o.shots.find(s => s.id === id); return { setup: { ...s.setup }, recipe: { ...s.recipe } }; }, now = Date.now(); o.scale = 4; o.shots.forEach(s => delete s.coach);
+  o.advice = [{ id: 'A', at: now, q: '시어요', text: '물을 올려요', title: '물 온도 바꾸기', detail: '90℃ → 94℃', apply: {}, base: base('ex-2') }, { id: 'B', at: now, q: '', text: '대화를 지운 답', title: '분쇄도 바꾸기', detail: '5.2 → 5', apply: {}, base: base('ex-3') }];
+  o.chat = [{ role: 'user', text: '시어요', shotId: 'ex-2' }, { role: 'assistant', text: '물을 올려요', shotId: 'ex-2', adviceId: 'A' }, { role: 'user', text: '왜요?', shotId: 'ex-2' }, { role: 'assistant', text: '그대로 좋아요', shotId: 'ex-2', at: now + 5 }, { role: 'user', text: PLAN, shotId: 'ex-1' }, { role: 'assistant', text: '긴 계획', shotId: 'ex-1' }, { role: 'assistant', text: 'x', shotId: '지운샷' }];
+  const d = store.migrate(o), of = id => (d.shots.find(s => s.id === id).coach || []).map(n => [n.text, n.title, n.detail]);
+  assert.equal(d.scale, 5); assert.deepEqual(of('ex-2'), [['그대로 좋아요', undefined, undefined], ['물을 올려요', '물 온도 바꾸기', '90℃ → 94℃']]); assert.deepEqual(of('ex-3'), [['대화를 지운 답', '분쇄도 바꾸기', '5.2 → 5']]); assert.deepEqual(of('ex-1'), []);
+  const was = JSON.stringify(d.shots); store.noteShots(d); d.chat = []; store.noteShots(d); assert.equal(JSON.stringify(d.shots), was); // 다시 불러도, 대화를 지워도 그대로
+});
+
 const coachMod = await import('../js/coach.js');
 const { Follow, grounds } = await import('../js/follow.js'), { Recorder, onset } = await import('../js/record.js'), { Zero } = await import('../js/zero.js'), { Shadow } = await import('../tools/replay.mjs'), { walk } = await import('./steps.mjs');
 ok('압력이 오르기 시작한 때부터 시간 세기', () => {
