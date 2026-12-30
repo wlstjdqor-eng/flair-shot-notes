@@ -1,4 +1,5 @@
 import { Gear, supported, CMD } from './ble.js';
+import { Beat } from './beat.js';
 import { Zero } from './zero.js';
 import { Follow, grounds, nearest } from './follow.js';
 import { Recorder } from './record.js';
@@ -147,7 +148,7 @@ async function stayOn() {
 addEventListener('pointerdown', () => (used = now()), { capture: true, passive: true });
 
 // 저울 눈금에서 앱의 0을 뺀 무게
-const zero = new Zero(db.settings.quick === true), net = s => (s.w == null ? s : { ...s, w: zero.w }); let link = null;
+const zero = new Zero(db.settings.quick === true), beat = new Beat(), net = s => (s.w == null ? s : { ...s, w: zero.w }); let link = null;
 const tare = () => { zero.set(); if (zero.expect(now())) { trace.tap('tare'); gear.tare(); } };
 function readNow() { return run.sim ? run.now || { p: 0, f: 0, w: 0 } : net(gear.read()); }
 const anyLive = () => gear.live('scale') || gear.live('em');
@@ -177,21 +178,26 @@ function finish() {
   keep();
 }
 
-let last = now(), beat = 0, toldMiss = false;
+// 저울이 보낸 값 하나로 앱의 0을 맞추고 순서를 따라간다. 추출을 기다리다가 컵이 바뀌었으면 true
+function weigh(t, x) {
+  const w = x == null ? null : zero.feed(t, x, flow.empty); if (zero.moved) { zero.moved = false; flow.relink(); } if (zero.rough) { zero.rough = false; flow.unsure(t); } flow.late = zero.lost(t);
+  if (rec.mode === 'idle' && following()) { const ev = view === 'brew' && !$('dlg').open ? flow.feed(t, w) : void flow.idle(t, w); if (ev) onFlow(ev); return false; }
+  const ev = run.follow && rec.mode === 'ready' ? flow.watch(t, w) : null; if (!ev) return false;
+  if (ev.type !== 'glass') { const { step } = flow; cancel(); flow.go(step); } if (ev.type !== 'gone') onFlow(ev); return true;
+}
+let last = now(), turn = 0, toldMiss = false;
 function tick() {
   const t = now(), dt = Math.min(0.5, t - last); last = t;
   if (run.sim && (rec.mode === 'run' || rec.mode === 'settle' || (rec.mode === 'ready' && t > run.simAt))) for (let left = dt; left > 0.001; left -= 0.05) run.now = run.sim(Math.min(0.05, left));
-  if (++beat % 10 === 0) { stayOn(); if (!document.hidden) { gear.pulse(); if (beat % 100 === 0) gear.look(); } }
-  if (link !== gear.scale.since) { link = gear.scale.since; zero.relink(); trace.tap('relink'); }
-  const fresh = gear.read(800); if (fresh.w != null) zero.feed(t, fresh.w, flow.empty); if (zero.moved) { zero.moved = false; flow.relink(); } if (zero.rough) { zero.rough = false; flow.unsure(t); } flow.late = zero.lost(t);
+  if (++turn % 10 === 0) { stayOn(); if (!document.hidden) { gear.pulse(); if (turn % 100 === 0) gear.look(); } }
+  if (link !== gear.scale.since) { link = gear.scale.since; zero.relink(); beat.reset(); trace.tap('relink'); }
+  const fresh = gear.read(800), beats = beat.take(t, gear.fetch()); let moved = false; for (const [at, x] of fresh.w == null ? [[t, null]] : beats) moved = weigh(at, x) || moved;
   const s = readNow(); if (s.p > 0.5) used = t;
   if (zero.quick !== (db.settings.quick === true)) { db.settings.quick = zero.quick; persist(); } // 저울이 영점 명령에 어떻게 답하는지 배워 둔다
   if (zero.missed && !toldMiss) { toldMiss = true; toast('저울을 일반 무게 모드로 바꿔 주세요. 영점은 앱이 대신 맞췄어요.'); }
-  if (rec.mode === 'idle' && following()) {
-    const ev = view === 'brew' && !$('dlg').open ? flow.feed(t, s.w) : void flow.idle(t, s.w); if (ev) onFlow(ev);
-  } else if (run.follow && rec.mode === 'ready') { const ev = flow.watch(t, s.w); if (ev && ev.type !== 'glass') { const { step } = flow; cancel(); flow.go(step); if (ev.type === 'beans') onFlow(ev); return strip(); } if (ev) return onFlow(ev); }
-
-  const r = db.setup.recipe, raw = run.sim ? s : net(fresh); if (!run.sim && anyLive()) trace.add(t, fresh, rec.mode !== 'idle' ? rec.mode : !following() ? 'idle' : (view === 'brew' ? '' : '-') + flow.step);
+  if (!run.sim && anyLive()) trace.add(t, fresh, rec.mode !== 'idle' ? rec.mode : !following() ? 'idle' : (view === 'brew' ? '' : '-') + flow.step, beats);
+  if (moved) return strip();
+  const r = db.setup.recipe, raw = run.sim ? s : { ...net(fresh), old: t - beat.got };
   const ev = rec.feed(t, raw, { auto: db.settings.auto || run.isSim, goal: r.yield }); // 신호가 끊기면 화면에는 잠깐 남겨 두지만 옛 값을 적지는 않는다
   if (ev === 'caught') { run.isSim = false; if (following() && flow.begun()) { if (flow.pf == null) delete got.pf; know(); } rec.begin(t); if (view !== 'brew') location.hash = '#brew'; } // 준비를 안 했어도 레버를 내리면 적는다
   if (ev === 'caught' || ev === 'start') started();
@@ -757,7 +763,7 @@ function renderGear(soft) {
   ${head('내 도구')}
   ${flowOn && su.seqPf !== false ? row('pf', '포터필터와 바스켓', knownText(), `<p class="tip">퍽스크린은 빼고 재세요.</p>${kitRows('pf')}<p class="tip" id="why-basket"${db.baskets.every(b => b.g) ? ' hidden' : ''}>바스켓 무게도 재 두면 바꿔 끼워도 알아봐요.</p>${kitRows('baskets')}`, 'known') : ''}
   ${flowOn ? row('cups', '컵', kit().cups.length ? kit().cups.length + '개' : '등록 전', `<p class="tip">컵을 저울에 올리고 추가를 누르세요.</p>${kitRows('cups')}`) : ''}
-  ${row('grind', '그라인더 한 단계', g ? esc(g.step) : '', db.grinders.map((g, i) => `<div class="kit g"><span>${esc(g.name)}</span><input id="g-step-${i}" aria-label="${esc(g.name)} 한 단계" data-grinder="${i}" data-k="step" type="number" inputmode="decimal" step="any" min="0.01" value="${esc(g.step)}"><select id="g-finer-${i}" aria-label="곱게 가는 방향" data-grinder="${i}" data-k="finer">${opts([['down', '작을수록 고움'], ['up', '클수록 고움']], g.finer)}</select></div>`).join(''))}
+  ${row('grind', '그라인더 한 단계', g ? esc(g.step) : '', db.grinders.map((g, i) => `<div class="kit g"><span>${esc(g.name)}</span><input id="g-step-${i}" aria-label="${esc(g.name)} 한 단계" data-grinder="${i}" data-k="step" type="number" inputmode="decimal" step="any" min="0.01" value="${esc(g.step)}"><select id="g-finer-${i}" aria-label="곱게 가는 방향" data-grinder="${i}" data-k="finer">${opts([['down', '작을수록 고움'], ['up', '클수록 고움']], g.finer)}</select></div>`).join(''), 'grind-now')}
   ${head('추출')}
   ${sw('저울 순서 따라가기', 'data-seq="follow"', on('follow'))}${flowOn ? sw('원두 재기', 'data-seq="seqDose"', on('seqDose'), true) + sw('포터필터 재기', 'data-seq="seqPf"', on('seqPf'), true) : ''}
   ${sw('압력이 오르면 자동 시작', 'id="o-auto" data-opt="auto"', su.auto ? ' checked' : '')}${sw('소리로 알림', 'id="o-beep" data-opt="beep"', su.beep ? ' checked' : '')}
@@ -875,7 +881,7 @@ document.addEventListener('change', e => {
   const el = e.target, d = el.dataset;
   if (el.id === 'restore-file') { const f = el.files[0]; if (f) f.text().then(bring, () => toast('파일을 읽을 수 없어요.')); el.value = ''; return; }
   if (d.set) setSetup(d.set, el);
-  else if (d.grinder) { const g = db.grinders[+d.grinder]; if (d.k === 'step') { const v = parseFloat(el.value); if (v > 0) g.step = v; else el.value = g.step; } else g.finer = el.value; persist(); }
+  else if (d.grinder) { const g = db.grinders[+d.grinder]; if (d.k === 'step') { const v = parseFloat(el.value); if (v > 0) g.step = v; else el.value = g.step; $('grind-now').textContent = db.grinders[0].step; } else g.finer = el.value; persist(); }
   else if (d.seq) { db.settings[d.seq] = el.checked; flowUse(); flow.reset(); got = {}; persist(); renderGear(); }
   else if (d.kit) { const x = listOf(d.kit)[+d.i]; if (d.k === 'g') { const v = parseFloat(el.value); x.g = v >= LEAST[d.kit] && v < 3000 ? r1(v) : null; el.value = x.g || ''; } else x[d.k] = d.k === 'basketId' ? el.value : el.value.trim() || x[d.k]; flowUse(); persist(); if ($('known')) { $('known').textContent = knownText(); $('why-basket').hidden = db.baskets.every(b => b.g); } }
   else if (d.opt) { if (el.type === 'checkbox') db.settings[d.opt] = el.checked; else if (d.opt === 'look') { db.settings.look = el.value; look(); } else { const v = parseFloat(el.value); if (v >= 0 && v <= 10) db.settings.drip = v; else el.value = db.settings.drip; } persist(); }

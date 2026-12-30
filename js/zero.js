@@ -24,7 +24,7 @@ export class Zero {
   feed(t, raw, bare = null) {
     if (raw == null) return null;
     if (this.was !== null) { this.moved = Math.abs(raw - this.was) > 1.5; if (this.moved) this.at = 0; this.was = null; }
-    const { list, due, fall } = this, last = list[list.length - 1], bottom = bare == null ? null : bare + this.at; list.push([t, raw]); while (t - list[0][0] > 0.6) list.shift();
+    const { list, due, fall } = this, last = list[list.length - 1], bottom = bare == null ? null : bare + this.at; list.push([t, raw]); while (t - list[0][0] > Math.max(0.6, 4.6 * Math.min(0.3, (list[1] || [t])[0] - list[0][0]))) list.shift(); // 뜸하게 보내는 저울이어도 다섯 개쯤은 두고 본다
     if (fall && fall.press) { if (Math.abs(raw) <= 2) this.land(); this.fall = null; return (this.w = raw - this.at); } // 0에 머물러야 한다. 지나가던 것이면 아니다
     const p = this.past; if (p && t - p.now > 2.5) this.past = null;
     else if (p && Math.abs(raw - p.bottom) <= 1 && Math.abs(last[1] - p.bottom) <= 1 && bottom != null && Math.abs(bottom - p.bottom) > 5) { this.at = p.at; this.due = { t: p.t, left: 1, bottom: p.bottom }; this.fall = this.past = null; this.rough = true; return (this.w = raw - this.at); } // 예전 0에서의 빈 저울 눈금에 그대로 멈췄다. 0이 된 줄 알았던 것은 지나가던 것이다
@@ -60,7 +60,7 @@ export class Zero {
   }
   // 돌아가기 직전의 무게. 가만히 있었거나 붓는 중이었으면 그 빠르기로 반 걸음 더 간다. rough: 물건을 옮기는 중이라 짐작일 뿐이다
   brink(t) {
-    const l = this.list.slice(0, -1).filter(x => t - x[0] < 0.5), n = l.length, [t1, last] = l[n - 1] || this.list[0]; if (n < 3) return { from: last, hold: last, rough: false };
+    const span = Math.max(0.5, 3.6 * Math.min(0.3, (t - this.list[0][0]) / (this.list.length - 1))), l = this.list.slice(0, -1).filter(x => t - x[0] < span), n = l.length, [t1, last] = l[n - 1] || this.list[0]; if (n < 3) return { from: last, hold: last, rough: false };
     const rates = []; for (let i = 1; i < n - 1; i++) rates.push((l[i][1] - l[i - 1][1]) / Math.max(0.05, l[i][0] - l[i - 1][0]));
     const rate = rates.sort((a, b) => a - b)[rates.length >> 1], [t0, prev] = l[n - 2], guess = prev + rate * (t1 - t0), half = Math.abs(rate) < 1 ? 0 : rate / 2;
     if (Math.abs(rate) >= 20 || Math.abs(last - guess) > 3 && Math.abs(last) >= Math.abs(guess)) {

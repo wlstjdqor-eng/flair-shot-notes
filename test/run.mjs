@@ -180,11 +180,12 @@ ok('추출 기록: 레시피, 흐름, 센서, 건드림을 바꿔 가며', () =>
 });
 // 저울 하나와 그것을 따라가는 앱(화면만 없다). 실제처럼 0.1초마다 눈금을 넣고, 물건은 두 번에 걸쳐 실리며, 저울은 영점 명령을 lag초 뒤에 듣는다
 const scale = (use, { start = 0, lag = 0.2 } = {}) => {
-  const o = { t: 0, on: 0, off: -start, ev: [], x: 1, due: null }, app = o.app = new Shadow({ use, send: t => { if (app.zero.expect(t)) o.due = t + lag; } }), f = o.f = app.flow;
+  const o = { t: 0, on: 0, off: -start, ev: [], x: 1, due: null }, app = o.app = new Shadow({ use, send: t => { if (app.zero.expect(t)) o.due = t + lag; } }), f = o.f = app.flow, { event } = app;
+  app.event = (ev, t) => { o.ev.push(ev.type + (ev.g ?? ev.total ?? '')); event.call(app, ev, t); };
   o.sec = (n, load = o.on, how = 'jump') => { const from = o.on, k = Math.round(n * 10);
     for (let i = 1; i <= k; i++) {
       o.t += 0.1; o.x = (o.x * 16807) % 2147483647; o.on = how === 'pour' ? from + (load - from) * i / k : i === 1 ? from + (load - from) * 0.6 : load; if (o.due != null && o.t >= o.due) { o.off = o.on; o.due = null; }
-      const e = app.tick(o.t, { p: 0, f: 0, w: Math.round((o.on - o.off + (o.x / 2147483647 - 0.5) * 0.1) * 10) / 10 }); if (e) o.ev.push(e.type + (e.g ?? e.total ?? ''));
+      const w = Math.round((o.on - o.off + (o.x / 2147483647 - 0.5) * 0.1) * 10) / 10; app.tick(o.t, { p: 0, f: 0, w }, [[o.t, w]]);
     } return o; };
   o.press = () => { o.off = o.on; return o; };
   return o;
@@ -253,8 +254,8 @@ ok('컵을 언제 바꿔 올려도 알아챈다', () => {
   }
   console.log('   바꿔 올린 경우', n, '· 무게를 놓친 경우', miss.length); assert.ok(miss.length / n < 0.02, miss.slice(0, 5).join('\n')); // 영점이 잡히는 바로 그 순간에 올린 컵은 눈금에 나타나지 않는다
 });
-const walked = [await walk(300, { seed: 11 }), await walk(300, { seed: 12, only: { scale: 'jump', swap: null, back: null, twice: false, button: null, lost: null, finger: false, topping: 0, eager: false } })]; // 시계를 바꿔 쓰니 차례로 돌린다
-ok('제각각으로 올리고 내려도 순서와 무게를 알아본다', () => { const [any, usual] = walked.map(x => x.rate), pc = x => (x * 100).toFixed(1) + '%'; console.log(`   온갖 버릇 ${pc(any)} · 흔한 순서 ${pc(usual)}`); assert.ok(any >= 0.97 && usual >= 0.99, walked.flatMap(x => x.miss).map(m => m.bad).join('\n')); });
+const walked = [await walk(300, { seed: 11 }), await walk(300, { seed: 12, only: { scale: 'jump', swap: null, back: null, twice: false, button: null, lost: null, finger: false, topping: 0, eager: false } }), await walk(200, { seed: 13, only: { gap: 4 } })]; // 시계를 바꿔 쓰니 차례로 돌린다
+ok('제각각으로 올리고 내려도 순서와 무게를 알아본다', () => { const [any, usual, slow] = walked.map(x => x.rate), pc = x => (x * 100).toFixed(1) + '%'; console.log(`   온갖 버릇 ${pc(any)} · 흔한 순서 ${pc(usual)} · 1초에 다섯 번만 보내는 저울 ${pc(slow)}`); assert.ok(any >= 0.97 && usual >= 0.99 && slow >= 0.92, walked.flatMap(x => x.miss).map(m => m.bad).join('\n')); });
 ok('물을 채우다 몇 방울 떨어져도 컵을 바꾼 것으로 보지 않는다', () => { const r = swap([], 0.3, [[1, 0], [2, 160], [2, 166]]); assert.deepEqual(r.log, [160]); assert.equal(r.f.glass, 160); });
 const mine = { pfAll: true, pfs: [{ id: 'a', g: 502 }, { id: 'b', g: 530 }], cups: [{ id: 'd', g: 82, kind: 'dose' }, { id: 'x', g: 160, kind: 'drink' }, { id: 'y', g: 163, kind: 'drink' }] };
 ok('컵을 무게로 알아본다', () => {
@@ -282,8 +283,9 @@ const gear = new Gear(), sc = fake('BOOKOO_SC', SCALE), em = fake('BOOKOO_EM', E
 assert.equal(await gear.attach(em), 'em'); assert.equal(await gear.attach(sc), 'scale');
 assert.deepEqual(em.wrote, ['02 0c 01 00 00 00 0f']);
 em.emit(new Uint8Array([2, 0x1b, 0, 0, 2, 0x58, 77, 0, 0, 0])); sc.emit(pkt(120, 1.2));
-{ const { old, ...v } = gear.read(); assert.deepEqual(v, { p: 6, f: 1.2, w: 120 }); assert.ok(old < 1); assert.deepEqual([gear.read(-1).p, gear.read(-1).w], [null, null]); }
+assert.deepEqual(gear.read(), { p: 6, f: 1.2, w: 120 }); assert.deepEqual([gear.read(-1).p, gear.read(-1).w], [null, null]);
 await gear.tare(); assert.deepEqual(sc.wrote, ['03 0a 01 00 00 08']); sc.emit(pkt(121, 1.2)); assert.equal(gear.read().w, 121); // 앱의 0은 zero.js가 맡고, 여기서는 눈금 그대로다
+assert.deepEqual(gear.fetch(), [120, 121]); assert.deepEqual(gear.fetch(), []); for (let i = 0; i < 300; i++) sc.emit(pkt(i, 0)); assert.equal(gear.box.length, 100); assert.equal(gear.fetch()[99], 299); // 화면이 멈춰 있던 동안의 것은 마지막 100개만
 em.drop(); assert.equal(gear.em.status, 'retry'); await new Promise(r => setTimeout(r, 900)); assert.equal(gear.em.status, 'on'); assert.equal(gear.em.drops, 1);
 console.log('ok 두 기기 동시 연결·영점·재연결(가짜 기기)'); n++;
 // 꺼졌다 켜지고, 조용해지고, 직접 끊는 기기. off: 꺼져 있어 연결이 안 됨
@@ -359,13 +361,33 @@ ok('무엇을 넣어도 제안은 지금과 다른 값이고 말이 되는 범�
   }
 });
 ok('추출 기록: 레버를 놓자마자 컵을 들어도 그때까지의 무게만 남긴다', () => { for (const lift of [30.7, 30.9, 31.1, 31.5, 32, 33]) { const r = pull(press, pour, { lift }), want = lift > 32.5 ? 42 : 41.2; assert.equal(r.ev, 'start stop done'); assert.ok(r.data.w.every(w => w == null || w > -5), `${lift}: ${Math.min(...r.data.w)}`); near(r.endT, 30.5, 0.4); near(r.finalW, want, 0.7); } });
-const { Trace, pack, unpack } = await import('../js/trace.js'), { replay } = await import('../tools/replay.mjs');
+const { Beat } = await import('../js/beat.js');
+ok('저울 값이 늦게 오거나 뭉쳐 와도 빠뜨리지 않고 고른 간격으로 되찾는다', () => {
+  // gap초마다 보낸 값이 저마다 늦게(late) 오고, 4초마다 0.4초씩 막혔다가 한꺼번에 온다(jam). cut: 아예 오지 않은 동안. 앱은 0.1초마다 들여다본다
+  const go = (gap, late, jam, cut = [0, 0]) => {
+    const b = new Beat(), out = [], mail = []; let k = 0, shut = 0, was = 0;
+    for (let i = 1; i < 900; i++) {
+      const t = i / 10, l = []; for (; k * gap <= t; k++) if (k * gap <= cut[0] || k * gap >= cut[1]) mail.push([was = Math.max(was, k * gap + Math.abs(noise(late))), k]);
+      if (jam && i % 40 === 0) shut = t + 0.4; while (t >= shut && mail.length && mail[0][0] <= t) l.push(mail.shift()[1]); out.push(...b.take(t, l));
+    } return { out, b };
+  };
+  for (const gap of [0.1, 0.12, 0.2, 0.25]) for (const [late, jam] of [[0, false], [0.1, false], [0.15, true]]) {
+    const { out, b } = go(gap, late, jam), why = `${gap}초 ${late} ${jam}`, steps = out.slice(1).map((x, i) => x[0] - out[i][0]).slice(40); near(b.gap, gap, 0.012, why);
+    out.forEach(([, w], i) => assert.equal(w, i, why)); assert.ok(Math.min(...steps) > gap * 0.35 && Math.max(...steps) < gap * 1.6, `${why}: ${Math.min(...steps)}~${Math.max(...steps)}`); assert.ok(out.slice(40).every(([t, w]) => t - w * gap > -0.12 && t - w * gap < 0.4), why);
+  }
+  const fast = go(0.05, 0.05, true).out.slice(60); assert.ok(fast.every((x, i) => !i || x[0] - fast[i - 1][0] > 0.03 && x[1] > fast[i - 1][1])); near(fast.length / (fast[fast.length - 1][0] - fast[0][0]), 10, 1.5); // 자주 보내는 저울은 0.1초쯤마다 하나로 솎는다
+  const { out } = go(0.1, 0.1, false, [30, 33]); assert.ok(out.every(([t, w], i) => (!i || t > out[i - 1][0]) && (w < 30 || Math.abs(t - w / 10) < 0.4))); // 3초 끊겼다 이어져도 시각이 밀리지 않는다
+});
+const { Trace, pack, unpack, TICK, BEAT } = await import('../js/trace.js'), { replay } = await import('../tools/replay.mjs');
 ok('받은 신호 남기기: 줄여 적어도 그대로 돌아오고, 마지막 5분과 네 번만 둔다', () => {
-  const same = (a, b) => a.forEach(([t, p, f, w, old], i) => { const x = b[i], eq = (m, n, d) => (m == null ? assert.equal(n, null) : assert.ok(Math.abs(m - n) <= d, `${i}: ${m} ≠ ${n}`)); eq(t, x.t, 0.0051); eq(p, x.p, 0.0051); eq(f, x.f, 0.0051); eq(w, x.w, 0.0051); eq(old, x.old, 0.051); });
-  let t = 0; const rows = Array.from({ length: 1500 }, (_, i) => [(t += i === 700 ? 42 : 0.1 + noise(0.01)), i % 97 < 20 ? null : Math.abs(noise(9)), i % 300 > 250 ? null : 0, i % 53 < 8 ? null : i % 2 ? 0 : noise(600), i % 53 / 10]); same(rows, unpack(pack(rows)));
-  const tr = new Trace(); for (let i = 0; i < 100; i++) tr.add(i / 10, { p: 0.1, f: 0, w: 0.2, old: 0 }, 'cup'); assert.equal(tr.read(), null); // 아무 일도 없었다
-  for (let i = 0; i < 4000; i++) { if (i === 3500) tr.tap('seq-skip'); tr.add(10 + i / 10, { p: 0.1, f: 0, w: i / 10, old: 0 }, i < 500 ? 'beans' : i < 3000 ? 'pf' : 'glass'); }
-  const x = tr.read({ goal: 42 }), back = unpack(x.rows); assert.equal(back.length, 3000); assert.deepEqual(x.marks, [[0, 'pf'], [2000, 'glass'], [2500, '@seq-skip']]); near(back[2000].w, 300, 0.01); near(back[2000].t, 200, 0.01); assert.ok(x.rows.length < 16000, `${x.rows.length}자`);
+  const same = (a, b, unit) => { assert.equal(a.length, b.length); a.forEach((r, i) => r.forEach((m, k) => (m == null ? assert.equal(b[i][k], null) : assert.ok(Math.abs(m - b[i][k]) <= 0.51 / unit[k], `${i}: ${m} ≠ ${b[i][k]}`)))); };
+  let t = 0; const rows = Array.from({ length: 1500 }, (_, i) => [(t += i === 700 ? 42 : 0.1 + noise(0.01)), i % 97 < 20 ? null : Math.abs(noise(9)), i % 300 > 250 ? null : 0, i % 53 < 8 ? -1 : i % 4]); same(rows, unpack(pack(rows, TICK), TICK), TICK);
+  const list = rows.map(([t], i) => [t - 0.03, i % 2 ? 0 : noise(600)]); same(list, unpack(pack(list, BEAT), BEAT), BEAT); assert.deepEqual(unpack(pack([], BEAT), BEAT), []);
+  const tr = new Trace(); for (let i = 0; i < 100; i++) tr.add(i / 10, { p: 0.1, f: 0, w: 0.2 }, 'cup', [[i / 10, 0.2]]); assert.equal(tr.read(), null); // 아무 일도 없었다
+  // 한 번에 두 개가 오거나 하나도 오지 않은 때가 섞여 있고, 끊긴 동안도 있다
+  for (let i = 0; i < 4000; i++) { if (i === 3500) tr.tap('seq-skip'); tr.add(10 + i / 10, { p: 0.1, f: 0, w: i % 500 < 10 ? null : i / 10 }, i < 500 ? 'beans' : i < 3000 ? 'pf' : 'glass', i % 3 === 0 ? [] : i % 3 === 1 ? [[10 + i / 10, i / 10]] : [[9.95 + i / 10, i / 10 - 0.05], [10 + i / 10, i / 10]]); }
+  const x = tr.read({ goal: 42 }), back = unpack(x.rows, TICK), beats = unpack(x.beats, BEAT); assert.equal(back.length, 3000); assert.deepEqual(x.marks, [[0, 'pf'], [2000, 'glass'], [2500, '@seq-skip']]); near(back[2000][0], 200, 0.01); near(beats[beats.length - 1][1], 399.8, 0.11);
+  let k = 0; for (const [t, , , m] of back) for (let j = 0; j < m; j++) near(beats[k++][0], t, 0.06); assert.equal(beats.length, k); assert.ok(x.rows.length + x.beats.length < 32000, `${x.rows.length + x.beats.length}자`);
   for (let i = 0; i < 6; i++) store.keepRaw({ ...x, id: i }); store.keepRaw({ ...x, id: 5, goal: 40 }); assert.deepEqual(store.raws().map(r => [r.id, r.goal]), [[5, 40], [4, 42], [3, 42], [2, 42]]);
 });
 ok('받은 신호는 백업 파일에만 담기고, 자리가 모자라면 기록보다 먼저 지운다', () => {
@@ -375,9 +397,10 @@ ok('받은 신호는 백업 파일에만 담기고, 자리가 모자라면 기�
 });
 ok('남긴 신호를 다시 흘리면 그때와 같은 기록이 나온다', () => {
   for (const o of [{}, { ready: null, cup: 180 }, { lose: [14, 17] }, { lift: 32 }, { load: [[15, 40], [16.5, 0]] }]) {
-    const { feed } = Recorder.prototype, tr = new Trace(); Recorder.prototype.feed = function (t, s, x) { tr.add(t, s, this.mode); return feed.call(this, t, s, x); };
-    let r; try { r = pull(press, pour, o); } finally { Recorder.prototype.feed = feed; } const x = replay(JSON.parse(JSON.stringify(tr.read({ auto: true, goal: 42 })))), [one] = x.shots, why = JSON.stringify(o);
-    assert.equal(x.shots.length, 1, why); near(one.from - 6, r.from, 0.11); near(one.endT, r.endT, 0.11); near(one.finalW, r.finalW, 0.21); assert.equal(one.worth, true);
+    const { feed } = Recorder.prototype, tr = new Trace(), old = []; Recorder.prototype.feed = function (t, s, x) { tr.add(t, s, this.mode, [[t, s.w]]); old.push([t, s.p, s.f, s.w, 0]); return feed.call(this, t, s, x); };
+    let r; try { r = pull(press, pour, o); } finally { Recorder.prototype.feed = feed; } const raw = JSON.parse(JSON.stringify(tr.read({ auto: true, goal: 42 }))), why = JSON.stringify(o);
+    // 한 줄에 저울 값이 하나씩 들어 있던 예전 모양도 읽는다
+    for (const x of [replay(raw), replay({ ...raw, rows: pack(old, [100, 100, 100, 100, 10]), beats: undefined })]) { const [one] = x.shots; assert.equal(x.shots.length, 1, why); near(one.from - 6, r.from, 0.11); near(one.endT, r.endT, 0.11); near(one.finalW, r.finalW, 0.21); assert.equal(one.worth, true); }
   }
 });
 const { stamp, plain } = await import('../tools/stamp.mjs'), html = (await import('node:fs')).readFileSync(new URL('../index.html', import.meta.url), 'utf8');

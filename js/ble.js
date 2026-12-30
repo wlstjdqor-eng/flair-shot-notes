@@ -40,7 +40,7 @@ const cut = d => { try { d.gatt.disconnect(); } catch { /* 이미 끊김 */ } };
 export class Gear {
   constructor(onChange) {
     this.scale = blank('scale'); this.em = blank('em');
-    this.weight = 0; this.flow = 0; this.pressure = 0;
+    this.weight = 0; this.flow = 0; this.pressure = 0; this.box = []; // box: 아직 가져가지 않은 저울 값들
     this.bothMs = 0;
     this.onChange = onChange || (() => {});
     this.devices = new Map(); // 연결을 허락받은 기기 → 'scale' · 'em' · null(아직 모름)
@@ -100,7 +100,7 @@ export class Gear {
     };
     ch.addEventListener('characteristicvaluechanged', s.on);
     s.name = device.name || (role === 'em' ? '압력계' : '저울');
-    s.status = 'on'; s.since = Date.now(); s.mute = 0; s.device = device;
+    s.status = 'on'; s.since = Date.now(); s.mute = 0; s.device = device; if (role === 'scale') this.box = [];
     if (old && old !== device && !twins(old, device)) cut(old); // 새로 고른 기기로 바꿨으면 앞의 것은 놓아 준다
     if (role === 'em') await this.write('em', CMD.emStart);
     this.onChange();
@@ -115,7 +115,7 @@ export class Gear {
     const now = Date.now(), other = role === 'scale' ? 'em' : 'scale';
     if (this.live(other) && s.last && now - s.last < 1500) this.bothMs += (now - s.last) / 2;
     s.count++; s.last = now; s.battery = v.battery;
-    if (role === 'scale') { this.weight = v.weight; this.flow = v.flow; } else this.pressure = v.pressure;
+    if (role === 'scale') { this.weight = v.weight; this.flow = v.flow; this.box.push(v.weight); if (this.box.length > 100) this.box.shift(); } else this.pressure = v.pressure;
   }
 
   async write(role, bytes) {
@@ -155,9 +155,11 @@ export class Gear {
 
   // 저울에 영점 명령을 보낸다. 자동 모드로 추출 중이거나 끝난 뒤에는 저울이 무시한다(부쿠 규격). 그래도 앱의 무게는 zero.js가 맞춘다
   tare() { return this.live('scale') ? this.write('scale', CMD.tare) : Promise.resolve(false); }
-  // 지금 값. ms보다 오래된 신호는 모르는 것으로 둔다. w는 저울의 눈금 그대로, old는 저울 신호가 온 지 몇 초 됐는지
+  // 앞서 물어본 뒤로 저울이 보낸 값들. 온 순서대로 (beat.js가 시각을 붙인다)
+  fetch() { const l = this.box; this.box = []; return l; }
+  // 지금 값. ms보다 오래된 신호는 모르는 것으로 둔다. w는 저울의 눈금 그대로
   read(ms) {
     const em = this.live('em', ms), scale = this.live('scale', ms);
-    return { p: em ? this.pressure : null, f: scale ? Math.max(0, this.flow) : null, w: scale ? this.weight : null, old: (Date.now() - this.scale.last) / 1000 };
+    return { p: em ? this.pressure : null, f: scale ? Math.max(0, this.flow) : null, w: scale ? this.weight : null };
   }
 }

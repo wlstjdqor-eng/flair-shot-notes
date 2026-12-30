@@ -36,7 +36,8 @@ export class Follow {
   // 빈 저울 기준과 지금 올라간 무게만 갱신한다
   base(t, w) {
     this.still = false; if (w == null) return false;
-    this.win.push([t, w]); while (t - this.win[0][0] > 1.25) this.win.shift();
+    const { win } = this, [t0, w0] = win[win.length - 1] || [t], k = t - t0 < 0.5 ? Math.ceil((t - t0) * 10 - 0.3) : 1; for (let i = 1; i < k; i++) win.push([t0 + (t - t0) * i / k, w0]); // 값이 뜸하게 오면 사이를 앞의 값으로 채운다
+    win.push([t, w]); while (t - win[0][0] > 1.25) win.shift();
     // 포터필터처럼 무거운 것은 저울이 자리를 잡는 데 오래 걸리니 조금 너그럽게 본다. 덜 잡힌 만큼은 뒤에 다시 잰다
     const heavy = w - (this.empty || 0) > 300, sec = heavy ? 0.45 : 0.6, ws = this.win.filter(x => t - x[0] < sec + 0.05).map(x => x[1]);
     const still = this.still = ws.length >= 5 && t - this.win[0][0] > sec - 0.05 && Math.max(...ws) - Math.min(...ws) <= (heavy ? 0.5 : 0.25);
