@@ -7,6 +7,7 @@
 
 아이패드 브라우저는 웹 블루투스를 직접 지원하지 않습니다. Safari에 블루투스 확장 프로그램([beacio](https://apps.apple.com/app/id6761301368))을 켜거나, [Bluefy](https://apps.apple.com/kr/app/bluefy/id1492822055)에서 이 앱의 주소를 여세요.
 기록은 브라우저 안에만 저장합니다. 코치 화면에서 Claude에게 물어볼 때만 추출 기록과 메모가 Claude로 전달됩니다. 설정 화면에서 가끔 파일로 저장해 두세요. 저장 공간이 차면 오래된 샷의 곡선부터 간단하게 줄이고, 저장된 내용을 읽지 못하면 지우지 않고 따로 남겨 둡니다(`flair-shot-notes-1-broken`).
+추출을 잘못 알아봤을 때 까닭을 찾을 수 있게, 마지막 몇 번의 저울과 압력계 신호를 브라우저 안에 따로 남겨 둡니다(`js/trace.js`). 파일로 저장하면 그 신호도 함께 담깁니다.
 
 ## 저울 순서
 
@@ -32,6 +33,7 @@ claude.ai는 주소의 # 뒤를 128자까지만 페이지에 전해 주므로, �
     node tools/stamp.mjs                  # js나 css를 고친 뒤 올리기 전에. index.html에 파일마다 새 이름표를 붙입니다
     npm test                              # 통신 규격, 추출 감지, 분석, 저장 데이터 테스트
     node test/ui.cjs <캡처 폴더> flow     # 화면 테스트 (flow, layout, device, coach, backup, cups, manage, safe), Playwright 필요
+    node tools/replay.mjs <백업 파일>     # 마지막 몇 번의 저울·압력계 신호를 지금 코드에 다시 흘려 봅니다
 
 이름표(`?v=`)는 새 화면과 옛 코드가 섞여 열리지 않게 합니다. 앱을 켜 둔 채 새 버전이 올라오면, 기기를 쓰지 않을 때 "새 버전이 있어요"라고 알려 줍니다.
 

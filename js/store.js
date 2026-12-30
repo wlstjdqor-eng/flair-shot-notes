@@ -1,7 +1,7 @@
 // 이 기기 안에만 저장 (localStorage). 백업은 글자로 내보내고 다시 붙여 넣는다.
 import { RECIPES, simShot } from './coach.js';
 import { toRecord } from './ai.js';
-const KEY = 'flair-shot-notes-1';
+const KEY = 'flair-shot-notes-1', RAW = 'flair-shot-notes-raw';
 const day = 864e5;
 export const localDate = (ms = Date.now()) => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
@@ -75,18 +75,23 @@ export function load() {
 // 잘 저장되면 true, 자리가 모자라 오래된 곡선을 간단히 줄여 저장했으면 'thin', 못 했으면 false
 export function save() {
   const put = () => { try { const x = JSON.stringify(db); localStorage.setItem(KEY, x); last = x; return true; } catch { return false; } };
-  return put() || (thin() && put() ? 'thin' : false);
+  return put() || (dropRaw() && put()) || (thin() && put() ? 'thin' : false);
 }
+// 마지막 몇 번의 저울과 압력계 신호(trace.js). 기록과 따로 두고, 자리가 모자라면 이것부터 지운다
+export const raws = () => { try { const x = JSON.parse(localStorage.getItem(RAW)); return Array.isArray(x) ? x : []; } catch { return []; } };
+export const keepRaw = x => { if (x) try { localStorage.setItem(RAW, JSON.stringify([x, ...raws().filter(y => y.id !== x.id)].slice(0, 4))); } catch { /* 자리가 없다 */ } };
+const dropRaw = () => { try { const had = localStorage.getItem(RAW) != null; localStorage.removeItem(RAW); return had; } catch { return false; } };
 // 최근 30개는 그대로 두고, 그보다 오래된 샷의 곡선은 네 점에 하나만 남긴다
 function thin() {
   const old = [...db.shots].sort((a, b) => b.at - a.at).slice(30).filter(s => s.data.t.length > 60);
   for (const { data: d } of old) { const n = d.t.length; for (const k of Object.keys(d)) d[k] = d[k].filter((_, i) => i % 4 === 0 || i === n - 1); }
   return old.length > 0;
 }
-export const dump = () => JSON.stringify(db);
+// raw: 저울과 압력계 신호까지 담을지. 불러올 때는 쓰지 않는다
+export const dump = raw => JSON.stringify(raw ? { ...db, raw: raws() } : db);
 export function restore(text) {
-  const x = JSON.parse(text);
-  if (!x || x.v !== 1 || !Array.isArray(x.shots) || !Array.isArray(x.beans) || !x.setup || !x.settings) throw new Error('bad');
+  const { raw, ...x } = JSON.parse(text) || {};
+  if (x.v !== 1 || !Array.isArray(x.shots) || !Array.isArray(x.beans) || !x.setup || !x.settings) throw new Error('bad');
   const was = db; db = migrate(x); if (save()) return true; db = was; return false;
 }
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);

@@ -34,7 +34,8 @@ ok('센서가 하나 없어도 분석된다', () => { const s = mk(); s.data.p =
 ok('목표 압력 곡선', () => { assert.equal(guideP(RECIPES[0], 5), 2); assert.equal(guideP(RECIPES[0], 10), 4); assert.equal(guideP(RECIPES[0], 20), 6); });
 
 // 첫 버전에서 저장한 데이터가 그대로 열리고, 임시 분쇄도만 실제 눈금으로 바뀌는지
-let box = null; globalThis.localStorage = { getItem: () => box, setItem: (_, v) => (box = v) };
+let box = null, full = Infinity; const side = {}, MAIN = 'flair-shot-notes-1'; // full: 저장 공간의 크기
+globalThis.localStorage = { getItem: k => (k === MAIN ? box : side[k] ?? null), setItem: (k, v) => { if (v.length + Object.entries(side).reduce((n, [x, y]) => n + (x === k ? 0 : y.length), k === MAIN ? 0 : (box || '').length) > full) throw new Error('full'); if (k === MAIN) box = v; else side[k] = v; }, removeItem: k => { if (k === MAIN) box = null; else delete side[k]; } };
 const store = await import('../js/store.js');
 ok('새로 열면 도무스 4.8, 한 단계 0.2', () => { const d = store.load(); assert.equal(d.setup.grind, 4.8); assert.equal(d.grinders[0].step, 0.2); });
 ok('이전 저장 데이터 옮기기', () => {
@@ -334,6 +335,27 @@ ok('무엇을 넣어도 제안은 지금과 다른 값이고 말이 되는 범�
   }
 });
 ok('추출 기록: 레버를 놓자마자 컵을 들어도 그때까지의 무게만 남긴다', () => { for (const lift of [30.7, 30.9, 31.1, 31.5, 32, 33]) { const r = pull(press, pour, { lift }), want = lift > 32.5 ? 42 : 41.2; assert.equal(r.ev, 'start stop done'); assert.ok(r.data.w.every(w => w == null || w > -5), `${lift}: ${Math.min(...r.data.w)}`); near(r.endT, 30.5, 0.4); near(r.finalW, want, 0.7); } });
+const { Trace, pack, unpack } = await import('../js/trace.js'), { replay } = await import('../tools/replay.mjs');
+ok('받은 신호 남기기: 줄여 적어도 그대로 돌아오고, 마지막 5분과 네 번만 둔다', () => {
+  const same = (a, b) => a.forEach(([t, p, f, w, old], i) => { const x = b[i], eq = (m, n, d) => (m == null ? assert.equal(n, null) : assert.ok(Math.abs(m - n) <= d, `${i}: ${m} ≠ ${n}`)); eq(t, x.t, 0.0051); eq(p, x.p, 0.0051); eq(f, x.f, 0.0051); eq(w, x.w, 0.0051); eq(old, x.old, 0.051); });
+  let t = 0; const rows = Array.from({ length: 1500 }, (_, i) => [(t += i === 700 ? 42 : 0.1 + noise(0.01)), i % 97 < 20 ? null : Math.abs(noise(9)), i % 300 > 250 ? null : 0, i % 53 < 8 ? null : i % 2 ? 0 : noise(600), i % 53 / 10]); same(rows, unpack(pack(rows)));
+  const tr = new Trace(); for (let i = 0; i < 100; i++) tr.add(i / 10, { p: 0.1, f: 0, w: 0.2, old: 0 }, 'cup'); assert.equal(tr.read(), null); // 아무 일도 없었다
+  for (let i = 0; i < 4000; i++) { if (i === 3500) tr.tap('seq-skip'); tr.add(10 + i / 10, { p: 0.1, f: 0, w: i / 10, old: 0 }, i < 500 ? 'beans' : i < 3000 ? 'pf' : 'glass'); }
+  const x = tr.read({ goal: 42 }), back = unpack(x.rows); assert.equal(back.length, 3000); assert.deepEqual(x.marks, [[0, 'pf'], [2000, 'glass'], [2500, '@seq-skip']]); near(back[2000].w, 300, 0.01); near(back[2000].t, 200, 0.01); assert.ok(x.rows.length < 16000, `${x.rows.length}자`);
+  for (let i = 0; i < 6; i++) store.keepRaw({ ...x, id: i }); store.keepRaw({ ...x, id: 5, goal: 40 }); assert.deepEqual(store.raws().map(r => [r.id, r.goal]), [[5, 40], [4, 42], [3, 42], [2, 42]]);
+});
+ok('받은 신호는 백업 파일에만 담기고, 자리가 모자라면 기록보다 먼저 지운다', () => {
+  store.load(); assert.equal(JSON.parse(store.dump()).raw, undefined); const file = store.dump(true); assert.equal(JSON.parse(file).raw.length, 4); assert.equal(store.restore(file), true); assert.equal(JSON.parse(box).raw, undefined);
+  for (let i = 0; i < 40; i++) store.db.shots.push({ ...store.db.shots[0], id: 'm' + i, data: { ...store.db.shots[0].data } }); const size = JSON.stringify(store.db).length; full = size + 100; assert.equal(store.save(), true); assert.equal(store.raws().length, 0); assert.equal(JSON.stringify(store.db).length, size);
+  full -= 5000; store.db.memo = 'x'.repeat(4000); assert.equal(store.save(), 'thin'); full = Infinity; box = null; store.load();
+});
+ok('남긴 신호를 다시 흘리면 그때와 같은 기록이 나온다', () => {
+  for (const o of [{}, { ready: null, cup: 180 }, { lose: [14, 17] }, { lift: 32 }, { load: [[15, 40], [16.5, 0]] }]) {
+    const { feed } = Recorder.prototype, tr = new Trace(); Recorder.prototype.feed = function (t, s, x) { tr.add(t, s, this.mode); return feed.call(this, t, s, x); };
+    let r; try { r = pull(press, pour, o); } finally { Recorder.prototype.feed = feed; } const x = replay(JSON.parse(JSON.stringify(tr.read({ auto: true, goal: 42 })))), [one] = x.shots, why = JSON.stringify(o);
+    assert.equal(x.shots.length, 1, why); near(one.from - 6, r.from, 0.11); near(one.endT, r.endT, 0.11); near(one.finalW, r.finalW, 0.21); assert.equal(one.worth, true);
+  }
+});
 const { stamp, plain } = await import('../tools/stamp.mjs'), html = (await import('node:fs')).readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 ok('올리는 파일의 이름표가 내용과 맞다 (node tools/stamp.mjs)', () => { assert.equal(stamp(html), html, 'node tools/stamp.mjs를 실행하세요'); assert.ok(!/\?v=|importmap|data-build/.test(plain(html))); });
 console.log(`\n${n}개 통과`);

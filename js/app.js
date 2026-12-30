@@ -1,18 +1,20 @@
 import { Gear, supported, CMD } from './ble.js';
 import { Follow, grounds, nearest } from './follow.js';
 import { Recorder } from './record.js';
+import { Trace } from './trace.js';
 import { RECIPES, guideP, phase, analyze, measure, advise, aimed, diff, simulator } from './coach.js';
 import { mount, spark, at } from './chart.js';
 import { ask, context, parsePasted, embedded, toRecord } from './ai.js';
 import { NOTES, ASKS, WORDS, encode } from './code.js';
 import { ORIGINS, OTHER, groupBeans, guessOrigin } from './beans.js';
 import { COACH, shotIn, readAnswer, welcome, start as startRelay } from './relay.js';
-import { db, load, save, broken, changed as storeChanged, peek, dump, restore, uid, localDate } from './store.js';
+import { db, load, save, broken, changed as storeChanged, peek, dump, restore, keepRaw, uid, localDate } from './store.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const n1 = v => (v == null ? '–' : (Math.round(v * 10) / 10).toString()), r1 = v => Math.round(v * 10) / 10, r2 = v => Math.round(v * 100) / 100;
 const by = (list, id) => list.find(x => x.id === id);
+const dots = list => list.filter(Boolean).join('\u00a0· '); // 줄이 바뀌어도 점이 줄 앞에 오지 않는다
 const opts = (list, val) => list.map(([v, t]) => `<option value="${esc(v)}"${String(v) === String(val) ? ' selected' : ''}>${esc(t)}</option>`).join('');
 const real = s => !s.example && !s.demo;
 load();
@@ -62,6 +64,8 @@ const roastAge = b => { if (!b || !b.roast) return null; const d = Math.round((n
 const live = mount($('live'));
 const rec = new Recorder(); // 추출 한 번을 적는 계산. 지금 상태는 rec.mode
 const run = { sim: null, isSim: false, follow: false, cue: null, panel: false };
+// 받은 신호를 그대로 남긴다. out: 방금 끝난 추출. 있으면 다음 것부터 새로 모은다
+const trace = new Trace(), keepTrace = out => { keepRaw(trace.read({ v: BUILD, use: flow.use, auto: !!db.settings.auto, goal: db.setup.recipe.yield, ...(out && { endT: out.endT, finalW: out.finalW }) })); if (out) trace.clear(); };
 const now = () => performance.now() / 1000;
 // 아이패드에서는 화면을 만진 순간에만 소리를 켤 수 있고, 다른 앱에 다녀오면 다시 잠긴다. 만질 때마다 깨워 둔다
 let audio = null;
@@ -163,7 +167,7 @@ function stop() {
 }
 // 추출이 끝났다. 준비 없이 시작됐고 커피도 나오지 않았으면 청소한 것으로 보고 남길지 묻는다
 function finish() {
-  const out = rec.result(), { recipe, changed, aim, ...setup } = db.setup; if (aim != null && aim !== setup.dose) setup.aim = aim;
+  const out = rec.result(), { recipe, changed, aim, ...setup } = db.setup; if (!run.isSim) keepTrace(out); if (aim != null && aim !== setup.dose) setup.aim = aim;
   const m = run.isSim ? {} : Object.fromEntries(Object.entries({ beans: got.beans, grounds: got.grounds, pf: got.pf, pfName: (by(combos(), got.pfId) || {}).pfName, glass: flow.glass, cup: (by(kit().cups, got.cup) || {}).name }).filter(([, x]) => x != null));
   const shot = { id: uid(), at: Date.now(), setup, recipe: { ...recipe }, planned: changed ? { title: changed.title, detail: changed.detail, adviceId: changed.adviceId } : null, data: out.data, endT: out.endT, finalW: out.finalW, taste: { notes: [], memo: '' }, ...(Object.keys(m).length ? { measured: m } : {}), ...(run.isSim ? { demo: true } : {}) };
   const { worth } = rec, rinse = rec.origin === 'idle' && rec.data.w.some(w => w != null) && !(out.finalW >= 5);
@@ -181,12 +185,13 @@ function tick() {
   const s = readNow(); if (s.p > 0.5) used = t;
   if (gear.missed && !toldMiss) { toldMiss = true; toast('저울을 일반 무게 모드로 바꿔 주세요. 영점은 앱이 대신 맞췄어요.'); }
   if (rec.mode === 'idle' && following()) {
-    if (flow.link !== gear.scale.since) { flow.link = gear.scale.since; flow.relink(); }
+    if (flow.link !== gear.scale.since) { flow.link = gear.scale.since; flow.relink(); trace.tap('relink'); }
     const ev = view === 'brew' && !$('dlg').open ? flow.feed(t, s.w) : void flow.idle(t, s.w); if (ev) onFlow(ev);
   } else if (run.follow && rec.mode === 'tare') flow.base(t, s.w);
   else if (run.follow && rec.mode === 'ready') { const ev = flow.watch(t, s.w); if (ev && ev.type === 'gone') { cancel(); flow.go('glass'); return strip(); } if (ev) return onFlow(ev); }
 
-  const r = db.setup.recipe, ev = rec.feed(t, run.sim ? s : gear.read(800), { auto: db.settings.auto || run.isSim, goal: r.yield }); // 신호가 끊기면 화면에는 잠깐 남겨 두지만 옛 값을 적지는 않는다
+  const r = db.setup.recipe, raw = run.sim ? s : gear.read(800); if (!run.sim && anyLive()) trace.add(t, raw, rec.mode !== 'idle' ? rec.mode : !following() ? 'idle' : (view === 'brew' ? '' : '-') + flow.step);
+  const ev = rec.feed(t, raw, { auto: db.settings.auto || run.isSim, goal: r.yield }); // 신호가 끊기면 화면에는 잠깐 남겨 두지만 옛 값을 적지는 않는다
   if (ev === 'caught') { run.isSim = false; rec.begin(t); if (view !== 'brew') location.hash = '#brew'; } // 준비를 안 했어도 레버를 내리면 적는다
   if (ev === 'caught' || ev === 'start') started();
   if (ev === 'more' || ev === 'false') run.cue = null;
@@ -432,8 +437,8 @@ function dropShots(ids) {
 // 저울과 압력계가 적은, 내가 실제로 한 추출
 function didRow(s) {
   const d = measure(s), m = s.measured || {}; if (!d && !m.beans && !m.glass) return '';
-  const parts = [m.beans && `원두 ${n1(m.beans)}g`, m.grounds && `담긴 커피 ${n1(m.grounds)}g`, m.pfName, m.cup, d && (d.piT ? `${n1(d.piP)}바로 ${d.piT}초 적시기` : '적시기 없음'), d && `${d.ramp}초 동안 가압`, d && `${n1(d.holdP)}바 유지`, d && Math.abs(d.endP - d.holdP) >= 0.5 && `끝 ${n1(d.endP)}바`].filter(Boolean);
-  return `<div class="did"><p>${esc(parts.join(' · '))}</p><div class="acts2">${m.glass && !m.cup ? `<button class="btn" data-act="name-cup">컵 이름 붙이기</button>` : ''}${d ? '<button class="btn" data-act="use-did">이 추출을 레시피로</button>' : ''}</div></div>`;
+  const parts = [m.beans && `원두 ${n1(m.beans)}g`, m.grounds && `담긴 커피 ${n1(m.grounds)}g`, m.pfName, m.cup, d && (d.piT ? `${n1(d.piP)}바로 ${d.piT}초 적시기` : '적시기 없음'), d && `${d.ramp}초 동안 가압`, d && `${n1(d.holdP)}바 유지`, d && Math.abs(d.endP - d.holdP) >= 0.5 && `끝 ${n1(d.endP)}바`];
+  return `<div class="did"><p>${esc(dots(parts))}</p><div class="acts2">${m.glass && !m.cup ? `<button class="btn" data-act="name-cup">컵 이름 붙이기</button>` : ''}${d ? '<button class="btn" data-act="use-did">이 추출을 레시피로</button>' : ''}</div></div>`;
 }
 let openDeep = false, openTaste = false;
 function renderShot() {
@@ -517,7 +522,7 @@ function dropChange() {
   for (const [at, k, from, to] of (su.changed && su.changed.undo) || []) { const o = at ? su.recipe : su; if ((o[k] ?? null) !== (to ?? null)) continue; if (from == null) delete o[k]; else o[k] = from; }
   su.changed = null; persist(); renderSetup(); drawLive();
 }
-const setLine = a => { const u = { ...a.base.setup, ...(a.apply.setup || {}) }, r = { ...a.base.recipe, ...(a.apply.recipe || {}) }; return `분쇄도 ${u.grind} · ${aimed(u)}g → ${r.yield}g · ${u.water}℃ · 예열 ${u.preheat}단계 · 적시기 ${r.piP}바 ${r.piT}초 · 유지 ${r.holdP}바`; };
+const setLine = a => { const u = { ...a.base.setup, ...(a.apply.setup || {}) }, r = { ...a.base.recipe, ...(a.apply.recipe || {}) }; return dots([`분쇄도 ${u.grind}`, `${aimed(u)}g → ${r.yield}g`, `${u.water}℃`, `예열 ${u.preheat}단계`, `적시기 ${r.piP}바 ${r.piT}초`, `유지 ${r.holdP}바`]); };
 function openAdvice() {
   const list = db.advice || [], now = db.setup.changed && db.setup.changed.adviceId;
   $('dlg-form').dataset.kind = 'advice';
@@ -785,8 +790,8 @@ const unsaved = () => db.shots.filter(s => real(s) && s.at > (db.settings.backup
 // 샷이 꽤 쌓였을 때만 기록 화면에서 알린다
 const dueText = () => { const l = unsaved(), n = l.length, from = db.settings.backupAt || Math.min(...l.map(s => s.at)); return n >= 10 || (n >= 3 && Date.now() - from > 14 * 864e5) ? `<div class="due"><p>백업하지 않은 샷 ${n}개</p><button class="link" data-act="backup-file">파일로 저장</button></div>` : ''; };
 function saveFile() {
-  db.settings.backupAt = Date.now(); persist();
-  const a = document.createElement('a'), u = URL.createObjectURL(new Blob([dump()], { type: 'application/json' })); a.href = u; a.download = `flair-shot-notes-${localDate()}.json`; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 6e4);
+  db.settings.backupAt = Date.now(); persist(); keepTrace();
+  const a = document.createElement('a'), u = URL.createObjectURL(new Blob([dump(true)], { type: 'application/json' })); a.href = u; a.download = `flair-shot-notes-${localDate()}.json`; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 6e4);
   toast('파일 앱에 저장돼요.'); if (view === 'log') renderLog(); else if (view === 'gear') renderGear();
 }
 function bring(text) {
@@ -858,7 +863,7 @@ document.addEventListener('click', e => {
   const el = e.target.closest('[data-quick],[data-act],[data-step],[data-taste],[data-note],.picking a'); if (!el) return;
   const d = el.dataset;
   if (d.quick) return send(d.quick);
-  if (d.act) return acts[d.act](el);
+  if (d.act) { trace.tap(d.act); return acts[d.act](el); }
   if (el.matches('.picking a')) { e.preventDefault(); if (!picked.delete(d.id)) picked.add(d.id); return renderLog(); }
   if (d.step) { if (held) held = false; else bump(el); return; }
   const T = by(db.shots, shotId).taste;
@@ -894,7 +899,7 @@ function route() {
 document.querySelector('nav').addEventListener('click', e => { const a = e.target.closest('a'); if (a && a.hash === '#' + view) $('view-' + view).scrollTo({ top: 0, behavior: calm.matches ? 'auto' : 'smooth' }); });
 addEventListener('hashchange', async () => { if (/^#(a|set)-/.test(location.hash)) { if (!embedded()) await receive(); else return; } route(); });
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) return flush();
+  if (document.hidden) { keepTrace(); return flush(); }
   syncTabs(); if (!$('dlg').open || $('dlg-form').dataset.kind !== 'back') waitingTab(false);
   asked = 0; stayOn(); gear.look(); news();
 });
