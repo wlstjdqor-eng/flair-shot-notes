@@ -41,7 +41,7 @@ export class Gear {
   constructor(onChange) {
     this.scale = blank('scale'); this.em = blank('em');
     this.weight = 0; this.flow = 0; this.pressure = 0;
-    this.offset = 0; this.bothMs = 0;
+    this.bothMs = 0;
     this.onChange = onChange || (() => {});
     this.devices = new Map(); // 연결을 허락받은 기기 → 'scale' · 'em' · null(아직 모름)
     this.trying = new Set();
@@ -153,24 +153,11 @@ export class Gear {
     if (d) cut(d);
   }
 
-  // 저울에 영점 명령을 보내고, 저울이 무시하는 모드라면 앱에서 빼 준다
-  async tare() {
-    this.offset = 0;
-    if (!this.live('scale')) return;
-    const before = this.weight;
-    await this.write('scale', CMD.tare);
-    for (let i = 0; i < 18; i++) {
-      await new Promise(r => setTimeout(r, 50));
-      if (Math.abs(before) > 0.3 && Math.abs(this.weight) < Math.min(3, Math.abs(before) * 0.5)) { this.missed = false; return; } // 저울이 영점을 잡았다
-    }
-    // 자동 모드로 추출 중이거나 끝난 뒤에는 저울이 영점 명령을 무시한다(부쿠 규격)
-    if (Math.abs(before) > 0.3 && Math.abs(this.weight) < Math.abs(before) * 0.5) return; // 그사이 컵을 치웠다
-    if (Math.abs(before) > 0.3) this.missed = true;
-    this.offset = Math.abs(before) > 0.3 ? before : 0; // 기다리는 사이 담긴 원두까지 빼지 않도록 명령 전 무게를 쓴다
-  }
-  // 지금 값. ms보다 오래된 신호는 모르는 것으로 둔다. old: 저울 신호가 온 지 몇 초 됐는지
+  // 저울에 영점 명령을 보낸다. 자동 모드로 추출 중이거나 끝난 뒤에는 저울이 무시한다(부쿠 규격). 그래도 앱의 무게는 zero.js가 맞춘다
+  tare() { return this.live('scale') ? this.write('scale', CMD.tare) : Promise.resolve(false); }
+  // 지금 값. ms보다 오래된 신호는 모르는 것으로 둔다. w는 저울의 눈금 그대로, old는 저울 신호가 온 지 몇 초 됐는지
   read(ms) {
     const em = this.live('em', ms), scale = this.live('scale', ms);
-    return { p: em ? this.pressure : null, f: scale ? Math.max(0, this.flow) : null, w: scale ? this.weight - this.offset : null, old: (Date.now() - this.scale.last) / 1000 };
+    return { p: em ? this.pressure : null, f: scale ? Math.max(0, this.flow) : null, w: scale ? this.weight : null, old: (Date.now() - this.scale.last) / 1000 };
   }
 }

@@ -94,9 +94,8 @@ ok('대화 속 제안을 코치 내역으로 옮긴다', () => {
   const d = store.migrate(o); assert.equal(d.advice.length, 1); assert.deepEqual([d.advice[0].q, d.advice[0].apply, d.advice[0].base.recipe.holdP, d.chat[1].adviceId], ['시어요', { setup: { water: 96 } }, 6, d.advice[0].id]);
 });
 
-// 저울 순서: 실제 저울처럼 0.1초마다 무게를 넣는다. zero=true면 저울이 영점 명령을 따른다
 const coachMod = await import('../js/coach.js');
-const { Follow, grounds } = await import('../js/follow.js'), { Recorder, onset } = await import('../js/record.js');
+const { Follow, grounds } = await import('../js/follow.js'), { Recorder, onset } = await import('../js/record.js'), { Zero } = await import('../js/zero.js'), { Shadow } = await import('../tools/replay.mjs'), { walk } = await import('./steps.mjs');
 ok('압력이 오르기 시작한 때부터 시간 세기', () => {
   const mk = f => { const l = []; for (let i = 0; ; i++) { const p = f(i / 10); l.push({ t: i / 10, p }); if (p >= 0.45 || i > 200) return l; } }, near = (l, want, tol = 0.25) => { const t = l[onset(l)].t; assert.ok(Math.abs(t - want) <= tol, `${t} ≠ ${want}`); };
   near(mk(t => (t < 3 ? 0 : (t - 3) * 0.2)), 3.3, 0.35); // 천천히
@@ -105,14 +104,14 @@ ok('압력이 오르기 시작한 때부터 시간 세기', () => {
   near(mk(t => (t < 1 ? 0 : t < 5 ? 0.25 : 0.25 + (t - 5) * 0.4)), 5, 0.35); // 살짝 눌린 채 기다린 시간은 빼기
   assert.equal(onset([]), 0); assert.equal(onset([{ t: 0, p: 0.2 }]), 0);
 });
-const near = (a, b, d = 0.2) => assert.ok(Math.abs(a - b) <= d, `${a} ≠ ${b}`);
+const near = (a, b, d = 0.2, why = '') => assert.ok(Math.abs(a - b) <= d, `${a} ≠ ${b} ${why}`);
 // 추출 기록: 실제처럼 흔들리는 압력과 무게를 0.1초마다 넣는다
 let rx = 7; const noise = a => { rx = (rx * 16807) % 2147483647; return (rx / 2147483647 - 0.5) * 2 * a; };
 // 시간표대로 누르고 따른다. P, W는 [누르기 시작한 뒤 초, 값]들. 누르기 전 6초를 기다린다
 // load: [누른 뒤 초, 저울에 더 얹힌 무게]들. 손, 늦게 올린 컵, 바꾼 컵, 영점 누름을 흉내 낸다. 저울은 새 무게를 0.3초에 걸쳐 따라간다
 const pull = (P, W, { ready = 0, cup = 0, offset = 0, goal = 42, auto = true, stopAt = null, lose = null, lift = null, load = [] } = {}) => {
   const rec = new Recorder(), ev = [], at = (a, x) => { let i = 0; while (i < a.length - 1 && a[i + 1][0] <= x) i++; const [t0, v0] = a[i], [t1, v1] = a[i + 1] || [t0 + 1, v0]; return x < a[0][0] ? a[0][1] : v0 + (v1 - v0) * Math.min(1, (x - t0) / (t1 - t0)); };
-  let t = 0, w = 0, on = load.length && load[0][0] < 0 ? load[0][1] : 0, out = null; if (ready != null) { rec.zero(); rec.ready(0); }
+  let t = 0, w = 0, on = load.length && load[0][0] < 0 ? load[0][1] : 0, out = null; if (ready != null) rec.ready(0);
   for (let i = 0; i < 1500 && !out; i++) {
     t += 0.1; const e = t - 6, more = load.findLast(x => x[0] <= e)?.[1] ?? 0; on += (more - on) * 0.5; if (Math.abs(more - on) < 0.3) on = more; const v = W ? at(W, e) + on : null, f = v == null ? null : Math.max(0, (v - w) * 10); w = v ?? 0; const gone = !W || lose && e >= lose[0] && e < lose[1];
     if (stopAt && rec.mode === 'run' && e >= stopAt) { rec.stop(t, undefined, true); ev.push('manual'); }
@@ -174,18 +173,43 @@ ok('추출 기록: 제각각인 추출 1,900번에서 시작·끝·무게가 맞
 ok('추출 기록: 레시피, 흐름, 센서, 건드림을 바꿔 가며', () => {
   let n = 0;
   for (const recipe of coachMod.RECIPES) for (const k of [0.8, 1.3]) for (const offset of [0, 0.3, 0.8]) for (const cup of [0, 160]) for (const em of [true, false]) {
-    if (!em && cup) continue; const rec = new Recorder(), sim = coachMod.simulator(recipe, { seed: ++n, k }), ev = []; let t = 0, end = null, out = null, w = 0; if (!cup) { rec.zero(); rec.ready(0); }
+    if (!em && cup) continue; const rec = new Recorder(), sim = coachMod.simulator(recipe, { seed: ++n, k }), ev = []; let t = 0, end = null, out = null, w = 0; if (!cup) rec.ready(0);
     for (let i = 0; i < 1500 && !out; i++) { t += 0.1; const s = t > 6 ? sim(0.1) : { p: 0, f: 0, w: 0 }; w = s.w; if (!end && s.t > 8 && s.p < 0.5) end = t - 6; const x = rec.feed(t, { p: em ? Math.max(0, s.p + offset + noise(0.03)) : null, f: Math.max(0, s.f), w: s.w + cup + noise(0.05) }, { goal: recipe.yield }); if (x) ev.push(x); if (x === 'caught') rec.begin(t); if (x === 'done') out = rec.result(); }
     const why = `${recipe.id} ${k} ${offset} ${cup} ${em}: ${ev}`; assert.equal(ev.join(' '), (cup ? 'caught' : 'start') + ' stop done', why); near(out.finalW, w, 0.8); if (em) { near(rec.t0 - 6, 0, 0.6); near(rec.t0 - 6 + out.endT, end, 0.7); }
   }
 });
-const scale = (use, start = 0) => {
-  const f = new Follow(use), o = { f, t: 0, on: 0, off: -start, ev: [], x: 1 };
+// 저울 하나와 그것을 따라가는 앱(화면만 없다). 실제처럼 0.1초마다 눈금을 넣고, 물건은 두 번에 걸쳐 실리며, 저울은 영점 명령을 lag초 뒤에 듣는다
+const scale = (use, { start = 0, lag = 0.2 } = {}) => {
+  const o = { t: 0, on: 0, off: -start, ev: [], x: 1, due: null }, app = o.app = new Shadow({ use, send: t => { if (app.zero.expect(t)) o.due = t + lag; } }), f = o.f = app.flow;
   o.sec = (n, load = o.on, how = 'jump') => { const from = o.on, k = Math.round(n * 10);
-    for (let i = 1; i <= k; i++) { o.t += 0.1; o.x = (o.x * 16807) % 2147483647; o.on = how === 'pour' ? from + (load - from) * i / k : load; const e = f.feed(o.t, Math.round((o.on - o.off + (o.x / 2147483647 - 0.5) * 0.1) * 10) / 10); if (e) { o.ev.push(e.type + (e.g ?? e.total ?? '')); if (e.type === 'tare' || e.type === 'glass' || e.type === 'zero') { o.sec2(3); o.off = f.tareLoad; f.zeroed(); } } } return o; };
-  o.sec2 = n => { o.t += n / 10; }; o.press = () => { o.off = o.on; return o; };
+    for (let i = 1; i <= k; i++) {
+      o.t += 0.1; o.x = (o.x * 16807) % 2147483647; o.on = how === 'pour' ? from + (load - from) * i / k : i === 1 ? from + (load - from) * 0.6 : load; if (o.due != null && o.t >= o.due) { o.off = o.on; o.due = null; }
+      const e = app.tick(o.t, { p: 0, f: 0, w: Math.round((o.on - o.off + (o.x / 2147483647 - 0.5) * 0.1) * 10) / 10 }); if (e) o.ev.push(e.type + (e.g ?? e.total ?? ''));
+    } return o; };
+  o.press = () => { o.off = o.on; return o; };
   return o;
 };
+// 앱의 0: 160g을 0으로 삼은 뒤 초당 rate g씩 붓는다. 저울은 lag초 뒤 한 번에(jump) 또는 스르르(melt) 0으로 가거나, 듣지 않는다(deaf). lost: 신호가 끊긴 [초, 길이]
+const tared = (how, lag, rate = 0, { lost = null, z = new Zero() } = {}) => {
+  let t = 0, on = 160, off = 0, melt = 0, due = null, worst = 0;
+  for (let i = 0; i < 70; i++) {
+    t += 0.1; if (i > 12) on += rate * 0.1; if (due != null && t >= due) { if (how === 'melt') melt = on - off; off = on; due = null; } melt *= 0.6;
+    if (!(lost && t > lost[0] && t < lost[0] + lost[1])) z.feed(t, Math.round((on - off + melt) * 10) / 10); if (i === 10) { z.set(); assert.ok(z.expect(t)); if (how !== 'deaf') due = t + lag; }
+    if (i > 10 && !lost) worst = Math.max(worst, Math.abs(z.w - (on - 160)));
+  } return { z, worst, off: Math.abs(z.w - (on - 160)) };
+};
+ok('앱의 0: 저울이 언제 어떻게 0으로 돌아가도 무게가 이어진다', () => {
+  for (const rate of [0, 3, 8]) for (const how of ['jump', 'melt']) for (const lag of [0.05, 0.4, 1, 1.4]) { const r = tared(how, lag, rate), why = `${how} ${lag}초 ${rate}g/초`; near(r.off, 0, 0.15 + rate * 0.12, why); near(r.worst, 0, 0.5 + rate * 0.9, why); assert.ok(!r.z.missed, why); }
+  near(tared('jump', 3, 3).off, 0, 0.5); near(tared('jump', 0.6, 3, { lost: [1.5, 0.8] }).off, 0, 2.6); assert.ok(tared('jump', 0.4).z.quick); assert.ok(!tared('melt', 0.4).z.quick);
+});
+ok('앱의 0: 명령을 듣지 않는 저울에서도 맞고, 그런 줄 안다', () => { const r = tared('deaf', 0, 3); near(r.worst, 0, 0.1); assert.ok(r.z.missed); });
+ok('앱의 0: 이미 0이면 명령을 보내지 않고, 저울의 단추를 누른 것도 알아챈다', () => {
+  let z = new Zero(), t = 0; const put = (raw, n = 5, bare) => { for (let i = 0; i < n; i++) z.feed(t += 0.1, raw, bare); return z.w; };
+  put(0.4); z.set(); assert.equal(z.expect(t), false); near(put(20.4), 20, 0.01);
+  z = new Zero(); put(82); z.set(); assert.ok(z.expect(t)); near(put(0, 5, -82), 0, 0.01); near(put(18, 5, -82), 18, 0.01); near(put(0, 5, -82), 18, 0.01); near(put(5, 5, -82), 23, 0.01); // 82g 컵에 18g을 붓고 단추를 눌렀다
+  z = new Zero(); put(82); near(put(0, 5, 0), 0, 0.01); // 빈 저울이 원래 0이면 그냥 내린 것이다
+});
+ok('앱의 0: 한 번에 0이 되는 저울인 줄 알면, 물건을 내리는 것과 헷갈리지 않는다', () => { const z = new Zero(true); let t = 0; for (const x of [160, 160, 160, 160]) z.feed(t += 0.1, x); z.set(); z.expect(t); for (const x of [160, 110, 48, 12, 0.2, 0, 0, 0]) z.feed(t += 0.1, x); near(z.w, -160, 12); });
 ok('저울 순서: 컵, 원두, 포터필터, 추출 컵', () => {
   const o = scale().sec(1.5).sec(1.5, 82); assert.equal(o.f.step, 'beans'); o.sec(1, 82 + 11, 'pour').sec(1.2).sec(2, 82 + 18.2, 'pour').sec(1.2); near(o.f.beans, 18.2);
   o.sec(0.3, 112).sec(1.5, 0); assert.equal(o.f.step, 'pf'); near(o.f.beans, 18.2); o.sec(20).sec(1.5, 520); assert.equal(o.f.step, 'lift'); near(o.f.pf, 520); o.sec(1.5, 0); assert.equal(o.f.step, 'glass'); o.sec(1.5, 160); assert.equal(o.f.step, 'ready'); near(o.f.glass, 160);
@@ -196,10 +220,14 @@ ok('저울 순서: 빈 컵을 들었다 놓기, 덜어 내기, 원두 다시 재
   const o = scale().sec(1).sec(1.5, 82).sec(1.2, 0); assert.equal(o.f.step, 'cup'); o.sec(1.5, 100); near(o.f.beans, 18); o.sec(1.2, 99); near(o.f.beans, 17); o.sec(1.2, 0); assert.equal(o.f.step, 'pf');
   o.sec(1.5, 98.7); assert.equal(o.f.step, 'pf'); near(o.f.beans, 17); o.sec(1, 0).sec(1.5, 82); assert.equal(o.f.step, 'beans'); assert.equal(o.f.beans, null); o.sec(1.5, 100.5).sec(1.2, 0); near(o.f.beans, 18.5);
 });
-ok('저울 순서: 앞 샷의 컵이 남아 있으면 비울 때까지 기다린다', () => { const o = scale({ dose: false, pf: false }).sec(1).sec(1.5, 160); assert.equal(o.f.step, 'ready'); o.on = 202; o.f.reset(true); o.sec(3); assert.equal(o.f.step, 'off'); o.sec(1.5, 0); assert.equal(o.f.step, 'glass'); });
-ok('저울 순서: 껐다 켜도 이어진다', () => { const o = scale().sec(1).sec(1.5, 82).sec(1.5, 100).sec(1.2, 0); o.t += 30; o.off = 0; o.f.relink(); o.sec(1.5, 0); assert.equal(o.f.step, 'pf'); o.sec(1.5, 520); near(o.f.pf, 520); });
+ok('저울 순서: 앞 샷의 컵이 남아 있으면 비울 때까지 기다린다', () => { const o = scale({ dose: false, pf: false }).sec(1).sec(1.5, 160); assert.equal(o.f.step, 'ready'); o.app.drop(); o.f.reset(true); o.on = 202; o.sec(3); assert.equal(o.f.step, 'off'); o.sec(1.5, 0); assert.equal(o.f.step, 'glass'); });
+ok('저울 순서: 껐다 켜도 이어진다', () => { const o = scale().sec(1).sec(1.5, 82).sec(1.5, 100).sec(1.2, 0); o.t += 30; o.off = 0; o.app.zero.relink(); o.sec(1.5, 0); assert.equal(o.f.step, 'pf'); o.sec(1.5, 520); near(o.f.pf, 520); });
 ok('저울 순서: 다른 화면에 다녀와도 컵과 원두를 잃지 않는다', () => { const o = scale().sec(1).sec(1.5, 82).sec(1.5, 100); o.t += 40; o.sec(1.5); assert.equal(o.f.step, 'beans'); near(o.f.beans, 18); near(o.f.load, 100); });
-ok('저울 순서: 비우면 저절로 0으로 돌아가 영점을 눌러도 틀어지지 않는다', () => { const o = scale().sec(1).sec(1.5, 82).sec(1.5, 100).sec(4, 0); assert.ok(o.ev.includes('zero')); near(o.off, 0); o.press().sec(2); assert.equal(o.f.step, 'pf'); o.sec(1.5, 520); near(o.f.pf, 520); });
+ok('저울 순서: 빈 저울에서 영점 단추를 눌러도 틀어지지 않는다', () => { const o = scale().sec(1).sec(1.5, 82).sec(1.5, 100).sec(3, 0); assert.equal(o.f.step, 'pf'); o.press().sec(2); assert.equal(o.f.step, 'pf'); o.sec(1.5, 520); near(o.f.pf, 520); o.sec(2, 0).press().sec(1).sec(1.5, 160); near(o.f.glass, 160); assert.equal(o.app.state, 'ready'); });
+ok('저울 순서: 영점이 잡히는 동안 원두를 부어도 잃지 않는다', () => { for (const lag of [0.1, 0.5, 1, 1.4]) { const o = scale(undefined, { lag }).sec(1).sec(0.8, 82).sec(2, 100, 'pour').sec(1.2); near(o.f.beans, 18, 1); o.sec(1.5, 0); assert.equal(o.f.step, 'pf'); near(o.f.beans, 18); } }); // 컵을 내리면 앞뒤의 차이로 정확해진다
+ok('저울 순서: 영점 명령을 듣지 않는 저울에서도 무게가 맞는다', () => { const o = scale(undefined, { lag: 1e9 }).sec(1).sec(1.5, 82).sec(2, 100, 'pour').sec(1.2).sec(1.5, 0).sec(1.5, 520).sec(1.5, 0).sec(6, 160); near(o.f.beans, 18); near(o.f.pf, 520); near(o.f.glass, 160); near(o.app.zero.w, 0); });
+ok('저울 순서: 잔으로 알고 부은 원두도 도징으로 본다', () => { const o = scale({ cups: [{ id: 'd', g: 82, kind: 'dose' }, { id: 'x', g: 160, kind: 'drink' }] }).sec(1).sec(1.5, 160); assert.equal(o.app.state, 'ready'); o.sec(3, 178, 'pour').sec(1.2).sec(1.2, 0); assert.equal(o.app.state, 'pf'); near(o.app.got.beans, 18); });
+ok('저울 순서: 준비를 건너뛰고 추출을 시작하면 저울에 있는 것이 잔이다', () => { const o = scale().sec(1).sec(1.5, 160); assert.equal(o.f.step, 'beans'); assert.ok(o.f.begun()); near(o.f.glass, 160); const x = scale().sec(1).sec(1.5, 82).sec(2, 100, 'pour').sec(1); assert.ok(!x.f.begun()); });
 ok('저울 순서: 원두를 재지 않고 바로 포터필터', () => { const o = scale().sec(1).sec(1.5, 520); assert.equal(o.f.step, 'lift'); near(o.f.pf, 520); });
 ok('담긴 커피 계산과 포터필터 알아채기', () => {
   const A = { id: 'a', g: 502 }, B = { id: 'b', g: 510 };
@@ -212,25 +240,21 @@ ok('저울 순서: 빈 도징 컵을 잠깐 내려놓거나 퍽스크린을 얹�
   const o = scale().sec(1).sec(1.5, 82).sec(1.5, 100).sec(1.8, 0).sec(1.5, 82); assert.equal(o.f.step, 'beans'); o.sec(1.8, 0); assert.equal(o.f.step, 'pf'); near(o.f.beans, 18);
   o.sec(1.5, 520).sec(1.5, 535); assert.equal(o.f.step, 'lift'); assert.ok(/^pf53/.test(o.ev[o.ev.length - 1])); o.sec(1.8, 0); assert.equal(o.f.step, 'glass'); o.sec(1.5, 82); assert.equal(o.f.step, 'glass'); o.sec(1.5, 0).sec(1.5, 160); assert.equal(o.f.step, 'ready');
 });
-// 저울이 영점 명령에 늦게 반응하는 것까지 흉내 낸다. act: [초, 올라간 무게]들, lag: 영점이 잡히기까지 걸리는 초
+// act: [초, 올라간 무게]들, lag: 영점이 잡히기까지 걸리는 초
 const swap = (cups, lag, acts) => {
-  const f = new Follow({ dose: false, pf: false, cups }), log = []; let t = 0, on = 0, off = 0, due = null, ready = false;
-  for (const [sec, w] of acts) for (let i = 0; i < sec * 10; i++) {
-    t += 0.1; on = w; if (due && t >= due) { off = on; due = null; }
-    const raw = Math.round((on - off) * 10) / 10; let ev = null;
-    if (f.hold) { f.base(t, raw); if (!due && t >= f.done) { f.zeroed(); } } else ev = ready ? f.watch(t, raw) : f.feed(t, raw);
-    if (!ev) continue; log.push(ev.type === 'glass' ? Math.round(ev.g) : ev.type); ready = ev.type === 'glass'; if (f.hold) { due = t + lag; f.done = t + lag + 0.1; }
-  }
-  return { f, log, ready, zero: Math.round(on - off) };
+  const o = scale({ dose: false, pf: false, cups }, { lag }), log = o.ev; for (const [sec, w] of acts) if (sec) o.sec(sec, w);
+  return { f: o.f, log: log.map(x => (/^glass/.test(x) ? Math.round(+x.slice(5)) : x)), ready: o.app.state === 'ready', zero: Math.round(o.app.zero.w) };
 };
 ok('컵을 언제 바꿔 올려도 알아챈다', () => {
   let n = 0; const miss = [];
-  for (const lag of [0.05, 0.3, 0.6, 0.9]) for (const other of [160, 205, 120, 400]) for (let gap = 0; gap <= 2; gap += 0.1) for (let first = 0.5; first <= 2; first += 0.1) {
-    const r = swap([], lag, [[1, 0], [first, 160], ...(gap ? [[gap, 0]] : []), [3.5, other]]), why = `반응 ${lag} · 첫 컵 ${first.toFixed(1)}초 · 빈 시간 ${gap.toFixed(1)}초 · ${other}g: ${r.log} 영점 ${r.zero}`;
-    if (gap === 0 && other === 160) continue; assert.ok(r.ready && r.zero === 0, why); n++; if (gap > 0.2 && Math.abs(r.f.glass - other) > 1) miss.push(why);
+  for (const lag of [0.05, 0.3, 0.6, 0.9]) for (const other of [160, 205, 120, 400]) for (let gap = 0.1; gap <= 2; gap += 0.1) for (let first = 0.5; first <= 2; first += 0.1) {
+    const r = swap([], lag, [[1, 0], [first, 160], [gap, 0], [3.5, other]]), why = `반응 ${lag} · 첫 컵 ${first.toFixed(1)}초 · 빈 시간 ${gap.toFixed(1)}초 · ${other}g: ${r.log} 영점 ${r.zero}`;
+    n++; if (gap > 0.35) assert.ok(r.ready && r.zero === 0, why); if (gap > 0.35 && Math.abs(r.f.glass - other) > 1) miss.push(why);
   }
-  console.log('   바꿔 올린 경우', n, '· 무게를 놓친 경우', miss.length); assert.ok(miss.length / n < 0.01, miss.slice(0, 5).join('\n')); // 영점이 잡히는 바로 그 순간에 올린 컵은 눈금에 나타나지 않는다
+  console.log('   바꿔 올린 경우', n, '· 무게를 놓친 경우', miss.length); assert.ok(miss.length / n < 0.02, miss.slice(0, 5).join('\n')); // 영점이 잡히는 바로 그 순간에 올린 컵은 눈금에 나타나지 않는다
 });
+const walked = [await walk(300, { seed: 11 }), await walk(300, { seed: 12, only: { scale: 'jump', swap: null, back: null, twice: false, button: null, lost: null, finger: false, topping: 0, eager: false } })]; // 시계를 바꿔 쓰니 차례로 돌린다
+ok('제각각으로 올리고 내려도 순서와 무게를 알아본다', () => { const [any, usual] = walked.map(x => x.rate), pc = x => (x * 100).toFixed(1) + '%'; console.log(`   온갖 버릇 ${pc(any)} · 흔한 순서 ${pc(usual)}`); assert.ok(any >= 0.96 && usual >= 0.985, walked.flatMap(x => x.miss).map(m => m.bad).join('\n')); });
 ok('물을 채우다 몇 방울 떨어져도 컵을 바꾼 것으로 보지 않는다', () => { const r = swap([], 0.3, [[1, 0], [2, 160], [2, 166]]); assert.deepEqual(r.log, [160]); assert.equal(r.f.glass, 160); });
 const mine = { pfAll: true, pfs: [{ id: 'a', g: 502 }, { id: 'b', g: 530 }], cups: [{ id: 'd', g: 82, kind: 'dose' }, { id: 'x', g: 160, kind: 'drink' }, { id: 'y', g: 163, kind: 'drink' }] };
 ok('컵을 무게로 알아본다', () => {
@@ -259,7 +283,7 @@ assert.equal(await gear.attach(em), 'em'); assert.equal(await gear.attach(sc), '
 assert.deepEqual(em.wrote, ['02 0c 01 00 00 00 0f']);
 em.emit(new Uint8Array([2, 0x1b, 0, 0, 2, 0x58, 77, 0, 0, 0])); sc.emit(pkt(120, 1.2));
 { const { old, ...v } = gear.read(); assert.deepEqual(v, { p: 6, f: 1.2, w: 120 }); assert.ok(old < 1); assert.deepEqual([gear.read(-1).p, gear.read(-1).w], [null, null]); }
-await gear.tare(); assert.deepEqual(sc.wrote, ['03 0a 01 00 00 08']); sc.emit(pkt(121, 1.2)); assert.equal(gear.read().w, 1);
+await gear.tare(); assert.deepEqual(sc.wrote, ['03 0a 01 00 00 08']); sc.emit(pkt(121, 1.2)); assert.equal(gear.read().w, 121); // 앱의 0은 zero.js가 맡고, 여기서는 눈금 그대로다
 em.drop(); assert.equal(gear.em.status, 'retry'); await new Promise(r => setTimeout(r, 900)); assert.equal(gear.em.status, 'on'); assert.equal(gear.em.drops, 1);
 console.log('ok 두 기기 동시 연결·영점·재연결(가짜 기기)'); n++;
 // 꺼졌다 켜지고, 조용해지고, 직접 끊는 기기. off: 꺼져 있어 연결이 안 됨

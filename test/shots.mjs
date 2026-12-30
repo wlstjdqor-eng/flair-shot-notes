@@ -21,7 +21,7 @@ export function trial(count, { seed = 1, mode = 'both', hand = null, each = null
     const main = (c.pi ? c.pi.d : 0) + c.bloom, t0 = c.wait + (c.nudge ? c.nudge.d + c.nudge.gap : 0), rec = new Recorder(), q = [], wf = [];
     const want = e => { if (e < 0) return 0; if (c.pi && e < c.pi.d) return Math.min(c.pi.p, c.pi.p * e / c.pi.up); if (e < main) return 0; const a = c.pi && !c.bloom ? c.pi.p : 0, r = (e - main) / c.ramp; return r < 1 ? a + (c.hold - a) * r : c.end == null ? c.hold : Math.max(c.end, c.hold - (e - main - c.ramp) * (c.hold - c.end) / 18); };
     let t = 0, p = 0, wet = 0, f = 0, w = 0, off = null, sm = null, tare = c.idle || c.late != null ? 0 : c.cup, zeroed = false, spill = 0, took = null, away = null, last = null, hp = 0, hw = 0, hf = 0, fp = 0, fw = 0, cue = null, got = null;
-    if (!c.idle) { rec.zero(); rec.ready(0); }
+    if (!c.idle) rec.ready(0);
     for (let i = 0; i < 2000 && !got; i++) {
       t += 0.1; const e = t - t0; let g = want(e); if (c.nudge && t > c.wait && t < c.wait + c.nudge.d) g = c.nudge.p;
       if (off == null && e > 0 && (w >= c.goal - 1.5 || e > 75)) off = t; if (off != null) g = Math.max(c.left, (c.end ?? c.hold) * (1 - (t - off) / c.rel));

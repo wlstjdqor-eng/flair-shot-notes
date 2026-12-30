@@ -1,5 +1,5 @@
 // 추출 한 번을 적는다. 언제 누르기 시작했고 언제 끝났는지 압력과 무게로 알아낸다. 화면과 블루투스를 모르는 순수한 계산.
-// mode: idle(쉬는 중) · tare(영점 잡는 중) · ready(레버를 기다림) · run(추출 중) · settle(마지막 방울 받는 중)
+// mode: idle(쉬는 중) · ready(레버를 기다림) · run(추출 중) · settle(마지막 방울 받는 중)
 const r1 = x => Math.round(x * 10) / 10, r2 = x => Math.round(x * 100) / 100, mid = a => [...a].sort((x, y) => x - y)[a.length >> 1];
 const KEEP = 20; // 누르기 전의 압력을 기억해 두는 시간(초)
 
@@ -20,7 +20,6 @@ export class Recorder {
   constructor() { this.past = []; this.calm = true; this.idle(); }
   idle() { this.mode = 'idle'; this.data = null; this.w0 = 0; this.hard = null; }
   drop() { this.idle(); this.calm = false; } // 그만두기. 압력이 한 번 빠질 때까지는 다시 시작하지 않는다
-  zero() { this.idle(); this.mode = 'tare'; }
   ready(t) { this.idle(); this.mode = 'ready'; this.from = t; this.drops = []; }
 
   // 아무도 누르지 않을 때의 압력. 압력계가 0에 딱 서지 않아도 되게 한다
@@ -29,7 +28,7 @@ export class Recorder {
   net(w) { return w == null ? null : w - this.w0; }
   sec(t) { return this.mode === 'run' ? t - this.t0 : this.mode === 'settle' ? this.endT : 0; }
 
-  // 0.1초마다 지금 값을 넣는다. s: {p, f, w}, 신호가 없으면 null. old는 저울 값이 몇 초 전의 것인지. 일어난 일이 있으면 이름을 돌려준다
+  // 0.1초마다 지금 값을 넣는다. s: {p, f, w}, 신호가 없으면 null. w는 앱의 0에서 잰 무게. old는 저울 값이 몇 초 전의 것인지. 일어난 일이 있으면 이름을 돌려준다
   // caught(준비 전인데 추출이 시작됨) · start · false(잘못 시작함) · stop · more(놓았다가 다시 누름) · done
   feed(t, s, { auto = true, goal = 42 } = {}) {
     const rest = this.rest, fresh = s.p != null && this.past.length < 5; // 방금 연결돼 쉴 때의 압력을 아직 모른다

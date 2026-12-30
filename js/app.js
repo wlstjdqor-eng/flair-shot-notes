@@ -1,4 +1,5 @@
 import { Gear, supported, CMD } from './ble.js';
+import { Zero } from './zero.js';
 import { Follow, grounds, nearest } from './follow.js';
 import { Recorder } from './record.js';
 import { Trace } from './trace.js';
@@ -65,7 +66,7 @@ const live = mount($('live'));
 const rec = new Recorder(); // 추출 한 번을 적는 계산. 지금 상태는 rec.mode
 const run = { sim: null, isSim: false, follow: false, cue: null, panel: false };
 // 받은 신호를 그대로 남긴다. out: 방금 끝난 추출. 있으면 다음 것부터 새로 모은다
-const trace = new Trace(), keepTrace = out => { keepRaw(trace.read({ v: BUILD, use: flow.use, auto: !!db.settings.auto, goal: db.setup.recipe.yield, ...(out && { endT: out.endT, finalW: out.finalW }) })); if (out) trace.clear(); };
+const trace = new Trace(), keepTrace = out => { keepRaw(trace.read({ v: BUILD, use: flow.use, quick: db.settings.quick, auto: !!db.settings.auto, goal: db.setup.recipe.yield, ...(out && { endT: out.endT, finalW: out.finalW }) })); if (out) trace.clear(); };
 const now = () => performance.now() / 1000;
 // 아이패드에서는 화면을 만진 순간에만 소리를 켤 수 있고, 다른 앱에 다녀오면 다시 잠긴다. 만질 때마다 깨워 둔다
 let audio = null;
@@ -115,25 +116,23 @@ function usePf(m) {
 }
 // 올라간 컵이 저장된 컵인지. 처음 보는 무게면 묻는다
 function know() { const c = flow.drink(flow.glass); got.cup = c && c.id; got.ask = !c && !passed.some(g => Math.abs(g - flow.glass) <= 2); }
-function seated() { const was = flow.glass; flow.zeroed(); if (flow.glass !== was) know(); strip(); }
 function onFlow(ev) {
-  if (ev.type !== 'zero') used = now();
-  const su = db.setup;
+  used = now(); const su = db.setup;
   if (ev.type === 'step') beep(660);
-  if (ev.type === 'tare') { beep(660); got = {}; gear.tare().then(() => flow.zeroed()); }
-  if (ev.type === 'zero') gear.tare().then(() => flow.zeroed());
-  if (ev.type === 'beans') { got = { beans: ev.g }; weighed(ev.g); beep(880); persist(); renderSetup(); }
+  if (ev.type === 'tare') { beep(660); got = {}; tare(); }
+  if (ev.type === 'beans') { got = { beans: ev.g }; weighed(ev.g); if (!ev.fix) beep(880); persist(); renderSetup(); }
+  if (ev.beans != null && got.beans == null) { got.beans = ev.beans; if (got.grounds == null) weighed(ev.beans); } // 빈 도징 컵을 다시 올렸다 내린 사이에 지워진 것
   if (ev.type === 'pf' && ev.more && got.grounds != null) { // 커피를 더 담거나 덜어 냈을 때만. 퍽스크린이나 탬퍼를 얹은 무게는 무시한다
     const m = grounds(ev.total, combos().filter(c => c.id === got.pfId), got.pfId, got.beans, aimDose()); if (m.g == null || m.g === got.grounds) return;
     got.pf = ev.total; got.alts = null; usePf(m); persist(); renderSetup(); return;
   }
   if (ev.type === 'pf') {
     const all = combos(), mine = all.filter(p => p.basketId === su.basketId), cur = by(mine, db.settings.pfId) || mine[0];
-    const m = grounds(ev.total, all, cur && cur.id, got.beans, aimDose()); Object.assign(got, { pf: ev.total, grounds: m.g, off: m.off, alts: m.alts, pfId: null }); beep(880);
+    const m = grounds(ev.total, all, cur && cur.id, got.beans, aimDose()); Object.assign(got, { pf: ev.total, grounds: m.g, off: m.off, alts: m.alts, pfId: null }); if (!ev.fix) beep(880);
     if (m.g != null) usePf(m);
     persist(); renderSetup();
   }
-  if (ev.type === 'glass') { know(); run.follow = true; arm(false).then(seated); }
+  if (ev.type === 'glass') { know(); run.follow = true; arm(false); }
 }
 
 // 기기를 쓰는 동안에는 화면이 꺼지지 않게 한다. 꺼지면 연결도 끊긴다. 10분 동안 아무 일이 없으면 놓아 준다
@@ -147,16 +146,17 @@ async function stayOn() {
 }
 addEventListener('pointerdown', () => (used = now()), { capture: true, passive: true });
 
-function readNow() { return run.sim ? run.now || { p: 0, f: 0, w: 0 } : gear.read(); }
+// 저울 눈금에서 앱의 0을 뺀 무게
+const zero = new Zero(db.settings.quick === true), net = s => (s.w == null ? s : { ...s, w: zero.w }); let link = null;
+const tare = () => { zero.set(); if (zero.expect(now())) { trace.tap('tare'); gear.tare(); } };
+function readNow() { return run.sim ? run.now || { p: 0, f: 0, w: 0 } : net(gear.read()); }
 const anyLive = () => gear.live('scale') || gear.live('em');
 
-async function arm(sim) {
-  beep(660); used = now(); run.isSim = !!sim; run.sim = null; rec.zero();
+function arm(sim) {
+  beep(660); used = now(); run.isSim = !!sim; run.sim = null; rec.ready(now());
   if (sim) { const k = Math.max(0.6, Math.min(1.7, db.setup.grinderId === 'domus' ? 1 + (4.8 - db.setup.grind) * 0.5 : 1)); rec.past = []; run.sim = simulator(db.setup.recipe, { seed: 1 + Math.floor(Math.random() * 9999), k, channelAt: Math.random() < 0.3 ? 18 : 0 }); run.now = { p: 0, f: 0, w: 0 }; run.simAt = now() + 1.6; }
+  else tare();
   strip(); drawLive();
-  if (!sim) await gear.tare();
-  if (rec.mode !== 'tare') return;
-  rec.ready(now()); strip();
 }
 function started() { if ($('dlg').open && ['cup-name', 'advice'].includes($('dlg-form').dataset.kind)) $('dlg').close(); got.ask = false; run.cue = null; }
 // 그만두기. 레버를 누르고 있어도 곧바로 다시 시작하지 않는다
@@ -182,17 +182,18 @@ function tick() {
   const t = now(), dt = Math.min(0.5, t - last); last = t;
   if (run.sim && (rec.mode === 'run' || rec.mode === 'settle' || (rec.mode === 'ready' && t > run.simAt))) for (let left = dt; left > 0.001; left -= 0.05) run.now = run.sim(Math.min(0.05, left));
   if (++beat % 10 === 0) { stayOn(); if (!document.hidden) { gear.pulse(); if (beat % 100 === 0) gear.look(); } }
+  if (link !== gear.scale.since) { link = gear.scale.since; zero.relink(); trace.tap('relink'); }
+  const fresh = gear.read(800); if (fresh.w != null) zero.feed(t, fresh.w, flow.empty); if (zero.moved) { zero.moved = false; flow.relink(); } if (zero.rough) { zero.rough = false; flow.unsure(t); }
   const s = readNow(); if (s.p > 0.5) used = t;
-  if (gear.missed && !toldMiss) { toldMiss = true; toast('저울을 일반 무게 모드로 바꿔 주세요. 영점은 앱이 대신 맞췄어요.'); }
+  if (zero.quick !== (db.settings.quick === true)) { db.settings.quick = zero.quick; persist(); } // 저울이 영점 명령에 어떻게 답하는지 배워 둔다
+  if (zero.missed && !toldMiss) { toldMiss = true; toast('저울을 일반 무게 모드로 바꿔 주세요. 영점은 앱이 대신 맞췄어요.'); }
   if (rec.mode === 'idle' && following()) {
-    if (flow.link !== gear.scale.since) { flow.link = gear.scale.since; flow.relink(); trace.tap('relink'); }
     const ev = view === 'brew' && !$('dlg').open ? flow.feed(t, s.w) : void flow.idle(t, s.w); if (ev) onFlow(ev);
-  } else if (run.follow && rec.mode === 'tare') flow.base(t, s.w);
-  else if (run.follow && rec.mode === 'ready') { const ev = flow.watch(t, s.w); if (ev && ev.type === 'gone') { cancel(); flow.go('glass'); return strip(); } if (ev) return onFlow(ev); }
+  } else if (run.follow && rec.mode === 'ready') { const ev = flow.watch(t, s.w); if (ev && ev.type !== 'glass') { const { step } = flow; cancel(); flow.go(step); if (ev.type === 'beans') onFlow(ev); return strip(); } if (ev) return onFlow(ev); }
 
-  const r = db.setup.recipe, raw = run.sim ? s : gear.read(800); if (!run.sim && anyLive()) trace.add(t, raw, rec.mode !== 'idle' ? rec.mode : !following() ? 'idle' : (view === 'brew' ? '' : '-') + flow.step);
+  const r = db.setup.recipe, raw = run.sim ? s : net(fresh); if (!run.sim && anyLive()) trace.add(t, fresh, rec.mode !== 'idle' ? rec.mode : !following() ? 'idle' : (view === 'brew' ? '' : '-') + flow.step);
   const ev = rec.feed(t, raw, { auto: db.settings.auto || run.isSim, goal: r.yield }); // 신호가 끊기면 화면에는 잠깐 남겨 두지만 옛 값을 적지는 않는다
-  if (ev === 'caught') { run.isSim = false; rec.begin(t); if (view !== 'brew') location.hash = '#brew'; } // 준비를 안 했어도 레버를 내리면 적는다
+  if (ev === 'caught') { run.isSim = false; if (following() && flow.begun()) { if (flow.pf == null) delete got.pf; know(); } rec.begin(t); if (view !== 'brew') location.hash = '#brew'; } // 준비를 안 했어도 레버를 내리면 적는다
   if (ev === 'caught' || ev === 'start') started();
   if (ev === 'more' || ev === 'false') run.cue = null;
   if (ev === 'stop') beep(520);
@@ -232,7 +233,7 @@ const WHERE = { beans: ['dose'], pf: ['grind', 'note'], glass: ['water', 'prehea
 const planAt = st => { const c = db.setup.changed; return c && (c.keys || []).some(k => (WHERE[st] || []).includes(k)) ? (c.adviceId ? '코치 제안 · ' : '') + c.detail : ''; };
 // 준비하는 동안에는 지금 필요한 숫자 하나만 크게 보여 준다
 function oneNow() {
-  const su = db.setup, st = flow.step, L = flow.hold ? 0 : Math.max(0, flow.net()), g = L.toFixed(1), plan = planAt(st);
+  const su = db.setup, st = flow.step, L = Math.max(0, flow.net()), g = L.toFixed(1), plan = planAt(st);
   if (st === 'beans') { const want = aimDose(), d = r1(want - r1(L)); return { name: '원두', v: g, u: 'g', fill: L / want, note: L < 1 ? plan || `목표 ${want}g` : Math.abs(d) <= 0.2 ? '딱 맞아요' : d > 0 ? `${d.toFixed(1)}g 더` : `${(-d).toFixed(1)}g 많아요` }; }
   if (st === 'pf') { const old = lastOf(su); return { name: '분쇄도', v: su.grind, key: 'grind', by: grinderOf(su.grinderId).step < 1 ? 0.1 : 1, note: plan || (old && old.setup.grind !== su.grind ? `지난번 ${old.setup.grind}` : '') }; }
   if (st === 'lift') {
@@ -282,8 +283,7 @@ function strip() {
       acts = miss ? `<button class="btn" data-act="arm">없이 준비</button><button class="btn main" data-act="connect">${name} 연결</button>` : '<button class="btn main" data-act="arm">준비</button>';
     } else if (gear.scale.status === 'retry' || gear.em.status === 'retry') { say = '기기를 다시 찾는 중'; acts = '<button class="btn" data-act="connect">기기 연결</button>'; }
     else { say = '기기를 연결하세요'; acts = (db.shots.some(real) ? '' : '<button class="btn" data-act="sim">시연 샷</button>') + '<button class="btn main" data-act="connect">기기 연결</button>'; }
-  } else if (m === 'tare') { say = '영점 잡는 중';  acts = '<button class="btn" data-act="cancel">취소</button>'; }
-  else if (m === 'ready') {
+  } else if (m === 'ready') {
     const cup = run.follow && by(kit().cups, got.cup), auto = run.isSim || (db.settings.auto && gear.live('em')); say = run.follow ? '물을 채우고 레버를 내리세요' : '레버를 내리세요';
     sub = [cup && cup.name, run.follow && `물 ${db.setup.water}℃`, planAt('ready')].filter(Boolean).join(' · '); acts = '<button class="btn" data-act="cancel">취소</button>' + (auto ? '' : '<button class="btn main" data-act="start">시작</button>');
     // 저장된 컵과 무게가 다르면 묻는다. 답하지 않고 레버를 내려도 그대로 추출된다
@@ -817,7 +817,7 @@ const acts = {
   'tab-stay': () => { waitingTab(false); $('dlg').close(); gear.resume(); },
   // 한 번 누르면 바로 묻는다
   talk: () => { talkId = shotId; if (embedded()) { location.hash = '#coach'; view = 'coach'; } send(ASKS[0]); },
-  connect: () => connect(false), 'connect-any': () => connect(true), sim: () => arm(true), arm: () => { if (!following()) return arm(false); run.follow = true; flow.glass = null; got.cup = null; got.ask = false; flow.tare(flow.load); arm(false).then(() => flow.zeroed()); }, start: () => { rec.begin(now(), false); started(); strip(); }, cancel, stop,
+  connect: () => connect(false), 'connect-any': () => connect(true), sim: () => arm(true), arm: () => { if (!following()) return arm(false); run.follow = true; flow.glass = null; got.cup = null; got.ask = false; flow.tare(flow.load); arm(false); }, start: () => { rec.begin(now(), false); started(); strip(); }, cancel, stop,
   'seq-skip': () => { flow.skip(); strip(); }, 'seq-reset': () => { flow.reset(flow.load > 5); got = {}; undose(); run.panel = false; persist(); renderSetup(); strip(); },
   'cup-pass': () => { passed.push(flow.glass); got.ask = false; strip(); },
   'cup-save': () => { const list = kit().cups, x = { id: uid(), name: `컵 ${list.length + 1}`, kind: 'drink', g: flow.glass }; list.push(x); got.cup = x.id; got.ask = false; flowUse(); persist(); strip(); toast(`${x.name} 이름으로 저장했어요.`, () => nameCup(x), '이름 짓기'); },
@@ -829,7 +829,7 @@ const acts = {
   'name-cup': () => { $('dlg-form').innerHTML = `<h3>컵 이름 붙이기</h3><p class="tip">빈 무게 ${n1(by(db.shots, shotId).measured.glass)}g으로 기억해 두고, 다음부터 알아볼게요.</p><label>이름<input id="cn" required placeholder="예: 흰색 데미타세"></label><div class="acts2"><button class="btn main" type="submit">저장</button><button class="btn" type="button" data-act="close">취소</button></div>`; $('dlg-form').dataset.kind = 'cup'; $('dlg').showModal(); },
   stay: async () => toast(gear.live('scale') && await gear.write('scale', CMD.offAfter30) ? '저울에 30분 자동 꺼짐을 보냈어요.' : '저울에 보내지 못했어요. 연결을 확인해 주세요.'),
   'use-did': () => { const s = by(db.shots, shotId), d = measure(s), r = { ...s.recipe, ...d, id: uid(), name: `${dateOf(s.at)} 내 추출` }; db.recipes.push(r); useShot({ setup: s.setup, recipe: r }); toast('레시피로 저장했어요.'); },
-  tare: () => gear.tare(), off: el => gear.disconnect(el.dataset.id === 'em' ? 'em' : 'scale'),
+  tare: () => { if (flow.empty != null) flow.tare(flow.load); tare(); }, off: el => gear.disconnect(el.dataset.id === 'em' ? 'em' : 'scale'),
   apply: () => { const s = by(db.shots, shotId); useShot(s, advise(s, historyOf(s), grinderOf(s.setup.grinderId))); }, again: () => useShot(by(db.shots, shotId)),
   ref: () => { const s = by(db.shots, shotId), k = refKey(s), off = db.refs[k] === s.id; if (off) delete db.refs[k]; else db.refs[k] = s.id; persist(); renderShot(); toast(off ? '기준 샷을 해제했어요.' : '기준 샷으로 정했어요.'); },
   'fix-shot': fixShot,
