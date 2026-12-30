@@ -1,6 +1,5 @@
 // Claude 코치. 로그인한 Claude 계정(요금제) 안에서만 쓴다. API 키는 쓰지 않는다.
-// 1) 이 앱을 직접 열었을 때: 질문을 채운 Claude를 열고, 답을 복사해 돌아오면 읽어 들인다
-// 2) claude.ai 안의 미리보기로 열었을 때: 화면 안에서 바로 답을 받는다
+// 답은 claude.ai 안의 코치 창(relay.js)에서만 받는다. 앱은 그 창을 열고, 고른 제안을 돌려받는다
 import { analyze, diff, measure } from './coach.js';
 export const embedded = () => !!(globalThis.window && window.claude && window.claude.use);
 
@@ -49,8 +48,8 @@ function describe(s, prev, names) {
     `  맛: ${taste || '기록 없음'}`, prev ? `  직전 샷에서 바꾼 것: ${diff(prev, s).join(', ') || '없음'}` : ''].filter(Boolean).join('\n');
 }
 // shots: 최신순. focus: 지금 이야기하는 샷
-export function context({ focus, shots, bean, grinder, names }, most = 12) {
-  const list = shots.slice(0, most), out = [];
+export function context({ focus, shots, bean, grinder, names }) {
+  const list = shots.slice(0, 12), out = [];
   if (bean) out.push(`원두: ${bean.name}, ${bean.level || ''}${bean.roast ? `, 로스팅 ${bean.roast}` : ''}${bean.cup ? `, 컵노트 ${bean.cup}` : ''}`);
   if (grinder) out.push(`그라인더: ${grinder.name}, 한 단계 ${grinder.step}, 숫자를 ${grinder.finer === 'up' ? '늘리면' : '줄이면'} 고와짐`);
   if (focus) {
@@ -98,43 +97,25 @@ const fail = (code, msg) => Object.assign(new Error(msg), { code });
 export const readable = t => String(t || '').replace(/\s*\[적용\][\s\S]*$/, '').replace(/\n\s*\[[^\]\n]*$/, '').trimStart();
 export async function ask(history, data, signal, onText = () => {}) {
   const sample = await window.claude.use('sample');
-  if (!sample) throw fail('none', '이 화면에서는 바로 답을 받을 수 없어요. 아래 버튼으로 Claude를 열어 물어보세요.');
+  if (!sample) throw fail('none', '이 화면에서는 바로 답을 받을 수 없어요.');
   const msgs = turns(history, data);
   msgs[0].content = `${SYSTEM}\n\n${msgs[0].content}`;
   let r;
-  try { r = await sample(msgs, { modelTier: 'default', cache: false, signal, onText: x => onText(readable(x && x.text)) }); }
+  try { r = await sample(msgs, { modelTier: 'default', cache: false, signal, onText: x => { const t = readable(x && x.text); if (!/^thinking[.…]*$/i.test(t)) onText(t); } }); }
   catch (e) {
     if (signal.aborted) throw fail('stop', '');
     if (e.code === 'rate_limited') throw fail('rate', '사용 한도에 닿았어요. 잠시 뒤 다시 보내 주세요.');
-    if (e.code === 'not_granted') throw fail('none', 'Claude 사용을 허용하지 않아 여기서는 답을 받을 수 없어요. 아래 버튼으로 Claude를 열어 물어보세요.');
+    if (e.code === 'not_granted') throw fail('none', 'Claude 사용을 허용하지 않아 여기서는 답을 받을 수 없어요.');
     throw fail('api', 'Claude가 답하지 못했어요. 다시 보내 주세요.');
   }
   if (r.truncated) throw fail('cut', '답변이 중간에 끊겼어요. 다시 보내 주세요.');
   try { return parsePasted(r.text); } catch { throw fail('format', '답변을 읽지 못했어요. 다시 보내 주세요.'); }
 }
 
-/* Claude 앱으로 보내고 받기 */
-export const forPaste = (question, data) => `${SYSTEM}\n\n${data}\n\n${question}`;
-// 주소에 담는 짧은 질문. 주소가 너무 길면 열리지 않을 수 있어 최근 샷부터 들어가는 만큼만 담는다.
-const LIMIT = 6000;
-function brief(s, names) {
-  const a = analyze(s), T = s.taste || {}, u = s.setup, r = { ...s.recipe, ...measure(s) }, d = new Date(s.at);
-  const taste = [T.overall != null && `${T.overall}/5`, T.balance != null && BAL[T.balance + 2], T.body && BODY[T.body + 2], T.spurt != null && `물총 ${SPURT[T.spurt]}`, ...(T.notes || []), T.memo && `"${T.memo.slice(0, 40)}"`].filter(Boolean).join(' ');
-  return `${d.getMonth() + 1}/${d.getDate()}${s.example || s.demo ? '(예시)' : ''} ${names.basket(u.basketId)}${u.paper ? '+종이' : ''} 분쇄${u.grind} ${u.dose}g>${v(s.finalW)}g ${v(s.endT)}초 ${u.water}℃ 예열${u.preheat} | 적시기${r.piP}바${r.piT}초 가압${r.ramp}초 유지${r.holdP} 끝${r.endP} | 첫방울${v(a.firstDrop)}초 ${v(a.avgF)}g/s 급증${a.flags.length ? a.flags.map(t => Math.round(t)).join(',') + '초' : '없음'} | ${taste || '맛 기록 없음'}`;
-}
-export function claudeLink(question, { focus, shots, bean, grinder, names }) {
-  const head = `플레어 58 추출 코치가 되어 주세요. 쉬운 한국어로 3~6문장, 이유와 다음 샷에서 바꿀 한 가지만. 딸기 같은 과일향을 좋아하고 신맛과 채널링이 고민이에요. ${TAG}\n\n질문: ${question}\n`;
-  const lines = [bean && `원두: ${bean.name} ${bean.level || ''}`, grinder && `${grinder.name}: 한 단계 ${grinder.step}, 숫자를 ${grinder.finer === 'up' ? '늘리면' : '줄이면'} 고움`, focus && `이 샷: ${brief(focus, names)}`].filter(Boolean);
-  const url = q => 'https://claude.ai/new?q=' + encodeURIComponent(q);
-  let text = `${head}\n${lines.join('\n')}`;
-  shots.filter(s => s !== focus).slice(0, 12).every(s => { const next = `${text}\n이전: ${brief(s, names)}`; return url(next).length <= LIMIT && (text = next); });
-  return url(text);
-}
-// Claude 앱에서 복사해 온 답
+// Claude의 답을 읽는다. 마지막 [적용] 줄이 다음 샷에서 바꿀 값이다
 export function parsePasted(raw) {
   const text = String(raw || '').trim();
-  if (!text) throw fail('empty', '복사한 답이 없어요. Claude의 답 아래 복사 버튼을 누르고 돌아와 주세요.');
-  if (text.includes('<추출_데이터>')) throw fail('question', '아직 질문이 복사돼 있어요. Claude의 답을 복사하고 돌아와 주세요.');
+  if (!text) throw fail('empty', '답이 비어 있어요. 다시 물어봐 주세요.');
   const m = [...text.matchAll(/^.*\[적용\]\s*(.*)$/gm)].pop();
   const body = text.replace(/^.*\[적용\].*$/gm, '').trim().slice(0, 6000) || '다음 샷 제안을 가져왔어요.';
   let change = null; const kv = m && m[1].replace(/[*`]/g, '').match(/^(.+?)\s*[=:]\s*(.+)$/);

@@ -57,29 +57,32 @@ ok('제안을 다음 샷 설정으로 바꾼다', () => { const s = store.db.sho
 ok('Claude에게 보내는 기록', () => { const n = { bean: () => '원두', basket: () => '일반', grinder: () => '도무스' }, d = ai.context({ focus: store.db.shots[0], shots: store.db.shots, bean: store.db.beans[0], grinder: store.db.grinders[0], names: n }); assert.ok(d.includes('물 98℃') && d.includes('[예시]') && !/undefined|NaN/.test(d), d); console.log('   기록 길이', d.length, '자'); });
 ok('대화는 사용자 말로 시작하고 기록은 마지막에만', () => { const t = ai.turns([{ role: 'assistant', text: 'x' }, { role: 'user', text: 'a' }, { role: 'assistant', text: 'b' }, { role: 'user', text: 'c' }], 'DATA'); assert.deepEqual(t, [{ role: 'user', content: 'a' }, { role: 'assistant', content: 'b' }, { role: 'user', content: 'DATA\n\nc' }]); });
 
-ok('Claude 앱에서 복사해 온 답', () => {
+ok('Claude의 답 읽기', () => {
   const g = ai.parsePasted;
   assert.deepEqual(g('시간은 괜찮아요.\n\n[적용] 물 온도=96'), { text: '시간은 괜찮아요.', change: { field: 'water', value: 96 } });
   assert.deepEqual(g('좋아요.\n**[적용] 분쇄도 = 4.6**').change, { field: 'grind', value: 4.6 });
   assert.deepEqual(g('[적용] 물 온도: 96℃').change, { field: 'water', value: 96 });
   assert.equal(g('a\n[적용] 퍽 준비=WDT 20초').change.value, 'WDT 20초');
   for (const x of ['그냥 답', 'a\n[적용] 없음', 'a\n[적용] 물 온도=200', 'a\n[적용] 분쇄도=4.6에서 4.4', 'a\n[적용] 비밀=1']) assert.equal(g(x).change, null, x);
-  assert.throws(() => g('  ')); assert.throws(() => g(ai.forPaste('q', '<추출_데이터>\n</추출_데이터>')));
-});
-ok('Claude를 여는 주소', () => {
-  const n = { bean: () => '원두', basket: () => '아이카페 가변직경 18g', grinder: () => '도무스' }, many = Array.from({ length: 12 }, () => ({ ...store.db.shots[2], taste: { ...store.db.shots[2].taste, memo: '가'.repeat(500) } }));
-  const u = ai.claudeLink('끝이 시었어요 & 100%?', { focus: many[0], shots: many, bean: store.db.beans[0], grinder: store.db.grinders[0], names: n }), q = new URL(u).searchParams.get('q');
-  assert.ok(u.startsWith('https://claude.ai/new?q=') && u.length <= 6000, String(u.length)); assert.ok(q.includes('끝이 시었어요 & 100%?') && q.includes('이 샷:') && q.includes('[적용]') && !/undefined|NaN/.test(q)); console.log('   주소 길이', u.length, '· 이전 샷', q.split('이전:').length - 1);
+  assert.throws(() => g('  '));
 });
 
-const rl = await import('../js/relay.js');
-{
-  const n = { bean: () => '아주 긴 이름의 에티오피아 원두', basket: () => '아이카페 가변직경 18g', grinder: () => '도무스' }, many = Array.from({ length: 12 }, (_, i) => ({ ...store.db.shots[i % 3], id: 'm' + i, at: 1.79e12 - i * 5e7, setup: { ...store.db.shots[i % 3].setup, grind: 4 + i / 10 }, taste: { ...store.db.shots[2].taste, memo: `${i}번째 샷은 끝이 시고 & 향이 100% 좋았어요 +/= ` } }));
-  const data = ai.context({ focus: many[0], shots: many, bean: store.db.beans[0], grinder: store.db.grinders[0], names: n }, 6), q = '끝이 시었어요 & 100%? #1 -- 딸기 🍓', z = await rl.pack(data);
-  const h = rl.questionHash(z, data, q, '30초 곡선을'), h2 = rl.questionHash('', data, q, '30초 곡선을'), a = await rl.readQuestion(rl.COACH + h), b = await rl.readQuestion(h2);
-  const raw = '물을 1% 낮춰요 & 천천히.\n\n[적용] 물 온도=96', back = rl.answerHash(raw), got = await rl.readAnswer(back), none = [await rl.readQuestion('그냥 글'), await rl.readQuestion('#q-zAAA--pBBB'), await rl.readAnswer('#coach')], bad = await rl.readAnswer('#set-p-A-A');
-  ok('질문과 답을 주소에 담아 주고받기', () => { for (const x of [h, h2, back]) assert.match(x, /^#[A-Za-z0-9-]+$/); assert.deepEqual(a, { q, look: '30초 곡선을', data }); assert.deepEqual(b, a); assert.equal(got, raw); assert.deepEqual(none, [null, null, null]); assert.equal(bad, ''); assert.equal(data.split('번째 샷').length - 1, 7); assert.ok(h.length < 5000, String(h.length)); console.log('   주소 길이', h.length, '(줄이기 전', h2.length + ')'); });
-}
+const rl = await import('../js/relay.js'), cd = await import('../js/code.js');
+ok('샷 기록을 짧은 주소에 담기', () => {
+  const day = 864e5, many = Array.from({ length: 6 }, (_, i) => ({ ...store.db.shots[i % 3], id: 'm' + i, example: false, at: 1.79e12 - i * day, setup: { ...store.db.shots[i % 3].setup, grind: Math.round((4.2 + i / 10) * 100) / 100 }, taste: { ...store.db.shots[2].taste, notes: ['딸기', '풋내'], memo: '끝이 시고 & 향이 100% 좋았어요. 다음에는 조금 더 곱게 갈아 봐야겠다 '.repeat(4) }, measured: { beans: 18.3, grounds: 18.1 } }));
+  const bean = { name: '에티오피아 예가체프 첼베사 내추럴 🍓', level: '중약배전', roast: '2026-09-01' }, info = { focus: many[0], shots: many, bean, grinder: store.db.grinders[0] };
+  for (const q of [...cd.ASKS, '끝맛이 떫고 신데 & 향은 100% 좋았어요', '가'.repeat(80), '🍓 ok?']) for (const focus of [many[0], many[2], many[5]]) {
+    const h = cd.encode({ ...info, focus }, q), d = cd.decode(h); assert.match(h, /^#[A-Za-z][A-Za-z0-9-]*$/); assert.ok(h.length - 1 <= 124, String(h.length)); assert.ok(d, q);
+    assert.equal(d.q, cd.ASKS.includes(q) ? q : [...q].filter(c => c !== '🍓').join('').trim().slice(0, 30).trim()); assert.equal(d.grind, focus.setup.grind); assert.equal(d.water, focus.setup.water); assert.equal(d.out, focus.finalW); assert.deepEqual([d.beans, d.grounds, d.tHoldP, d.taste.balance, d.taste.notes], [18.3, 18.1, 6, focus.taste.balance, ['딸기', '풋내']]);
+    assert.ok(!/undefined|NaN|null/.test(cd.tell(d)), cd.tell(d));
+  }
+  const d = cd.decode(cd.encode(info, cd.ASKS[0])); assert.equal(d.p.length, 20); assert.ok(d.past.length >= 2 && d.past[0].grind === 4.3 && d.taste.memo.startsWith('끝이 시고'));
+  // 아무것도 재지 않은 샷, 망가진 주소
+  const bare = { ...many[0], data: { t: [0, 1], p: [null, null], f: [null, null], w: [null, null] }, finalW: null, taste: {}, measured: undefined }, e = cd.decode(cd.encode({ focus: bare, shots: [bare] }, cd.ASKS[1])); assert.ok(e && e.out === null && e.past.length === 0 && !e.p); assert.ok(!/undefined|NaN/.test(cd.tell(e)));
+  const h = cd.encode(info, cd.ASKS[0]); for (const x of ['', '#coach', '#a-', '#a-zzz', h.slice(0, -1), h.replace(/.$/, c => (c === 'A' ? 'B' : 'A'))]) assert.equal(cd.decode(x), null, x); assert.equal(cd.encode({ focus: null, shots: [] }, 'x'), null);
+  console.log('   주소 길이', h.length - 1, '· 이전 샷', d.past.length);
+});
+ok('답을 주소에 담아 돌려주기', () => { const raw = '물을 1% 낮춰요 & 천천히.\n\n[적용] 물 온도=96', h = rl.answerHash(raw); assert.match(h, /^#[A-Za-z0-9-]+$/); assert.equal(rl.readAnswer(h), raw); assert.equal(rl.readAnswer('#coach'), null); assert.equal(rl.readAnswer('#set-p-A-A'), ''); });
 ok('대화 속 제안을 코치 내역으로 옮긴다', () => {
   const o = JSON.parse(store.dump()); o.scale = 3; delete o.advice; o.chat = [{ role: 'user', text: '시어요', shotId: 'ex-2' }, { role: 'assistant', text: '올려요', shotId: 'ex-2', change: { field: 'water', value: 96 } }, { role: 'assistant', text: '없음', shotId: 'ex-2', change: null }, { role: 'assistant', text: 'x', shotId: '지운샷', change: { field: 'water', value: 96 } }];
   const d = store.migrate(o); assert.equal(d.advice.length, 1); assert.deepEqual([d.advice[0].q, d.advice[0].apply, d.advice[0].base.recipe.holdP, d.chat[1].adviceId], ['시어요', { setup: { water: 96 } }, 6, d.advice[0].id]);
