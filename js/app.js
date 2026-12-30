@@ -550,7 +550,7 @@ function renderGear() {
     ${su.seqPf !== false ? `<p class="tip">포터필터와 바스켓을 따로 재 두면, 어떻게 바꿔 끼워도 어떤 조합인지 알아보고 담긴 커피 양을 계산해요. 퍽스크린은 빼고 재세요. 포터필터가 저울에서 기울어 받침대를 쓴다면, 등록할 때와 커피를 담아 잴 때 모두 받침대째 재면 돼요.</p><h4>포터필터</h4>${kitRows('pf')}<h4>바스켓</h4>${kitRows('baskets')}<p class="tip" id="known">${knownText()}</p>` : ''}` : '<p class="tip">끄면 직접 입력한 값과 목표 곡선을 따라 안내해요.</p>'}</div></div>
   ${su.follow !== false ? `<div class="block"><h3>내 컵</h3><div><p class="tip">컵을 하나씩 저울에 올리고 컵 추가를 누르세요. 다음부터는 무게로 알아봐요. 도징 컵도 등록하면 원두를 미리 담아 올려도 원두 양을 계산해요.</p>${kitRows('cups')}</div></div>` : ''}
   <div class="block"><h3>그라인더 한 단계</h3><div>${db.grinders.map((g, i) => `<div class="two"><label>${esc(g.name)}<input id="g-step-${i}" data-grinder="${i}" data-k="step" type="number" inputmode="decimal" step="any" min="0.01" value="${esc(g.step)}"></label><label>곱게 가려면<select id="g-finer-${i}" data-grinder="${i}" data-k="finer">${opts([['down', '숫자를 줄인다'], ['up', '숫자를 늘린다']], g.finer)}</select></label></div>`).join('')}<p class="tip">맛 제안이 분쇄도를 바꿀 때 한 번에 움직일 크기예요.</p></div></div>
-  <div class="block"><h3>화면</h3><div><label>밝기<select id="o-look" data-opt="look" style="max-width:240px">${opts([['auto', '아이패드 설정 따르기'], ['light', '밝게'], ['dark', '어둡게']], su.look || 'auto')}</select></label></div></div>
+  <div class="block"><h3>화면</h3><div><label>밝기<select id="o-look" data-opt="look" style="max-width:240px">${opts([['auto', '아이패드 설정 따르기'], ['light', '밝게'], ['dark', '어둡게']], su.look || 'auto')}</select></label>${canFull() ? `<label class="check">앱처럼 화면 꽉 채우기<input type="checkbox" data-opt="full"${su.full !== false ? ' checked' : ''}></label>` : ''}</div></div>
   <div class="block"><h3>추출 설정</h3><div><label class="check">압력이 오르면 자동으로 시작<input type="checkbox" id="o-auto" data-opt="auto"${su.auto ? ' checked' : ''}></label><label class="check">단계가 바뀔 때 소리로 알림<input type="checkbox" id="o-beep" data-opt="beep"${su.beep ? ' checked' : ''}></label><label>레버를 푼 뒤 더 떨어지는 양 (g)<input id="o-drip" data-opt="drip" type="number" inputmode="decimal" step="0.1" value="${esc(su.drip)}" style="max-width:160px"></label><p class="tip">샷을 내릴수록 자동으로 맞춰져요.</p></div></div>
   <div class="block"><h3>백업</h3><div><p>기록은 이 브라우저 안에만 있어요. 앱을 지우거나 방문 기록을 지우면 사라지니 가끔 복사해 메모 앱에 붙여 두세요.</p><div class="acts2"><button class="btn" data-act="backup">백업 복사</button></div><label>백업 붙여 넣기<textarea id="backup"></textarea></label><div class="acts2"><button class="btn" data-act="restore">이 백업으로 바꾸기</button></div></div></div>`;
   liveGear();
@@ -606,9 +606,19 @@ const acts = {
   'del-bean': () => { const id = $('dlg-form').dataset.id, i = db.beans.findIndex(b => b.id === id), [b] = db.beans.splice(i, 1), was = db.setup.beanId; if (was === id) db.setup.beanId = db.beans[0] ? db.beans[0].id : ''; persist(); $('dlg').close(); route(); toast('원두를 삭제했어요. 샷 기록은 남아 있어요.', () => { db.beans.splice(i, 0, b); db.setup.beanId = was; persist(); route(); }); },
   close: () => $('dlg').close(),
   'save-recipe': () => { $('dlg-form').innerHTML = '<h3>새 레시피로 저장</h3><label>이름<input id="rn" required></label><div class="acts2"><button class="btn main" type="submit">저장</button><button class="btn" type="button" data-act="close">취소</button></div>'; $('dlg-form').dataset.kind = 'recipe'; $('dlg').showModal(); },
-  'copy-test': () => copy(report(), '결과를 복사했어요.'), backup: () => copy(dump(), '백업을 복사했어요. 메모 앱에 붙여 넣으세요.'),
+  'copy-test': () => copy(report(), '결과를 복사했어요.'), full: () => { db.settings.full = true; persist(); leftFull = false; full(); }, backup: () => copy(dump(), '백업을 복사했어요. 메모 앱에 붙여 넣으세요.'),
   restore: () => { const old = JSON.stringify(db); try { restore($('backup').value); flowUse(); renderGear(); toast(`샷 ${db.shots.length}개를 불러왔어요.`, () => { restore(old); renderGear(); }); } catch { toast('백업 내용을 읽을 수 없어요. 처음부터 끝까지 복사했는지 확인해 주세요.'); } },
 };
+// 홈 화면의 웹 앱 창에서는 확장 프로그램이 안 돌아 저울을 못 쓴다. 그래서 Safari로 열고, 첫 터치에 주소창 없이 화면을 채운다
+const root = document.documentElement, goFull = root.requestFullscreen || root.webkitRequestFullscreen, isFull = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+const canFull = () => !!goFull && navigator.maxTouchPoints > 1 && !embedded() && !navigator.standalone && !matchMedia('(display-mode: standalone)').matches;
+let leftFull = false; // 직접 나갔으면 다시 채우지 않는다. 다른 탭에 다녀오면 다시 채운다
+const fullButton = () => { $('nav-full').hidden = !canFull() || isFull() || (db.settings.full !== false && !leftFull); };
+const full = async () => { try { await goFull.call(root); } catch { leftFull = true; fullButton(); } };
+for (const n of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(n, () => { if (!isFull()) setTimeout(() => { if (!document.hidden && !isFull()) leftFull = true; fullButton(); }, 400); else { leftFull = false; fullButton(); } });
+// 새 창, 기기 목록, 복사, 마이크, 글자 입력은 터치를 그 일에만 쓰게 둔다
+const BUSY = 'input,select,textarea,label,summary,[target=_blank],[type=submit],[data-quick],' + ['full', 'connect', 'connect-any', 'talk', 'mic', 'backup', 'copy-test', 'tab-close'].map(a => `[data-act=${a}]`).join();
+document.addEventListener('click', e => { if (canFull() && db.settings.full !== false && !leftFull && !isFull() && !e.target.closest(BUSY)) full(); }, true);
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-quick],[data-act],[data-step],[data-taste],[data-note],[data-shot]'); if (!el) return;
   const d = el.dataset;
@@ -628,7 +638,7 @@ document.addEventListener('change', e => {
   else if (d.grinder) { const g = db.grinders[+d.grinder]; if (d.k === 'step') { const v = parseFloat(el.value); if (v > 0) g.step = v; else el.value = g.step; } else g.finer = el.value; persist(); }
   else if (d.seq) { db.settings[d.seq] = el.checked; flowUse(); flow.reset(); got = {}; persist(); renderGear(); }
   else if (d.kit) { const x = listOf(d.kit)[+d.i]; if (d.k === 'g') { const v = parseFloat(el.value); x.g = v >= LEAST[d.kit] && v < 3000 ? r1(v) : null; el.value = x.g || ''; } else x[d.k] = d.k === 'basketId' ? el.value : el.value.trim() || x[d.k]; flowUse(); persist(); if ($('known')) $('known').textContent = knownText(); }
-  else if (d.opt) { if (el.type === 'checkbox') db.settings[d.opt] = el.checked; else if (d.opt === 'look') { db.settings.look = el.value; look(); } else { const v = parseFloat(el.value); if (v >= 0 && v <= 10) db.settings.drip = v; else el.value = db.settings.drip; } persist(); }
+  else if (d.opt) { if (el.type === 'checkbox') { db.settings[d.opt] = el.checked; if (d.opt === 'full') { leftFull = false; if (!el.checked && isFull()) (document.exitFullscreen || document.webkitExitFullscreen).call(document); fullButton(); } } else if (d.opt === 'look') { db.settings.look = el.value; look(); } else { const v = parseFloat(el.value); if (v >= 0 && v <= 10) db.settings.drip = v; else el.value = db.settings.drip; } persist(); }
 });
 
 function route() {
@@ -640,8 +650,8 @@ function route() {
   ({ brew: () => { renderSetup(); strip(); drawLive(); }, log: renderLog, shot: renderShot, coach: renderCoach, beans: renderBeans, gear: renderGear })[view]();
 }
 addEventListener('hashchange', async () => { if (/^#(a|set)-/.test(location.hash)) { if (!embedded()) await receive(); else return; } route(); });
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { syncTabs(); if (!$('dlg').open || $('dlg-form').dataset.kind !== 'back') waitingTab(false); } if (!document.hidden && run.mode !== 'idle') awake(true); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { leftFull = false; fullButton(); syncTabs(); if (!$('dlg').open || $('dlg-form').dataset.kind !== 'back') waitingTab(false); } if (!document.hidden && run.mode !== 'idle') awake(true); });
 // claude.ai 안에서는 앱에서 보낸 질문에 답하는 코치 창이 된다
 const relay = () => { const d = shotIn(location.hash); if (d) startRelay(d); return !!d; };
 if (embedded()) { addEventListener('hashchange', relay); if (!relay() && !location.hash) welcome(route); }
-const kept = await receive(); route(); setInterval(tick, 100); if (!kept) gear.resume();
+const kept = await receive(); route(); fullButton(); setInterval(tick, 100); if (!kept) gear.resume();
