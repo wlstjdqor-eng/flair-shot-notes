@@ -7,6 +7,7 @@ import { Trace } from '../trace.js';
 import { Follow, grounds } from '../follow.js';
 import { Zero } from '../zero.js';
 import { Beat } from '../beat.js';
+import { Road } from '../road.js';
 import { simulator, aimed, phase } from '../coach.js';
 import { S } from './state.js';
 import { persist, toast, $, by, once, real, byNew, latest, basketOf, r1, change } from './base.js';
@@ -33,6 +34,7 @@ export const BREW = ['brew', 'plan', 'go'],
   };
 export const live = mount($('live'));
 export const rec = new Recorder(); // 추출 한 번을 적는 계산. 지금 상태는 rec.mode
+export const road = new Road(); // 남은 추출의 목표. 손을 따라 다시 그려진다
 export const run = { sim: null, isSim: false, follow: false, cue: null, alone: false, noEm: false, blind: false }; // alone: 연결 없이, noEm: 압력계 없이 내리기로 했다. blind: 재는 기기 없이 시간만 적는 중
 // 받은 신호를 그대로 남긴다. out: 방금 끝난 추출. 있으면 다음 것부터 새로 모은다
 export const trace = new Trace(),
@@ -290,6 +292,7 @@ export function arm(sim) {
   run.sim = null;
   run.blind = false;
   rec.ready(now());
+  road.feed(db.setup.recipe, null);
   if (sim) {
     const k = Math.max(0.6, Math.min(1.7, db.setup.grinderId === 'domus' ? 1 + (4.8 - db.setup.grind) * 0.5 : 1));
     rec.past = [];
@@ -304,6 +307,7 @@ export function started() {
   if ($('dlg').open && ['cup-name', 'advice', 'menu', 'fit'].includes($('dlg-form').dataset.kind)) $('dlg').close();
   S.got.ask = false;
   run.cue = null;
+  road.clear();
 }
 // 그만두기. 레버를 누르고 있어도 곧바로 다시 시작하지 않는다
 export function cancel() {
@@ -495,8 +499,10 @@ export function tick() {
   if (ev === 'more' || ev === 'false') run.cue = null;
   if (ev === 'stop') beep(520);
   if (ev === 'done') return finish();
+  if (rec.mode === 'ready') road.feed(r, null);
   if (rec.mode === 'run') {
-    const ph = guided() ? phase(r, rec.sec(t)) : rec.doing(s),
+    road.feed(r, rec.data, db.settings.drip);
+    const ph = road.hand ? road.step : guided() ? phase(r, rec.sec(t)) : rec.doing(),
       left = rec.left(s, r.yield, db.settings.drip);
     const cue = run.cue === 'now' || (left != null && left <= 0) ? 'now' : left != null && left <= 6 && ph === 'hold' ? 'soon' : ph; // 한 번 풀라고 했으면 말을 바꾸지 않는다
     if (cue !== run.cue) {

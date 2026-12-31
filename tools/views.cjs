@@ -1,5 +1,5 @@
 // 앱의 모든 모습. 사진(tools/look.mjs)과 글자 시험(test/ui/ink.cjs)이 함께 쓴다. 새 모습을 만들면 여기에도 더한다
-// 이름: [주소, 할 일…]. 글자로 적은 일은 화면에서 누를 곳, 함수는 지어낸 기록 d를 열기 전에 고치는 일이다
+// 이름: [주소, 할 일…]. 글자로 적은 일은 화면에서 누를 곳, 숫자는 기다릴 시간(초), 함수는 지어낸 기록 d를 열기 전에 고치는 일이다
 const MENU = '#view-plan [data-act=bean-menu]:last-child',
   MORE = '#more>summary',
   RATE = '[data-act=edit-taste]',
@@ -75,6 +75,8 @@ module.exports = {
   hand3: ['#go', ...HAND.slice(0, 3)],
   hand4: ['#go', ...HAND.slice(0, 4)],
   hand5: ['#go', ...HAND],
+  ready: ['#go', none, '[data-act=sim]'],
+  run: ['#go', none, '[data-act=sim]', 15],
   log: ['#log'],
   logbean: ['#log', '[data-act=f-log] >> nth=1'],
   logpicknone: ['#log', '[data-act=pick]'],

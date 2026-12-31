@@ -47,8 +47,9 @@ module.exports = async () => {
     await p.setViewportSize({ width: 1194, height: 745 });
     await p.goto(url + hash);
     await p.waitForSelector('.view:not([hidden])');
-    for (const q of steps.filter(x => typeof x === 'string')) {
-      await p.tap(q.includes('>>') ? q : `${q} >> nth=0`);
+    for (const q of steps.filter(x => typeof x !== 'function')) {
+      if (typeof q === 'number') await p.waitForTimeout(q * 1000);
+      else await p.tap(q.includes('>>') ? q : `${q} >> nth=0`);
       await p.waitForTimeout(100);
     }
     await read(p, name);

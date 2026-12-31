@@ -111,7 +111,7 @@ export class Recorder {
     this.win = [];
     this.log = [];
     this.empty = Infinity;
-    this.held = this.manual = false;
+    this.manual = false;
     this.had = this.jump = this.gone = this.slack = this.off = this.fell = this.cut = this.seen = this.cue = this.endT = null;
     // 영점을 잡기 전의 무게는 컵 무게라서 커피가 아니다
     for (const x of i < 0 ? [] : list.slice(i)) {
@@ -395,17 +395,9 @@ export class Recorder {
     );
   }
 
-  // 지금 실제로 하고 있는 동작: 적시기, 가압, 유지
-  doing(s) {
-    if (this.held) return 'hold';
-    if (s.p == null) return this.had > 1 ? 'hold' : 'pi';
-    if (this.max < 3) return 'pi';
-    const d = this.data,
-      e = d.t[d.t.length - 1];
-    let i = d.t.length - 1;
-    while (i > 0 && e - d.t[i] < 1) i--;
-    if (e > 2 && d.p[i] != null && s.p - d.p[i] < 0.35) this.held = true;
-    return this.held ? 'hold' : 'ramp';
+  // 압력을 모를 때 지금 하고 있는 동작. 커피가 나오면 다 눌렀다고 본다. 압력을 알면 road.js가 알아본다
+  doing() {
+    return this.had > 1 ? 'hold' : 'pi';
   }
   // 지금까지 받은 커피. 눈금이 튀는 동안에는 튀기 전의 값
   have(s) {

@@ -6,7 +6,7 @@ const r1 = x => Math.round(x * 10) / 10,
   mean = a => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null),
   EVEN = '처음부터 끝까지 고르게 흘렀어요';
 // 레버를 다 누른 뒤부터 풀기 전까지, 곧은 선에서 얼마나 벗어나며 흔들렸나(바)
-function sway({ t, p }, from, to) {
+export function sway({ t, p }, from, to) {
   const l = t.map((x, i) => [x, p[i]]).filter(([x, y]) => y != null && x >= from && x <= to);
   if (l.length < 12) return 0;
   const mx = mean(l.map(a => a[0])),

@@ -65,16 +65,57 @@ const usual = a => {
   const b = a.filter(x => x != null).sort((x, y) => x - y);
   return b.length ? b[Math.max(0, b.length - 1 - Math.floor(b.length * 0.015))] : 0;
 };
-// o: {data, ghost, guide(t), xMax, target, cursor, flags, end}
+// 앞으로 갈 길(road.js). 지금 누르는 자리의 조금 앞에서 시작하는 가는 선으로 긋고, 먼 데일수록 옅게 한다. 꺾이는 곳과 끝에만 점과 글을 둔다
+// o: {path, at(t), now, end, goal, marks: [[초, 바, 글]…], dot}. dot이 있으면 지금 자리가 길 위에 있어 처음부터 긋는다
+function ahead(o, id, { X, Y, right }) {
+  const out = X(o.end) > right,
+    end = out ? right : X(o.end),
+    time = x => (x - X(0)) / (X(1) - X(0)),
+    from = o.dot ? o.path[0][0] : Math.min(o.now + time(X(0) + 14), ...o.marks.filter(([t]) => t > o.now).map(([t]) => t)),
+    to = time(end),
+    spot = (t, p) => X(t).toFixed(1) + ' ' + Y(p).toFixed(1),
+    now = Math.min(1, Math.max(0, (X(o.now) - X(0)) / Math.max(1, end - X(0)))).toFixed(3),
+    shade = [
+      [0, 0.25],
+      [now, 0.25],
+      [now, 0.85],
+      [1, 0.25],
+    ].map(([at, v]) => `<stop offset="${at}" stop-color="var(--ink)" stop-opacity="${v}"/>`),
+    line = [[from, o.at(from)], ...o.path.filter(([t]) => t > from && t < to), [to, o.at(to)]].map(([t, p]) => spot(t, p));
+  const mark = ([t, p, text]) => {
+    const x = X(t),
+      y = Y(p),
+      up = y - Y(o.at(t + time(X(0) + 40))); // 여기서부터 올라가면 글은 오른쪽 아래의 빈 데에 둔다
+    return x > right - 8 || t < o.now
+      ? ''
+      : `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.5" fill="var(--bg)" stroke="var(--mute)" stroke-width="1.5"/>` +
+          (up > 4
+            ? `<text x="${(x + (up > 24 ? 13 : 7)).toFixed(1)}" y="${(y + (up > 24 ? 5 : 21)).toFixed(1)}" class="tag">${text}</text>`
+            : `<text x="${x.toFixed(1)}" y="${(o.at(o.now) <= p + 0.3 ? y - 13 : y + 25).toFixed(1)}" text-anchor="middle" class="tag">${text}</text>`);
+  };
+  const y = Y(o.at(to)),
+    side = end > right - 56; // 오른쪽에 글을 둘 데가 없다
+  return (
+    (to > from
+      ? `<defs><linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${X(0)}" x2="${end.toFixed(1)}" y1="0" y2="0">${shade.join('')}</linearGradient></defs><path d="M${line.join('L')}" fill="none" stroke="url(#${id})" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>`
+      : '') +
+    o.marks.map(mark).join('') +
+    (out ? '' : `<circle cx="${end.toFixed(1)}" cy="${y.toFixed(1)}" r="4" fill="var(--ink)" stroke="var(--bg)" stroke-width="2"/>`) +
+    `<text x="${(side ? end : end + 13).toFixed(1)}" y="${(side ? y - 14 : y + 6).toFixed(1)}" text-anchor="${side ? 'end' : 'start'}" class="goal">${o.goal}</text>`
+  );
+}
+// o: {data, ghost, guide(t), road, xMax, target, cursor, flags, end}
 function draw(el, o) {
   const keys = [],
     blank = !o.data || !NS.some(([k]) => o.data[k].some(v => v != null)); // blank: 재는 기기 없이 시간만 있다
   if (!blank) keys.push('<span><i></i>이번 샷</span>');
-  if (o.ghost) keys.push(`<span><i class="g"></i>${o.ghostName || '기준 샷'}</span>`);
+  if (o.road) keys.push('<span><i class="r"></i>목표</span>');
+  if (o.ghost && !o.live) keys.push(`<span><i class="g"></i>${o.ghostName || '기준 샷'}</span>`);
   if (o.guide) keys.push('<span><i class="t"></i>목표</span>');
   el.querySelector('.keys').innerHTML = keys.join('');
   const max = { p: 9, f: 4, w: 50 };
-  for (const k of ['p', 'f', 'w']) for (const d of [o.data, o.ghost]) if (d) max[k] = Math.max(max[k], usual(d[k]));
+  for (const k of ['p', 'f', 'w']) for (const d of [o.data, k === 'p' && o.live ? null : o.ghost]) if (d) max[k] = Math.max(max[k], usual(d[k]));
+  if (o.road) max.p = Math.max(max.p, ...o.road.path.map(([, p]) => p));
   max.p = Math.ceil(max.p / 3) * 3;
   max.f = Math.ceil((max.f + (o.flags && o.flags.length ? 1 : 0)) / 2) * 2;
   max.w = Math.ceil(Math.max(max.w, (o.target || 0) + 5) / 25) * 25;
@@ -133,20 +174,19 @@ function draw(el, o) {
       )
       .join('');
     for (let t = 0; t <= o.xMax; t += 10) h += `<text x="${X(t)}" y="${H - 4}" text-anchor="middle">${t}초</text>`;
+    if (k === 'p' && o.road) h += ahead(o.road, gid + 'r', { X, Y, right: W - R });
     if (k === 'p' && o.guide) {
       let g = '';
       for (let t = 0; t <= Math.min(o.guideEnd || o.xMax, o.xMax); t += 0.25) g += (g ? 'L' : 'M') + X(t).toFixed(1) + ' ' + Y(o.guide(t)).toFixed(1);
       h += `<path d="${g}" fill="none" stroke="var(--mute)" stroke-width="1" stroke-dasharray="4 4"/>`;
     }
-    // 압력을 모르면 지금 눌러야 할 자리를 목표 곡선 위에 찍는다
-    if (k === 'p' && o.guide && o.live && blank && o.data && o.data.t.length) {
-      const c = o.data.t[o.data.t.length - 1];
-      if (c <= Math.min(o.guideEnd || o.xMax, o.xMax))
-        h += `<circle cx="${X(c)}" cy="${Y(o.guide(c))}" r="7" fill="var(--p)" stroke="var(--bg)" stroke-width="2"/>`;
-    }
+    // 누르기 전이거나 압력을 모르면 지금 자리를 길 위에 찍는다
+    if (k === 'p' && o.road && o.road.dot)
+      h += `<circle cx="${X(o.road.dot[0])}" cy="${Y(o.road.dot[1])}" r="6" fill="var(--p)" stroke="var(--bg)" stroke-width="2"/>`;
     if (k === 'w' && o.target)
       h += `<line x1="${L}" x2="${W - R}" y1="${Y(o.target)}" y2="${Y(o.target)}" stroke="var(--mute)" stroke-width="1" stroke-dasharray="4 4"/><text x="${L + 6}" y="${Y(o.target) - 6}">목표 ${o.target}g</text>`;
-    if (o.ghost) h += `<path d="${path(o.ghost)}" fill="none" stroke="var(--ghost)" stroke-width="1.5" stroke-linejoin="round"/>`;
+    if (o.ghost && !(k === 'p' && o.live))
+      h += `<path d="${path(o.ghost)}" fill="none" stroke="var(--ghost)" stroke-width="1.5" stroke-linejoin="round"/>`;
     if (o.data && o.data.t.length) {
       h += area(o.data);
       h += `<path d="${path(o.data)}" fill="none" stroke="var(--${k})" stroke-width="${o.live ? 3 : 1.75}" stroke-linejoin="round" stroke-linecap="round"/>`;

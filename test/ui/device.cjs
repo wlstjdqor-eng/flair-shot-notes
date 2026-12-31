@@ -91,7 +91,14 @@ module.exports = async () => {
   await set(160, 1900);
   await say('레버를');
   if (!(await p.textContent('#sub')).startsWith('흰 잔')) errs.push('컵 못 알아봄');
-  const w0 = await p.textContent('#n-w');
+  const w0 = await p.textContent('#n-w'),
+    road = () =>
+      p.evaluate(() => [
+        ['a-t', 'a-p'].map(i => document.getElementById(i).textContent),
+        [...document.querySelectorAll('#live .panel.p svg :is(.tag,.goal)')].map(x => x.textContent),
+      ]);
+  const plan = JSON.stringify(await road());
+  if (plan !== '[["28초 안팎","6바 안팎"],["적시기 8초","6바","42g"]]') errs.push('깔아 둔 목표 ' + plan);
   await p.screenshot({ path: `${out}/9-ready.png` });
   if (!/^0\.0/.test(w0)) errs.push('영점 실패 ' + w0);
   // 물을 채우다 살짝 눌린 것은 추출로 세지 않는다
@@ -102,9 +109,26 @@ module.exports = async () => {
   await p.waitForFunction(() => document.getElementById('say').textContent.includes('적시는'));
   await p.waitForFunction(() => document.getElementById('say').textContent.includes('레버를'));
   await p.evaluate(() => (window.__shot.on = performance.now()));
-  setTimeout(() => p.screenshot({ path: `${out}/s5-run.png` }).catch(() => {}), 19000);
+  // 목표는 누르는 손 앞으로 이어진다. 적시는 동안에는 적시기의 목표, 커피가 나오면 이대로 끝날 때
+  const till = sec => p.waitForFunction(s => parseFloat(document.getElementById('n-t').textContent) > s, sec, { timeout: 45000 });
+  till(4)
+    .then(async () => {
+      const l = JSON.stringify(await road());
+      if (l !== '[["적시기 8초 안팎","2바 안팎"],["적시기 8초","6바","42g"]]') errs.push('적시는 동안의 목표 ' + l);
+      await till(20);
+      p.screenshot({ path: `${out}/s5-run.png` }).catch(() => {});
+      const [[t, a], tags] = await road(),
+        say = await p.textContent('#say');
+      if (say !== '추출 중' || !/^이대로면 (28|29|30)초$/.test(t) || a !== '6바 안팎' || tags.join() !== '42g')
+        errs.push(`추출하는 동안의 목표 ${say} ${t} ${a} ${tags}`);
+    })
+    .catch(e => errs.push('추출하는 동안의 목표 ' + e.message));
   p.waitForSelector('.strip.now', { timeout: 45000 })
-    .then(() => p.screenshot({ path: `${out}/s6-now.png` }))
+    .then(async () => {
+      p.screenshot({ path: `${out}/s6-now.png` }).catch(() => {});
+      const l = JSON.stringify(await road());
+      if (l !== '[["",""],[]]') errs.push('레버를 풀 때는 목표를 지운다 ' + l);
+    })
     .catch(() => errs.push('레버 풀기 알림 없음'));
   await p.waitForFunction(() => location.hash.startsWith('#shot/'), null, { timeout: 45000 });
   const s = await p.evaluate(() => {

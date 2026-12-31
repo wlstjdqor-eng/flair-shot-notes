@@ -58,7 +58,15 @@ module.exports = async () => {
     await p.evaluate(() => [...document.querySelectorAll('.nums>*, #live .panel')].filter(x => x.getClientRects().length).length),
     2,
   );
-  is('목표 곡선 위의 지금 자리', await p.locator('#live .panel.p svg circle').count(), 1);
+  is(
+    '목표 위의 지금 자리는 시간을 따라가고, 꺾이는 곳과 끝을 짚는다',
+    await p.evaluate(() => {
+      const s = document.querySelector('#live .panel.p svg'),
+        x = +s.querySelector('circle[fill="var(--p)"]').getAttribute('cx') / s.clientWidth;
+      return [x > 0.12 && x < 0.24, [...s.querySelectorAll('.tag,.goal')].map(x => x.textContent).join()];
+    }),
+    [true, '적시기 8초,6바,42g'],
+  );
   await p.evaluate(() => {
     location.hash = '#brew';
   });

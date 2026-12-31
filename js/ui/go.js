@@ -7,7 +7,7 @@ import { embedded } from '../ai.js';
 import { supported } from '../ble.js';
 import { S } from './state.js';
 import { esc, $, by, once, real, r1, change, n1, sees, grinderOf, beanName, lastOf, refShot, glide } from './base.js';
-import { gear, run, flow, now, rec, kit, combos, aimDose, following, readNow, guided, live } from './session.js';
+import { gear, run, flow, now, rec, road, kit, combos, aimDose, following, readNow, guided, live } from './session.js';
 import { beanShots, score } from './beaninfo.js';
 import { weak, NAME } from './brew.js';
 
@@ -238,7 +238,53 @@ function faces() {
     put($('n-p'), s.p == null ? no : s.p.toFixed(1) + '<small>바</small>');
     put($('n-w'), w == null ? no : Math.max(0, w).toFixed(1) + `<small>/ ${y}g</small>`);
     meter($('n-meter'), w == null ? null : w / y);
+    aims().forEach((x, i) => put($(['a-t', 'a-p'][i]), x));
   }
+}
+// 숫자마다 지금의 목표. 딱 맞출 값이 아니라 그 언저리면 된다. 흐름이 자리를 잡으면 시간은 목표 대신 이대로면 끝날 때를 말한다
+let due = 0;
+function aims() {
+  const r = db.setup.recipe,
+    on = rec.mode === 'run',
+    pi = on && run.cue === 'pi' && r.piP > 0 && rec.sec(now()) < r.piT;
+  if (rec.mode !== 'ready' && (!on || run.cue === 'now' || road.over || !(road.hand || guided()))) return ['', ''];
+  if (Math.abs(road.end - due) > 0.7) due = Math.round(road.end);
+  return [
+    pi ? `적시기 ${r.piT}초 안팎` : road.sure ? `이대로면 ${due}초` : `${Math.round(road.due)}초 안팎`,
+    pi
+      ? `${r.piP}바 안팎`
+      : on && road.away && road.stay
+        ? '' // 이대로 두기로 했으면 목표 압력은 잊는다
+        : r.endP === r.holdP
+          ? `${r.holdP}바 안팎`
+          : `${r.holdP}에서 ${r.endP}바로`,
+  ];
+}
+// 추출하는 동안의 말. 잘되고 있으면 지금 하는 일만 말하고, 벗어났을 때도 목표에 맞추라고 다그치지 않는다. 고칠 것은 다음 샷으로 넘긴다
+function telling(w, e) {
+  const r = db.setup.recipe,
+    c = run.cue,
+    left = w == null ? '원하는 양이 되면 레버를 푸세요' : `${Math.max(0, r.yield - w).toFixed(0)}g 남음`,
+    { pace, back } = road,
+    pressed = pace === 'fast' ? '빠른 편' : '느린 편';
+  if (c === 'now') return ['지금 레버 풀기', ''];
+  if (c === 'soon') return ['곧 풀 준비', left];
+  // 압력을 모르면 정해 둔 시간대로 알려 준다
+  if (!road.hand && guided())
+    return c === 'pi'
+      ? [`적시기 ${Math.max(0, Math.ceil(r.piT - e))}`, `${r.piP}바로 가볍게 유지`]
+      : c === 'ramp'
+        ? [`천천히 ${r.holdP}바까지`, `${r.ramp}초에 걸쳐 올리기`]
+        : [r.endP < r.holdP ? `${guideP(r, e).toFixed(1)}바로 서서히 풀기` : `${r.holdP}바 유지`, left];
+  if (c === 'pi') return ['적시는 중', road.hand && e >= r.piT ? `준비되면 천천히 ${r.holdP}바까지` : ''];
+  if (pace && !back) return ['압력은 이대로', `${pressed} · 조정은 다음 샷에서`];
+  if (c === 'ramp') return ['가압 중', `천천히 ${r.holdP}바까지`];
+  if (pace) return [`천천히 ${road.goal}바까지`, `${pressed} · 조금 ${pace === 'fast' ? '풀어도' : '더 눌러도'} 돼요`];
+  if (road.shaky) return ['고르게 누르기', `${r.endP === r.holdP ? `${r.holdP}바` : '목표'}에 꼭 맞추지 않아도 돼요`];
+  return [
+    '추출 중',
+    w == null ? left : road.sure && road.stay ? '흐름이 좋아요 · 압력은 이대로' : r.endP < r.holdP ? `${r.endP}바까지 서서히 풀기` : '',
+  ];
 }
 const lowBattery = () =>
   ['scale', 'em']
@@ -272,30 +318,7 @@ export function strip() {
       acts = btn('cup-pass', '그냥 추출') + btn('cup-save', '컵 추가', true);
     }
   } else if (m === 'run') {
-    const c = run.cue,
-      left = r.yield - (w || 0);
-    if (!guided()) {
-      say = { now: '지금 레버 풀기', soon: '곧 풀 준비', pi: '적시는 중', ramp: '가압 중' }[c] || '추출 중';
-      if (w == null) sub = '원하는 양이 되면 레버를 푸세요';
-    } else if (c === 'pi') {
-      say = `적시기 ${Math.max(0, Math.ceil(r.piT - e))}`;
-      sub = `${r.piP}바로 가볍게 유지`;
-    } else if (c === 'ramp') {
-      say = `천천히 ${r.holdP}바까지`;
-      sub = `${r.ramp}초에 걸쳐 올리기`;
-    } else if (c === 'now') say = '지금 레버 풀기';
-    else if (c === 'soon') {
-      say = '곧 풀 준비';
-      sub = `${left.toFixed(0)}g 남음`;
-    } else {
-      say = r.endP < r.holdP ? `${guideP(r, e).toFixed(1)}바로 서서히 풀기` : `${r.holdP}바 유지`;
-      sub = w == null ? '원하는 양이 되면 레버를 푸세요' : `${left.toFixed(0)}g 남음`;
-    }
-    if (guided() && s.p != null && e > 2 && c !== 'now') {
-      const g = s.p - guideP(r, e);
-      if (g > 0.7) sub = '조금 풀기 · ' + sub;
-      else if (g < -0.7) sub = '조금 더 누르기 · ' + sub;
-    }
+    [say, sub] = telling(w, e);
     acts = btn('stop', '정지', true);
   } else {
     say = '마지막 방울 받는 중';
@@ -320,17 +343,28 @@ export function drawLive() {
     s = readNow(),
     d = rec.data,
     g = db.settings.ghost ? rival() : null,
-    e = d && d.t.length ? d.t[d.t.length - 1] : 0;
+    e = d && d.t.length ? d.t[d.t.length - 1] : 0,
+    ready = rec.mode === 'ready',
+    blind = !ready && !road.hand; // 압력을 모르면 정해 둔 곡선 위에 지금 눌러야 할 자리를 찍는다
   live.draw({
     data: d,
     live: true,
     ghost: g && g.s.data,
-    ghostName: g && g.name,
-    guide: guided() ? t => guideP(r, t) : null,
-    guideEnd: r.total,
+    road:
+      road.path.length && (ready || (rec.mode === 'run' && run.cue !== 'now' && !road.over))
+        ? {
+            path: road.path,
+            at: t => road.at(t),
+            now: e,
+            end: road.end,
+            goal: `${r.yield}g`,
+            marks: road.marks.map(([k, t, p]) => [t, p, k === 'pi' ? `적시기 ${r.piT}초` : `${Math.round(p * 2) / 2}바`]),
+            dot: ready ? [0, s.p ?? 0] : blind ? [e, road.at(e)] : null,
+          }
+        : null,
     target: r.yield,
-    xMax: Math.max(40, Math.ceil((e + 4) / 10) * 10),
+    xMax: Math.max(40, Math.ceil((Math.max(e, road.due) + 4) / 10) * 10),
   });
-  live.value('p', s.p, !guided() ? '' : `목표 <b>${(rec.mode === 'run' ? guideP(r, rec.sec(now())) : r.holdP).toFixed(1)}</b>바`);
-  live.value('f', s.f);
+  live.value('p', s.p, blind && guided() ? `목표 <b>${road.at(e).toFixed(1)}</b>바` : '');
+  live.value('f', s.f, g ? `<i></i>${g.name}` : '');
 }

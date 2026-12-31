@@ -89,7 +89,7 @@ export function renderPlan() {
   <div class="cr" id="course"></div>
   <footer><div id="word"></div><button type="button" class="btn main go" data-act="go">추출 시작</button></footer></div>
   <details id="more"${openMore ? ' open' : ''}><summary>압력 곡선 바꾸기</summary><p class="std"><b>${esc(fit.label)}</b> 기준<button type="button" class="link" data-act="why">기준값과 이유</button></p><div class="lines">${stepper('piP', '적시기 압력', 0.5, '바', fit.recipe.piP)}${stepper('piT', '적시기 시간', 1, '초', fit.recipe.piT)}${stepper('ramp', '가압 시간', 1, '초', fit.recipe.ramp)}${stepper('holdP', '유지 압력', 0.5, '바', fit.recipe.holdP)}${stepper('endP', '끝 압력', 0.5, '바', fit.recipe.endP)}${stepper('total', '예상 시간', 1, '초', fit.recipe.total)}
-  <label class="check">추출할 때 기준 샷 겹쳐 보기<input type="checkbox" id="s-ghost" data-set="ghost"${db.settings.ghost ? ' checked' : ''}></label></div>
+  <label class="check">추출할 때 기준 샷의 유량 겹쳐 보기<input type="checkbox" id="s-ghost" data-set="ghost"${db.settings.ghost ? ' checked' : ''}></label></div>
   <div class="acts2"><button type="button" class="link" data-act="save-recipe">새 레시피로 저장</button>${by(db.recipes, r.id) && !by(RECIPES, r.id) ? '<button type="button" class="link" data-act="del-recipe">이 레시피 삭제</button>' : ''}</div></details>
   ${
     l.length

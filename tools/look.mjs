@@ -55,8 +55,9 @@ const shots = await Promise.all(
     await p.goto(url + hash);
     await p.reload();
     await p.waitForTimeout(500);
-    for (const q of [...steps.filter(x => typeof x === 'string'), ...taps]) {
-      await p.tap(q.includes('>>') ? q : `${q} >> nth=0`);
+    for (const q of [...steps.filter(x => typeof x !== 'function'), ...taps]) {
+      if (typeof q === 'number') await p.waitForTimeout(q * 1000);
+      else await p.tap(q.includes('>>') ? q : `${q} >> nth=0`);
       await p.waitForTimeout(350);
     }
     await p
