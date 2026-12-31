@@ -45,6 +45,7 @@ export const bornAt = b => { if (b.at) return b.at; const t = parseInt(String(b.
 
 // 고정한 원두가 맨 위, 다음은 먼저 마실 원두, 나머지는 나라별로. 나라와 원두 모두 최근에 쓴 것이 먼저다. used(id)는 마지막으로 내린 때
 export function groupBeans(beans, used = () => 0, first = () => false) {
+  const wait = beans.filter(b => b.wait && !b.done); if (wait.length) { const l = groupBeans(beans.filter(b => !wait.includes(b)), used, first); l.groups.unshift({ name: '오는 중', wait: true, beans: wait.sort((a, b) => bornAt(b) - bornAt(a)) }); return l; }
   const last = new Map(beans.map(b => [b, Math.max(used(b.id) || 0, bornAt(b))])), sort = l => l.sort((a, b) => last.get(b) - last.get(a)), out = [];
   const open = beans.filter(b => !b.done), pins = sort(open.filter(b => b.pin)); if (pins.length) out.push({ name: '고정', pin: true, beans: pins });
   const soon = sort(open.filter(b => !b.pin && first(b))); if (soon.length) out.push({ name: '먼저 마시기', beans: soon });
@@ -52,3 +53,21 @@ export function groupBeans(beans, used = () => 0, first = () => false) {
   for (const [name, list] of map) out.push({ name, beans: list });
   return { groups: out, done: sort(beans.filter(b => b.done)) };
 }
+
+// 판매처에서 읽은 원두 정보를 주소 하나에 담는다. 그 주소를 열면 원두 추가 창이 채워진 채로 열린다(tools/bean.mjs).
+// name 부르기 쉬운 이름, title 판매처의 상품명, roaster, level, cup, origin, sizes 파는 양[g], roast 로스팅한 날, url 판매처
+const LEVEL = ['약배전', '중약배전', '중배전', '중강배전', '강배전'], text = (x, n) => (typeof x === 'string' ? x.replace(/\s+/g, ' ').trim().slice(0, n) : '');
+export function packBean(x) {
+  const a = { n: x.name, t: x.title, r: x.roaster, l: x.level, c: x.cup, o: x.origin, g: [x.sizes || []].flat(), d: x.roast, u: x.url }; for (const k of Object.keys(a)) if (!a[k] || !a[k].length) delete a[k];
+  return '#bean-' + btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(a)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+// 글 속에 그런 주소가 있으면 원두 정보로. 없으면 null, 깨졌으면 false
+export function readBean(from) {
+  const m = String(from || '').match(/#bean-([\w-]+)/); if (!m) return null;
+  try {
+    const a = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(atob(m[1].replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)))), name = text(a.n, 60) || text(a.t, 60); if (!name) return false;
+    return { name, title: text(a.t, 160), roaster: text(a.r, 40), level: LEVEL.includes(a.l) ? a.l : '', cup: text(a.c, 160), origin: [...ORIGINS, OTHER].includes(a.o) ? a.o : '', sizes: [a.g].flat().filter(g => typeof g === 'number' && g >= 20 && g <= 5000).slice(0, 4), roast: /^\d{4}-\d\d-\d\d$/.test(a.d) ? a.d : '', url: /^https:\/\/[^\s"'<>]+$/.test(a.u) ? a.u.slice(0, 300) : '' };
+  } catch { return false; }
+}
+// 전에 산 같은 원두. 판매처 주소나 이름이 같은 것
+export function sameBean(x, beans) { const flat = s => String(s || '').replace(/[^0-9a-z가-힣]/gi, '').toLowerCase(); return beans.find(b => !b.example && (x.url && b.url === x.url || flat(b.name) === flat(x.name) && (!x.roaster || !b.roaster || flat(b.roaster) === flat(x.roaster)))) || null; }
