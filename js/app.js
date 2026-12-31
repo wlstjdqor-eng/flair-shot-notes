@@ -48,9 +48,18 @@ function persist() { rev++; clearTimeout(persist.t); persist.t = 0; const x = sa
 const persistSoon = () => { rev++; clearTimeout(persist.t); persist.t = setTimeout(persist, 500); };
 const flush = () => { if (persist.t) persist(); };
 function toast(text, act, label = '되돌리기') {
-  const t = $('toast'), off = () => { clearTimeout(toast.t); t.hidden = true; }; t.textContent = text; t.hidden = false; toast.of = '';
-  if (act) { const b = document.createElement('button'); b.textContent = label; b.onclick = () => { off(); act(); }; t.append(b); }
+  const t = $('toast'), off = () => { clearTimeout(toast.t); t.hidden = true; }; t.textContent = text; toast.of = ''; t.onclick = off;
+  if (act) { const b = document.createElement('button'); b.textContent = label; b.onclick = e => { e.stopPropagation(); off(); act(); }; t.append(b); }
+  ($('dlg').open ? $('dlg') : document.body).append(t); t.hidden = false; aside(t); setTimeout(settle, 320); // 창이 열려 있으면 창 뒤에 가려지지 않게 창 위에 띄운다
   clearTimeout(toast.t); toast.t = setTimeout(off, act ? 7000 : 4500);
+}
+// 알림은 단추를 가리지 않는 자리에 뜬다. 가리는 것이 있으면 조금씩 위로 비킨다. 넓은 줄은 옆을 누를 수 있으니 세지 않는다
+const settle = () => $('toast').hidden || aside($('toast')); // 화면이 바뀌면 자리를 다시 잡는다
+function aside(t) {
+  t.style.bottom = ''; const { left: l, right: r } = t.getBoundingClientRect(), h = t.offsetHeight, from = parseFloat(getComputedStyle(t).bottom) || 0;
+  const on = [...document.querySelectorAll($('dlg').open ? '#dlg-form :is(a,button,input,select,summary,textarea)' : '.view:not([hidden]) :is(a,button,input,select,summary,textarea),nav a')].filter(e => !e.checkVisibility || e.checkVisibility()).map(e => e.getBoundingClientRect()).filter(x => x.width && x.right > l && x.left < r);
+  const hit = y => on.some(x => (Math.min(x.right, r) - Math.max(x.left, l)) * Math.max(0, Math.min(x.bottom, innerHeight - y) - Math.max(x.top, innerHeight - y - h)) > x.width * x.height * 0.1);
+  for (let y = from; y < innerHeight * 0.5; y += 8) if (!hit(y)) return void (t.style.bottom = y + 'px');
 }
 const hush = () => { if (toast.of) { clearTimeout(toast.t); $('toast').hidden = true; } };
 const beanName = id => (by(db.beans, id) || { name: '원두 미지정' }).name;
@@ -181,7 +190,7 @@ function arm(sim) {
   else tare();
   strip(); drawLive();
 }
-function started() { if ($('dlg').open && ['cup-name', 'advice', 'menu', 'fit'].includes($('dlg-form').dataset.kind)) $('dlg').close(); got.ask = false; run.cue = null; }
+function started() { if ($('dlg').open && ['cup-name', 'advice', 'menu', 'gone', 'fit'].includes($('dlg-form').dataset.kind)) $('dlg').close(); got.ask = false; run.cue = null; }
 // 그만두기. 레버를 누르고 있어도 곧바로 다시 시작하지 않는다
 function cancel() { if (run.follow) { run.follow = false; flow.waitGlass(); } if (run.sim) rec.past = []; run.sim = null; run.cue = null; rec.drop(); strip(); drawLive(); }
 function stop() {
@@ -229,7 +238,7 @@ function tick() {
   const r = db.setup.recipe, raw = run.sim ? s : { ...net(fresh), old: t - beat.got };
   const ev = rec.feed(t, raw, { auto: (db.settings.auto || run.isSim) && !(rec.mode === 'idle' && deaf()), goal: r.yield }); // 신호가 끊기면 화면에는 잠깐 남겨 두지만 옛 값을 적지는 않는다
   if (ev === 'caught') { run.isSim = false; if (following() && flow.begun()) { if (flow.pf == null) delete got.pf; know(); } rec.begin(t); } // 준비를 안 했어도 레버를 내리면 적는다
-  if (ev === 'caught' || ev === 'start') { started(); if (view !== 'go') location.hash = '#go'; }
+  if (ev === 'caught' || ev === 'start') { started(); if (view !== 'go') goTo('#go'); }
   if (ev === 'more' || ev === 'false') run.cue = null;
   if (ev === 'stop') beep(520);
   if (ev === 'done') return finish();
@@ -246,7 +255,7 @@ const RANK = { off: 0, cup: 0, beans: 1, pf: 2, lift: 3, glass: 4 }, rank = () =
 function catchUp() {
   const n = rank(), g = poured(), more = n > seenRank && n % 2 === 1, pour = n === 1 && Math.abs(g - seenPour) > 2; if (view === 'go' || n < seenRank) { seenRank = n; seenPour = g; }
   if (!['brew', 'plan'].includes(view) || !following() || $('dlg').open || !['idle', 'ready'].includes(rec.mode)) return;
-  if (view === 'plan' ? more || pour : more && n > 1) location.hash = '#go';
+  if (view === 'plan' ? more || pour : more && n > 1) goTo('#go');
 }
 
 /* ───── 원두 고르기 ───── */
@@ -315,8 +324,7 @@ function poster(b, cur, solo) {
 }
 function goneBeans() {
   const cur = db.setup.beanId, l = grouped().done.filter(b => b.id !== cur), f = $('dlg-form'), top = b => Math.max(0, ...beanShots(b.id).map(s => (s.taste && s.taste.overall) || 0));
-  f.dataset.kind = 'gone'; f.innerHTML = `<h3>다 마신 원두</h3><div class="gone">${l.map(b => `<button type="button" class="bn" data-act="bean-menu" data-id="${esc(b.id)}">${art(b, true)}<span class="t"><b>${esc(b.name)}</b><small>${esc(b.roaster || '')}</small></span><small>${top(b) ? `최고 ${top(b)}점` : ''}</small></button>`).join('')}</div><div class="acts2"><button type="button" class="btn" data-act="close">닫기</button></div>`;
-  if (!$('dlg').open) $('dlg').showModal(); arts(f);
+  pop('gone', `${bar('다 마신 원두')}<div class="gone">${l.map(b => `<button type="button" class="bn" data-act="bean-menu" data-id="${esc(b.id)}">${art(b, true)}<span class="t"><b>${esc(b.name)}</b><small>${esc(b.roaster || '')}</small></span><small>${top(b) ? `최고 ${top(b)}점` : ''}</small></button>`).join('')}</div>`); arts(f);
 }
 // 저울과 압력계가 이어져 있는지. 빠진 것이 있으면 그 자리에서 연결한다
 const NAME = { scale: '저울', em: '압력계' }, weak = r => gear.live(r) && gear[r].battery > 0 && gear[r].battery <= 15;
@@ -327,12 +335,11 @@ function lamps() {
 }
 // 왼쪽에 원두 그림이 있는 창
 function pictured(kind, b, html) {
-  const f = $('dlg-form'); f.dataset.kind = kind; f.dataset.id = b.id; f.innerHTML = `<div class="pb">${art(b)}${['menu', 'bean'].includes(kind) ? '<button type="button" class="re" data-act="reart">다른 그림</button>' : ''}</div><div class="in">${html}</div>`;
-  $('dlg').classList.remove('wide'); $('dlg').classList.add('pic'); if (!$('dlg').open) $('dlg').showModal(); f.querySelector('.in').scrollTop = 0; arts(f, b);
+  pop(kind, `<div class="pb">${art(b)}${['menu', 'bean'].includes(kind) ? '<button type="button" class="re" data-act="reart">다른 그림</button>' : ''}</div><div class="in">${html}</div>`, { id: b.id, cls: 'pic' }); arts($('dlg-form'), b);
 }
 function beanMenu(id) {
-  const b = by(db.beans, id); if (!b) return; const n = beanShots(id).length, left = b.done ? null : stock(b), paid = bills(b, db.beans), c = cost(b, aimed(planOf(b.id))), it = (act, t) => `<button type="button" data-act="${act}" data-id="${esc(id)}">${t}</button>`;
-  pictured('menu', b, `<h3>${esc(b.name)}</h3><p class="tip">${esc([b.roaster, b.level, b.cup].filter(Boolean).join(' · '))}${b.title && b.title !== b.name ? `<br>${esc(b.title)}` : ''}</p>${life(b)}${left ? `<div class="stock"><p><b>${n1(left.g)}g 남음</b><span>${left.cups}잔쯤 · ${left.size}g 가운데</span></p><div class="meter"><i style="width:${Math.round(left.g / left.size * 100)}%"></i></div></div>` : ''}${c ? `<div class="stock"><p><b>한 잔 ${won(c.cup)}원</b><span>100g ${won(c.per100)}원 · ${n1(c.size)}g ${won(c.price)}원</span></p></div>` : ''}${paid.length > 1 ? `<table class="paid"><caption>구매처별 100g 가격</caption>${paid.map(x => `<tr${x.now ? ' class="on"' : ''}><th scope="row">${esc(x.roaster || '–')}</th><td>${x.now ? '지금 봉투' : x.roast ? `${+x.roast.slice(5, 7)}월 로스팅` : ''}</td><td>${won(x.per100)}원</td></tr>`).join('')}</table>` : ''}<div class="menu">${b.done ? it('use-bean', '다시 꺼내서 내리기') : ''}${n ? it('bean-log', `샷 ${n}개 보기`) : ''}${b.care && !b.done && !n ? it('weigh-bean', '저울로 무게 재기') : it('new-bag', '같은 원두를 새로 샀어요')}${c ? '' : it('price-bean', '가격 적기')}${it('edit-bean', left ? '남은 양과 원두 정보 수정' : '원두 정보 수정')}${b.done ? '' : it('pin-bean', b.pin ? '고정 해제' : '맨 앞에 고정') + it('done-bean', '다 마셨어요')}${b.url ? `<a href="${esc(b.url)}" target="_blank" rel="noopener">판매처 열기</a>` : ''}</div><div class="acts2"><button type="button" class="btn" data-act="close">닫기</button></div>`);
+  const b = by(db.beans, id), from = $('dlg').open && $('dlg-form').dataset.kind === 'gone' ? prevBtn('gone-beans', '다 마신 원두로') : ''; if (!b) return; const n = beanShots(id).length, left = b.done ? null : stock(b), paid = bills(b, db.beans), c = cost(b, aimed(planOf(b.id))), it = (act, t) => `<button type="button" data-act="${act}" data-id="${esc(id)}">${t}</button>`;
+  pictured('menu', b, `${bar(esc(b.name), `${esc([b.roaster, b.level, b.cup].filter(Boolean).join(' · '))}${b.title && b.title !== b.name ? `<br>${esc(b.title)}` : ''}`, from)}${life(b)}${left ? `<div class="stock"><p><b>${n1(left.g)}g 남음</b><span>${left.cups}잔쯤 · ${left.size}g 가운데</span></p><div class="meter"><i style="width:${Math.round(left.g / left.size * 100)}%"></i></div></div>` : ''}${c ? `<div class="stock"><p><b>한 잔 ${won(c.cup)}원</b><span>100g ${won(c.per100)}원 · ${n1(c.size)}g ${won(c.price)}원</span></p></div>` : ''}${paid.length > 1 ? `<table class="paid"><caption>구매처별 100g 가격</caption>${paid.map(x => `<tr${x.now ? ' class="on"' : ''}><th scope="row">${esc(x.roaster || '–')}</th><td>${x.now ? '지금 봉투' : x.roast ? `${+x.roast.slice(5, 7)}월 로스팅` : ''}</td><td>${won(x.per100)}원</td></tr>`).join('')}</table>` : ''}<div class="menu pairs">${b.done ? it('use-bean', '다시 꺼내서 내리기') : ''}${n ? it('bean-log', `샷 ${n}개 보기`) : ''}${b.care && !b.done && !n ? it('weigh-bean', '저울로 무게 재기') : it('new-bag', '같은 원두를 새로 샀어요')}${c ? '' : it('price-bean', '가격 적기')}${it('edit-bean', left ? '남은 양과 원두 정보 수정' : '원두 정보 수정')}${b.done ? '' : it('pin-bean', b.pin ? '고정 해제' : '맨 앞에 고정') + it('done-bean', '다 마셨어요')}${b.url ? `<a href="${esc(b.url)}" target="_blank" rel="noopener">판매처 열기</a>` : ''}</div>`);
 }
 function beanOpts(val) {
   const { groups, done } = grouped(), now = done.filter(b => b.id === val), list = now.length ? [...groups, { name: '다 마심', beans: now }] : groups;
@@ -387,18 +394,21 @@ function word() {
 }
 // 이 원두를 무엇에 맞췄는지, 값마다 까닭 한 줄
 function openWhy() {
-  const su = db.setup, f = how.fitOf(db, su), r = f.recipe, d = $('dlg-form'), s = lastOf(su), grind = s ? su.grind : how.startGrind(db, su), row = (k, v, u, why) => `<div><dt>${k}</dt><dd><b>${esc(v)}<small>${u}</small></b><span>${esc(why)}</span></dd></div>`;
-  d.dataset.kind = 'fit'; d.innerHTML = `<header class="dh"><div><h3>${s ? '이 원두의 기준값' : '이 원두의 시작값'}</h3><p class="tip">${esc(f.label)}</p></div>${SHUT}</header>
+  const su = db.setup, f = how.fitOf(db, su), r = f.recipe, s = lastOf(su), grind = s ? su.grind : how.startGrind(db, su), row = (k, v, u, why) => `<div><dt>${k}</dt><dd><b>${esc(v)}<small>${u}</small></b><span>${esc(why)}</span></dd></div>`;
+  pop('fit', `${bar(s ? '이 원두의 기준값' : '이 원두의 시작값', esc(f.label))}
     <dl class="why">${row('분쇄도', grind, '', s ? '내린 샷의 맛으로 맞춘 값' : f.why.grind)}${row('물', f.water, '℃', `예열 ${f.preheat}단계 · ${f.why.water}`)}${row('추출', r.yield, 'g', `원두의 ${n1(r.yield / aimed(su))}배 · ${f.why.yield}`)}${row('적시기', r.piT, '초', `${r.piP}바 · ${f.why.pi}`)}${row('압력', r.holdP === r.endP ? r.holdP : `${r.holdP}→${r.endP}`, '바', f.why.hold)}</dl>
     <p class="tip">첫 잔을 위한 어림값이에요. 맛을 적으면 한 가지씩 고쳐 나가요.</p>
-    <div class="acts2">${how.fits(db, su) ? '' : '<button class="btn main" type="button" data-act="to-fit">이 값으로 맞추기</button>'}<button class="btn" type="button" data-act="close">닫기</button></div>`;
-  if (!$('dlg').open) $('dlg').showModal();
+    ${how.fits(db, su) ? '' : '<div class="acts2"><button class="btn main" type="button" data-act="to-fit">이 값으로 맞추기</button></div>'}`);
 }
 function useFit() {
   const was = db.setup; db.setup = how.toFit(db, { ...was }); how.asIs(db, db.setup); keepWeight(); persist(); if ($('dlg').open) $('dlg').close(); redraw(); toast('이 원두의 기준값으로 맞췄어요.', () => { db.setup = was; persist(); redraw(); });
 }
 // 적는 동안에도 칸이 글자만큼 늘어나 단위가 바로 옆에 붙는다
 document.addEventListener('input', e => { const i = e.target, box = i.parentElement; if (box && box.classList.contains('grow') && !i.validity.badInput) box.dataset.v = i.value || '0'; });
+// 숫자 칸을 누르면 적힌 숫자가 통째로 골라져, 지우지 않고 바로 새로 적는다
+document.addEventListener('focusin', e => { const i = e.target; if (!i.matches('input')) return; i.enterKeyHint = i.enterKeyHint || 'done'; if (i.type === 'number') { i.select(); setTimeout(() => document.activeElement === i && i.select()); } });
+// 자판의 완료는 자판만 내린다. 칸이 하나뿐인 창에서는 저장까지 한다
+document.addEventListener('keydown', e => { const i = e.target; if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229 || !i.matches('input:not([type=checkbox],[type=file])') || (i.form && [...i.form.elements].filter(x => x.matches('input,select,textarea')).length < 2)) return; e.preventDefault(); i.blur(); });
 // 값 하나를 바꾼다. 화면에 그 칸이 없어도 된다
 function setNum(key, v) {
   const su = db.setup, lim = LIMIT[key], i = $('s-' + key); v = parseFloat(v);
@@ -570,6 +580,7 @@ const shotRow = (s, at, subs, pick) => { const T = s.taste || {}, more = subs.fi
 // 기록 화면에 보이는 샷. 원두나 점수로 걸러 볼 수 있다
 const usedBeans = () => once('usedBeans', () => { const seen = [...new Set(latest().map(s => s.setup.beanId))]; return seen.map(id => by(db.beans, id)).filter(Boolean); });
 const logBean = () => latest().filter(s => !filter.bean || s.setup.beanId === filter.bean), logList = () => logBean().filter(s => !filter.good || (s.taste && s.taste.overall >= 4));
+const pastBeans = l => { const on = l.find(b => b.id === filter.bean); return l.length ? `<label class="cap${on ? ' on' : ''}"><b>${esc(on ? on.name : '다 마신 원두')}</b>${CHEV}<select id="log-bean" aria-label="다 마신 원두">${opts([['', '모두 보기'], ...l.map(b => [b.id, b.name])], on ? on.id : '')}</select></label>` : ''; };
 function renderLog() {
   const pool = latest(), used = usedBeans(), chips = used.length > 1 || pool.length > 6; if (!chips || !used.some(b => b.id === filter.bean)) filter.bean = ''; if (!chips) filter.good = false;
   const list = logList(), page = list.slice(0, most), many = k => new Set(pool.map(s => s.setup[k])).size > 1, baskets = many('basketId'), grinders = many('grinderId'), papers = many('paper');
@@ -582,7 +593,7 @@ function renderLog() {
     html += shotRow(s, clock(s.at), [baskets && basketOf(s.setup.basketId).name, papers && s.setup.paper && '종이필터', grinders && grinderOf(s.setup.grinderId).name], picked);
   }
   $('view-log').innerHTML = `<div class="top"><h2>${picked ? (picked.size ? `${picked.size}개 선택` : '지울 샷을 고르세요') : '기록'}</h2>${picked ? `<button class="btn" data-act="pick-all">${picked.size === page.length ? '선택 해제' : '모두 선택'}</button><button class="btn danger" data-act="pick-del"${picked.size ? '' : ' disabled'}>삭제</button><button class="btn main" data-act="pick">완료</button>` : pool.length ? '<button class="btn" data-act="pick">편집</button>' : ''}</div>
-  ${picked ? '' : `${chips ? `<div class="chips filters">${chip('good', '4점 이상', filter.good)}${used.length > 1 ? used.map(b => chip(b.id, b.name, filter.bean === b.id)).join('') : ''}</div>` : ''}${dueText()}${filter.bean || used.length === 1 ? maps(logBean()) : ''}`}
+  ${picked ? '' : `${chips ? `<div class="chips filters">${chip('good', '4점 이상', filter.good)}${used.length > 1 ? used.filter(b => !b.done).map(b => chip(b.id, b.name, filter.bean === b.id)).join('') + pastBeans(used.filter(b => b.done)) : ''}</div>` : ''}${dueText()}${filter.bean || used.length === 1 ? maps(logBean()) : ''}`}
   ${html ? `${html}</ul>` : `<div class="empty"><h3>${pool.length ? '맞는 샷이 없어요' : '아직 기록이 없어요'}</h3>${pool.length ? '' : '<a class="btn main" href="#brew">추출하러 가기</a>'}</div>`}
   ${list.length > page.length ? '<button class="btn more" data-act="more-log">이전 샷 더 보기</button>' : ''}`;
 }
@@ -619,9 +630,9 @@ function leaveTaste(id) {
 function tasteCard(s, prev) {
   const T = s.taste, l = prev[0], was = l && l.taste && l.taste.overall != null ? `지난번 ${l.taste.overall}점` : '', on = T.balance != null || T.body != null, feel = [...(T.feel || []), T.spurt != null && `물총 ${SPURT[T.spurt]}`].filter(Boolean), memo = (T.memo || '').trim();
   return `<section class="mine"><header><b>${T.overall != null ? `${T.overall}<small>점</small>` : '–'}</b><span>${was}</span><button type="button" class="link" data-act="edit-taste">고치기</button></header>
-    ${on ? `<div><h4>${esc(padWord(T))}</h4>${padHtml(T, prev, true)}</div>` : ''}
+    ${on || feel.length ? `<div class="tw"><div>${on ? `<h4>${esc(padWord(T))}</h4>` : ''}${feel.length ? `<p>${esc(dots(feel))}</p>` : ''}</div>${on ? padHtml(T, prev, true) : ''}</div>` : ''}
     ${(T.notes || []).length ? `<div class="chips scent">${[...T.notes].sort((a, b) => ((T.lv || {})[b] || 0) - ((T.lv || {})[a] || 0)).map(n => noteChip(n, T, true)).join('')}</div>` : ''}
-    ${feel.length ? `<p>${esc(dots(feel))}</p>` : ''}${memo ? `<p class="memo">${esc(memo)}</p>` : ''}</section>`;
+    ${memo ? `<p class="memo">${esc(memo)}</p>` : ''}</section>`;
 }
 /* 맛 적기. 총점, 맛 지도, 이 원두의 향, 마신 뒤의 느낌, 물총 순서 */
 const spotX = v => 50 + v * 21, spotY = v => 50 - v * 19; // -2~2를 지도 안의 자리(%)로
@@ -671,12 +682,11 @@ function tapNote(T, n) {
 }
 // 목록에 없는 향. 갈래 이름만 골라도 된다
 function scents() {
-  const s = by(db.shots, shotId); if (!s) return; const T = penned(s); $('dlg-form').dataset.kind = 'scents';
-  $('dlg-form').innerHTML = `<h3>어떤 향이 났나요?</h3><div class="wheel">${WHEEL.map(([f, list]) => `<div>${noteChip(f, T)}<div class="chips">${list.map(n => noteChip(n, T)).join('')}</div></div>`).join('')}</div><div class="own"><input id="own" aria-label="직접 적기" placeholder="직접 적기" autocomplete="off" maxlength="14"><button class="btn main" type="submit">완료</button></div>`;
-  $('dlg').classList.add('wide'); $('dlg').showModal();
+  const s = by(db.shots, shotId); if (!s) return; const T = penned(s);
+  pop('scents', `${bar('어떤 향이 났나요?')}<div class="wheel">${WHEEL.map(([f, list]) => `<div>${noteChip(f, T)}<div class="chips">${list.map(n => noteChip(n, T)).join('')}</div></div>`).join('')}</div><div class="own"><input id="own" aria-label="직접 적기" placeholder="직접 적기" autocomplete="off" maxlength="14"><button class="btn main" type="submit">완료</button></div>`, { cls: 'wide' });
 }
 function renderShot() {
-  const s = by(db.shots, shotId); if (!s) { location.hash = '#log'; return; }
+  const s = by(db.shots, shotId); if (!s) { goTo('#log'); return; }
   const v = $('view-shot'), a = analyze(s), old = historyOf(s), prev = old[0], ch = diff(prev, s), T = penned(s), ref = isRef(s), how1 = readShot(s);
   const near = logList(), row = near.includes(s) ? near : latest(), at0 = row.indexOf(s), jump = (x, name, d) => `<button class="back" data-act="jump" data-id="${x ? esc(x.id) : ''}" aria-label="${name}"${x ? '' : ' disabled'}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg></button>`;
   const fact = (k, val, u = '') => `<div><dt>${k}</dt><dd>${val}<small>${u}</small></dd></div>`;
@@ -685,7 +695,7 @@ function renderShot() {
   const seen = v.dataset.id === s.id ? ['.left', '.right'].map(q => (v.querySelector(q) || {}).scrollTop || 0) : [0, 0], top0 = v.dataset.id === s.id ? v.scrollTop : 0; v.dataset.id = s.id;
   const seg = (key, names, base, big) => `<div class="seg${big ? ' big' : ''}">${names.map((n, i) => `<button type="button" data-taste="${key}" data-v="${i + base}" aria-pressed="${T[key] === i + base}">${n}</button>`).join('')}</div>`;
   v.innerHTML = `<div class="left">
-    <div class="top"><a class="back" href="#log" aria-label="기록으로"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a><div class="name"><h2>${esc(beanName(s.setup.beanId))}</h2><p class="mute">${when(s.at)}${tags(s)}</p></div>${at0 < 0 ? '' : jump(row[at0 - 1], '더 최근 샷', 'M5 15l7-7 7 7') + jump(row[at0 + 1], '더 이전 샷', 'M5 9l7 7 7-7')}<button class="back" data-act="del-shot" aria-label="샷 삭제"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.500 7h15M9.500 7V4.500h5V7M6.500 7l.8 12.500h9.400L17.500 7M10.200 11v5M13.800 11v5"/></svg></button></div>
+    <div class="top"><a class="back" href="#${cameFrom}" aria-label="${{ plan: '내리는 법으로', coach: '코치로', brew: '원두 고르기로' }[cameFrom] || '기록으로'}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a><div class="name"><h2>${esc(beanName(s.setup.beanId))}</h2><p class="mute">${when(s.at)}${tags(s)}</p></div>${at0 < 0 ? '' : jump(row[at0 - 1], '더 최근 샷', 'M5 15l7-7 7 7') + jump(row[at0 + 1], '더 이전 샷', 'M5 9l7 7 7-7')}<button class="back" data-act="del-shot" aria-label="샷 삭제"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.500 7h15M9.500 7V4.500h5V7M6.500 7l.8 12.500h9.400L17.500 7M10.200 11v5M13.800 11v5"/></svg></button></div>
     <dl class="facts">${fact('시간', n1(s.endT), '초')}${fact('추출량', n1(s.finalW), 'g' + (a.ratio ? ` · 1:${a.ratio.toFixed(1)}` : ''))}${a.firstDrop != null && a.hasP ? fact('첫 방울', n1(a.firstDrop), '초') : ''}${fact('분쇄도', esc(s.setup.grind), ' ' + esc(grinderOf(s.setup.grinderId).name))}<button class="link fix" data-act="fix-shot">고치기</button></dl>
     ${writing(s) && how1 ? `<p class="how1">${esc(how1.say)}</p>` : ''}
     ${sees(s, 'p', 'f', 'w') ? '' : '<p class="mute">기기를 연결하지 않고 시간만 적은 샷이에요.</p>'}
@@ -700,8 +710,8 @@ function renderShot() {
     ${s.finalW == null ? '<label>최종 추출량 (g)<input id="manual-w" type="number" inputmode="decimal" step="0.1"></label>' : ''}
     ${writing(s) ? `<fieldset><legend>총점${prev && prev.taste && prev.taste.overall != null ? ` <small>지난번 ${prev.taste.overall}점</small>` : ''}</legend>${seg('overall', [1, 2, 3, 4, 5], 1, true)}</fieldset>
     <fieldset id="t-map"></fieldset><fieldset id="t-notes"></fieldset><fieldset id="t-feel"></fieldset>
-    <fieldset><legend>물총</legend>${seg('spurt', SPURT, 0)}</fieldset>
-    <textarea id="memo" aria-label="메모" placeholder="메모" rows="2">${esc(T.memo)}</textarea>` : tasteCard(s, old) + flowCard(s)}
+    <fieldset class="row1"><legend>물총</legend>${seg('spurt', SPURT, 0)}</fieldset>
+    <textarea id="memo" aria-label="메모" placeholder="메모" rows="1">${esc(T.memo)}</textarea>` : tasteCard(s, old) + flowCard(s)}
     ${(s.coach || []).map(n => `<section class="said"><h4>코치</h4>${n.title ? `<b>${esc(advised(n))}</b>` : ''}<p>${esc(n.text)}</p></section>`).join('')}
     <div class="ask-now" id="t-bar"></div>
   </div>`;
@@ -717,10 +727,9 @@ function renderShot() {
 function fixShot() {
   const s = by(db.shots, shotId), u = s.setup, names = list => list.map(x => [x.id, x.name]);
   const num = (id, label, v) => `<label>${label}<input id="${id}" type="number" inputmode="decimal" step="any" value="${esc(v ?? '')}"></label>`, pick = (id, label, inner) => `<label>${label}<select id="${id}">${inner}</select></label>`;
-  $('dlg-form').innerHTML = `<h3>기록 고치기</h3>${pick('x-beanId', '원두', beanOpts(u.beanId))}
+  pop('fix', `${bar('기록 고치기')}${pick('x-beanId', '원두', beanOpts(u.beanId))}
     <div class="two">${num('x-grind', '분쇄도', u.grind)}${pick('x-grinderId', '그라인더', opts(names(db.grinders), u.grinderId))}${num('x-dose', '도징 (g)', u.dose)}${pick('x-basketId', '바스켓', opts(names(myBaskets(u.basketId)), u.basketId))}${num('x-out', '추출량 (g)', s.finalW)}${num('x-water', '물 온도 (℃)', u.water)}${pick('x-paper', '종이필터', opts([['', '안 씀'], ['1', '씀']], u.paper ? '1' : ''))}</div>
-    <div class="acts2"><button class="btn main" type="submit">저장</button><button class="btn" type="button" data-act="close">취소</button></div>`;
-  $('dlg-form').dataset.kind = 'fix'; $('dlg').showModal();
+    ${DONE}`);
 }
 function saveFix() {
   const s = by(db.shots, shotId); if (!s) return;
@@ -749,10 +758,11 @@ function renderBar() {
   put($('t-bar'), !x ? '<div class="duo"><button type="button" class="btn" data-act="drop-taste">취소</button><button type="button" class="btn main" data-act="keep-taste">저장</button></div>'
     : `${x.wait || ((s.coach || [])[0] || {}).title ? '' : `<div class="next"><small>다음 샷</small><b>${esc(x.title)}</b>${x.detail ? `<span>${esc(x.detail)}</span>` : ''}</div>`}<div class="duo"><button type="button" class="btn" data-act="apply">한 잔 더</button><button type="button" class="btn main" data-act="${said(s) ? 'talk-on' : 'talk'}">${{ wait: '받던 분석 이어 보기', told: '이어서 묻기' }[said(s)] || 'Claude 분석 받기'}</button></div>`);
 }
-const goTo = h => { if (location.hash === h) route(); else location.hash = h; };
+// 창에서 다른 화면으로 가면 창이 있던 자리를 그 화면으로 바꾼다. 그래야 뒤로 갈 때 헛걸음이 없다
+const goTo = h => { if (over) { quiet(h); route(); } else if (location.hash === h) route(); else location.hash = h; };
 // 이미 잰 무게는 원두나 내리는 법을 바꿔도 이어 간다
 const keepWeight = () => { const g = got.grounds ?? got.beans; if (g != null) weighed(g); };
-function choose(id) { const b = by(db.beans, id); if (b) delete b.wait; undose(); how.pick(db, id); keepWeight(); persist(); if ($('dlg').open) $('dlg').close(); goTo('#plan'); }
+function choose(id) { const b = by(db.beans, id); if (b) delete b.wait; undose(); how.pick(db, id); keepWeight(); persist(); if ($('dlg').open) $('dlg').close(); tops.plan = 0; goTo('#plan'); }
 // 이 샷대로 맞추고 내리는 법을 보여 준다. x는 그 위에 얹을 제안
 function useShot(s, x, go = goTo) {
   undose(); how.pick(db, s.setup.beanId); const old = db.setup, c = old.changed; if (c && (c.auto || x && x.id && c.adviceId === x.id)) how.revert(old); // 같은 제안을 다시 눌러도 처음 값으로 되돌릴 수 있게
@@ -760,31 +770,60 @@ function useShot(s, x, go = goTo) {
   for (const k of new Set([...Object.keys(old), ...Object.keys(next)])) if (!['recipe', 'changed', 'asis'].includes(k) && old[k] !== next[k]) undo.push(['', k, old[k], next[k]]);
   for (const k of new Set([...Object.keys(old.recipe), ...Object.keys(next.recipe)])) if (old.recipe[k] !== next.recipe[k]) undo.push(['recipe', k, old.recipe[k], next.recipe[k]]);
   db.setup = { ...next, changed: some ? { title: x.title, detail: x.detail, adviceId: x.id, undo, keys: [...Object.keys(ap.setup || {}), ...Object.keys(ap.recipe || {}), ...(ap.note ? ['note'] : [])] } : null };
-  if (!some) how.asIs(db, db.setup); keepWeight(); persist(); go('#plan');
+  if (!some) how.asIs(db, db.setup); keepWeight(); persist(); tops.plan = 0; go('#plan');
 }
 // 바꾸기로 한 것을 그만두고 바꾸기 전대로 내린다
 function dropChange() { how.revert(db.setup); how.asIs(db, db.setup); persist(); redraw(); }
-const SHUT = '<button type="button" class="shut" data-act="close" aria-label="닫기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>';
+/* ───── 작은 창 ───── */
+// 창은 모두 pop으로 연다. 오른쪽 위의 ✕, 바깥 누르기, 뒤로 밀기, 아래로 밀기, Esc가 모두 똑같이 닫는다. 적던 것이 있으면 다시 열 수 있다
+const SHUT = '<button type="button" class="shut" data-act="close" aria-label="닫기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>', DONE = '<div class="acts2"><button class="btn main" type="submit">저장</button></div>';
+const prevBtn = (act, name) => `<button type="button" class="back" data-act="${act}" aria-label="${name}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>`;
+const bar = (title, sub = '', from = '') => `<header class="dh">${from}<div><h3>${title}</h3>${sub ? `<p class="tip">${sub}</p>` : ''}</div>${SHUT}</header>`;
+function pop(kind, html, { id = '', cls = '', field = '' } = {}) {
+  const d = $('dlg'), f = $('dlg-form'); for (const k of Object.keys(f.dataset)) delete f.dataset[k]; f.dataset.kind = kind; f.dataset.id = id; d.className = cls; f.innerHTML = html; unfold(kind); d.scrollTop = 0;
+  if (field) { $(field).focus(); $(field).select(); }
+}
+// 창을 띄우고, 뒤로 갈 자리를 하나 만든다. 손가락으로 뒤로 밀면 뒤의 화면이 아니라 창이 닫힌다.
+// 사파리는 누르는 동안 만든 자리만 남긴다. 저절로 뜬 창은 자리를 만들지 않는다
+// 자리를 정말 벗어났을 때만 닫는다(atWin). 닫자마자 새 창을 열어 앞 창의 자리를 비우는 것과 겹치면(mine) 새 창의 자리를 다시 만든다
+let over = false, mine = 0; const atWin = () => !!(history.state || {}).win;
+function unfold(kind) {
+  const d = $('dlg'), t = navigator.userActivation; if (d.open) return $('dlg-form').focus({ preventScroll: true }); d.style.transform = ''; d.showModal();
+  if (!over && kind !== 'back' && !embedded() && (!t || t.isActive)) { if (!atWin()) history.pushState({ win: 1 }, ''); over = true; }
+}
+const stepBack = () => { over = false; mine = performance.now() + 900; history.back(); };
+addEventListener('popstate', () => {
+  if (atWin()) return; const own = mine > performance.now(); mine = 0; if (!over) return;
+  if (own) return history.pushState({ win: 1 }, ''); over = false; if ($('dlg').open) away();
+});
+$('dlg').addEventListener('cancel', e => { e.preventDefault(); away(); });
+// 아래로 끌어내리면 닫힌다. 안의 글이 맨 위에 있을 때만
+let pull = null; const zoomed = () => (globalThis.visualViewport || { scale: 1 }).scale > 1.05, rolls = el => { for (; el && el !== $('dlg'); el = el.parentElement) if (el.scrollTop > 0) return true; return $('dlg').scrollTop > 0; };
+$('dlg').addEventListener('touchstart', e => { const t = e.touches[0]; pull = e.touches.length > 1 || zoomed() || e.target === $('dlg') || e.target.closest('input,select,textarea,#toast') || rolls(e.target) ? null : { x: t.clientX, y: t.clientY, at: e.timeStamp, d: 0 }; }, { passive: true });
+$('dlg').addEventListener('touchmove', e => {
+  if (!pull) return; const t = e.touches[0], dy = t.clientY - pull.y; if (!pull.on) { if (dy <= 0 || Math.abs(t.clientX - pull.x) > dy || !e.cancelable) return void (pull = null); pull.on = true; }
+  e.preventDefault(); pull.d = Math.max(0, dy); $('dlg').style.transform = `translateY(${pull.d}px)`;
+}, { passive: false });
+for (const ev of ['touchend', 'touchcancel']) $('dlg').addEventListener(ev, e => {
+  const p = pull, d = $('dlg'); pull = null; if (!p || !p.on) return; if (ev === 'touchend' && (p.d > 130 || p.d > 40 && p.d / (e.timeStamp - p.at) > 0.7)) return away();
+  d.style.transform = ''; if (d.animate && !calm.matches) d.animate([{ transform: `translateY(${p.d}px)` }, { transform: 'none' }], { duration: 220, easing: 'cubic-bezier(.2,.7,.2,1)' });
+});
 const setLine = a => { const u = { ...a.base.setup, ...(a.apply.setup || {}) }, r = { ...a.base.recipe, ...(a.apply.recipe || {}) }; return dots([`분쇄도 ${u.grind}`, `${aimed(u)}g → ${r.yield}g`, `${u.water}℃`, `예열 ${u.preheat}단계`, `적시기 ${r.piP}바 ${r.piT}초`, `유지 ${r.holdP}바`]); };
 function openAdvice() {
   const list = db.advice || [], now = db.setup.changed && db.setup.changed.adviceId;
-  $('dlg-form').dataset.kind = 'advice';
-  $('dlg').classList.remove('wide', 'pic'); $('dlg-form').innerHTML = `<header class="dh"><h3>코치 내역</h3>${SHUT}</header>${list.length ? `<div class="advs">${list.map((a, i) => {
+  pop('advice', `${bar('코치 내역')}${list.length ? `<div class="advs">${list.map((a, i) => {
     const got = db.shots.find(s => s.planned && s.planned.adviceId === a.id), u = a.base.setup;
     return `<article class="adv${a.id === now ? ' on' : ''}"><div><p class="tip">${esc(when(a.at))} · ${esc(beanName(u.beanId))}</p><h4>${esc(a.title)}</h4><p>${esc(a.detail)}</p></div>
       ${a.id === now ? '<button type="button" class="btn" data-act="drop-advice">적용 안 함</button>' : `<button type="button" class="btn${i || got ? '' : ' main'}" data-act="set-advice" data-id="${esc(a.id)}">${got ? '다시 적용' : '적용'}</button>`}
       ${got ? `<p class="tip all">이대로 내린 샷 · ${esc(tasteWord(got.taste))}${got.taste && got.taste.overall != null ? ` · ${got.taste.overall}점` : ''}</p>` : ''}
-      <button type="button" class="link all" data-act="read-advice" data-id="${esc(a.id)}">조언 읽기</button></article>`; }).join('')}</div>` : '<p class="tip">아직 받은 조언이 없어요.</p>'}
-    <div class="acts2">${list.length ? '' : '<button class="btn main" type="button" data-act="go-coach">코치에게 묻기</button>'}<button class="btn" type="button" data-act="close">닫기</button></div>`;
-  if (!$('dlg').open) $('dlg').showModal(); $('dlg').scrollTop = 0;
+      <button type="button" class="link all" data-act="read-advice" data-id="${esc(a.id)}">조언 읽기</button></article>`; }).join('')}</div>` : '<p class="tip">아직 받은 조언이 없어요.</p><div class="acts2"><button class="btn main" type="button" data-act="go-coach">코치에게 묻기</button></div>'}`);
 }
 // 조언 하나를 넓은 창에 펼쳐 읽는다
 function readAdvice(id) {
-  const a = by(db.advice || [], id), d = $('dlg-form'); if (!a) return; const on = db.setup.changed && db.setup.changed.adviceId === a.id;
-  d.dataset.kind = 'advice'; $('dlg').classList.add('wide'); d.innerHTML = `<header class="dh"><div><p class="tip">${esc(when(a.at))} · ${esc(beanName(a.base.setup.beanId))}</p><h3>${esc(a.title)}</h3><p>${esc(a.detail)}</p></div>${SHUT}</header>
+  const a = by(db.advice || [], id); if (!a) return; const on = db.setup.changed && db.setup.changed.adviceId === a.id;
+  pop('advice', `<header class="dh">${prevBtn('advice', '코치 내역으로')}<div><p class="tip">${esc(when(a.at))} · ${esc(beanName(a.base.setup.beanId))}</p><h3>${esc(a.title)}</h3><p>${esc(a.detail)}</p></div>${SHUT}</header>
     <div class="read">${a.q ? `<p class="mute">“${esc(a.q)}”</p>` : ''}<p>${esc(a.text)}</p><p class="tip">${esc(setLine(a))}</p></div>
-    <div class="acts2">${on ? '<button type="button" class="btn" data-act="drop-advice">적용 안 함</button>' : `<button type="button" class="btn main" data-act="set-advice" data-id="${esc(a.id)}">적용</button>`}${shotOfAdvice(a) ? `<button type="button" class="btn" data-act="advice-on" data-id="${esc(a.id)}">이어서 묻기</button>` : ''}<button type="button" class="btn" data-act="advice">목록으로</button></div>`;
-  $('dlg').scrollTop = 0;
+    <div class="acts2">${on ? '<button type="button" class="btn" data-act="drop-advice">적용 안 함</button>' : `<button type="button" class="btn main" data-act="set-advice" data-id="${esc(a.id)}">적용</button>`}${shotOfAdvice(a) ? `<button type="button" class="btn" data-act="advice-on" data-id="${esc(a.id)}">이어서 묻기</button>` : ''}</div>`, { cls: 'wide' });
 }
 
 /* ───── 원두 ───── */
@@ -800,13 +839,13 @@ function finishBean(id) {
 }
 const grams = id => { const v = parseFloat($(id).value); return v >= 10 && v <= 5000 ? r1(v) : null; };
 const roastField = v => `<label>로스팅한 날<input id="b-roast" type="date" max="${localDate()}" value="${esc(v)}"></label>`, sizeField = (v, name = '구매한 양') => `<label>${name} (g)<input id="b-size" type="number" inputmode="numeric" step="any" value="${esc(v ?? '')}"></label>`;
-const priceField = v => `<label>가격 (원)<input id="b-price" type="number" inputmode="numeric" step="any" min="0" value="${esc(v ?? '')}"></label>`, BILL = '<p class="tip bill" id="b-bill"></p>';
+const priceField = v => `<label>가격 (원)<input id="b-price" type="number" inputmode="numeric" step="any" min="0" placeholder="배송비 빼고" value="${esc(v ?? '')}"></label>`, BILL = '<p class="tip bill" id="b-bill"></p>';
 const sizeChips = (list, prices = []) => (list.length ? `<div class="chips sizes" role="group" aria-label="구매한 양">${list.map((g, i) => `<button type="button" data-size="${g}"${prices[i] ? ` data-price="${prices[i]}"` : ''}>${g < 1000 ? g + 'g' : g / 1000 + 'kg'}${prices[i] ? ` ${won(prices[i])}원` : ''}</button>`).join('')}</div>` : ''), SIZES = sizeChips([200, 250, 500, 1000]);
 // 받은 원두를 저울로 재서 적는다. 같은 원두를 다시 산 것이면 지난 샷과 내리는 법은 이어지고 날짜와 남은 양만 새로 시작한다
 let pour = null, typedG = false; const unpour = () => { if (pour) { pour = null; flow.reset(flow.load > 5); got = {}; } };
 function newBag(id, first, from) {
   const b = by(db.beans, id); if (!b) return; const got = first || b.wait, buy = priced(from, b); pour = new Pour(); typedG = false;
-  pictured('bag', b, `<h3>${esc(b.name)}</h3><p class="tip">${got ? esc(b.roaster || '받은 원두') : '새 봉투 · 지난 기록에 이어서 적어요'}</p><div class="wb" id="wb"><p id="wb-say"></p><output id="wb-g"></output><p class="tip" id="wb-tip"></p></div><div class="two">${roastField(got ? b.roast || '' : '')}${sizeField(buy.size, '원두 무게')}</div>${priceField(buy.price)}${BILL}<div class="acts2"><button class="btn main" type="submit">저장</button><button class="btn" type="button" data-act="close">취소</button>${b.wait ? `<button class="btn" type="button" data-act="edit-bean" data-id="${esc(b.id)}">원두 정보</button>` : ''}</div>`);
+  pictured('bag', b, `${bar(esc(b.name), got ? esc(b.roaster || '받은 원두') : '새 봉투 · 지난 기록에 이어서 적어요')}<div class="wb" id="wb"><p id="wb-say"></p><output id="wb-g"></output><p class="tip" id="wb-tip"></p></div><div class="two">${roastField(got ? b.roast || '' : '')}${sizeField(buy.size, '원두 무게')}</div>${priceField(buy.price)}${BILL}<div class="acts2"><button class="btn main" type="submit">저장</button>${b.wait ? `<button class="btn" type="button" data-act="edit-bean" data-id="${esc(b.id)}">원두 정보</button>` : ''}</div>`);
   $('dlg-form').dataset.first = got ? 1 : ''; pouring(); billed();
 }
 // 용기를 올리면 영점, 담으면 무게. 저울이 없으면 구매한 양을 그대로 쓴다
@@ -824,7 +863,7 @@ const priced = (x, b) => { const size = b.bought || b.size, i = x ? Math.max(0, 
 const typedWon = () => { const v = $('b-price') ? parseFloat($('b-price').value) : NaN; return v > 0 && v <= 1e6 ? Math.round(v) : null; };
 function billed() {
   const el = $('b-bill'); if (!el) return; const f = $('dlg-form').dataset, b = editing || by(db.beans, f.id) || {}, bag = f.kind === 'bag', more = bag && !f.first, label = b.bought || b.size;
-  const c = cost({ price: typedWon(), size: bag && pour && pour.g && !typedG && label || grams('b-size') }, aimed(planOf(by(db.beans, b.id) ? b.id : db.setup.beanId))); if (!c) return void (el.textContent = '배송비를 뺀 원두값');
+  const c = cost({ price: typedWon(), size: bag && pour && pour.g && !typedG && label || grams('b-size') }, aimed(planOf(by(db.beans, b.id) ? b.id : db.setup.beanId))); if (!c) return void (el.textContent = '');
   const me = { ...b, name: $('b-name') ? readLabel($('b-name').value).name : b.name, price: more ? b.price : null }, old = bills(me, [me, ...db.beans.filter(x => x.id !== b.id)])[0], d = old ? c.per100 - old.per100 : 0, who = old && old.roaster && old.roaster !== b.roaster ? old.roaster : '지난번';
   el.innerHTML = `한 잔 <b>${won(c.cup)}원</b> · 100g ${won(c.per100)}원${Math.abs(d) >= 10 ? ` · ${esc(who)}보다 ${won(Math.abs(d))}원 ${d > 0 ? '높음' : '낮음'}` : ''}`;
 }
@@ -836,8 +875,7 @@ function saveBag(b, first) {
   choose(b.id); toast('새 봉투로 바꿨어요.', () => { for (const k of Object.keys(b)) delete b[k]; Object.assign(b, was); persist(); if (was.done) { leaveBean(b.id); persist(); goTo('#brew'); } else { relearn(); persist(); } redraw(); });
 }
 function nameCup(x) {
-  $('dlg-form').innerHTML = `<h3>컵 이름</h3><input id="cn" required aria-label="컵 이름" value="${esc(x.name)}"><div class="acts2"><button class="btn main" type="submit">저장</button></div>`;
-  $('dlg-form').dataset.kind = 'cup-name'; $('dlg-form').dataset.id = x.id; $('dlg').showModal(); $('cn').select();
+  pop('cup-name', `${bar('컵 이름')}<input id="cn" required aria-label="컵 이름" value="${esc(x.name)}">${DONE}`, { id: x.id, field: 'cn' });
 }
 // 창에서 고치는 동안의 원두. 저장하기 전까지는 기록에 닿지 않는다. fill은 판매처에서 읽어 온 정보(beans.js readBean)
 let editing = null;
@@ -846,10 +884,10 @@ function editBean(id, fill) {
   const old = by(db.beans, id), b = editing = old ? { ...old } : { id: uid(), name: '', roaster: '', level: '중약배전', roast: '', cup: '', ...(fill ? { ...fill, level: fill.level || '중약배전', size: fill.sizes.length === 1 ? fill.sizes[0] : null, price: fill.sizes.length === 1 ? fill.prices[0] : null } : {}) }, left = old && !b.done && !b.wait ? stock(old) : null;
   const level = `<label>로스팅 정도<select id="b-level">${opts(LEVELS.map(x => [x, x]), b.level)}</select></label>`, cup = `<label>컵노트<input id="b-cup" autocomplete="off" value="${esc(b.cup)}"${old || fill ? '' : ' placeholder="딸기, 자두, 꿀"'}></label>`, where = `<div class="two"><label>로스터리<input id="b-roaster" value="${esc(b.roaster)}"></label><label>나라<select id="b-origin"></select></label></div>`;
   const alone = fill && !embedded() && !db.beans.some(x => !x.example) && !db.shots.some(real);
-  pictured('bean', b, `<h3>${old ? '원두 수정' : '원두 추가'}</h3>${alone ? '<p class="tip lone">이 창에는 지난 기록이 없어요. 앱을 쓰던 Safari에 이 주소를 붙여 넣어 열어 주세요. <button type="button" class="link" data-act="copy-bean">주소 복사</button></p>' : ''}<label>원두 이름<input id="b-name" required autocomplete="off" value="${esc(b.name)}"${old ? '' : ' placeholder="[로스터리] 원두 이름"'}></label><p class="tip" id="b-read"></p>
+  pictured('bean', b, `${bar(old ? '원두 수정' : '원두 추가')}${alone ? '<p class="tip lone">이 창에는 지난 기록이 없어요. 앱을 쓰던 Safari에 이 주소를 붙여 넣어 열어 주세요. <button type="button" class="link" data-act="copy-bean">주소 복사</button></p>' : ''}<label>원두 이름<input id="b-name" required autocomplete="off" value="${esc(b.name)}"${old ? '' : ' placeholder="[로스터리] 원두 이름"'}></label><p class="tip" id="b-read"></p>
     <div class="two">${roastField(b.roast)}${level}</div><div class="two${left ? ' three' : ''}">${sizeField(b.size)}${priceField(b.price)}${left ? `<label>남은 양 (g)<input id="b-left" type="number" inputmode="decimal" step="any" value="${left.g}"></label>` : ''}</div>${old ? '' : fill && fill.sizes.length ? sizeChips(fill.sizes.length > 1 ? fill.sizes : [], fill.prices) : SIZES}${BILL}${cup}
     ${old || fill ? where : `<details><summary>더 적기</summary><div class="deep">${where}</div></details>`}
-    <div class="acts2"><button class="btn main" type="submit">저장</button><button class="btn" type="button" data-act="close">취소</button>${old ? '<button class="btn danger" type="button" data-act="del-bean">삭제</button>' : ''}</div>`);
+    <div class="acts2"><button class="btn main" type="submit">저장</button>${old ? '<button class="link danger" type="button" data-act="del-bean">원두 삭제</button>' : ''}</div>`);
   // 붙여 넣은 상품명에서 무엇을 읽었는지 바로 보여 준다
   let auto = {}; const read = first => {
     const link = first === true ? null : readBean($('b-name').value); if (link) return offerBean(link);
@@ -867,22 +905,20 @@ let offered = null;
 function offerBean(x) {
   offered = x; const b = sameBean(x, db.beans);
   if (!b || b.wait) return b ? newBag(b.id, false, x) : editBean('', x); const { price } = priced(x, b);
-  pictured('again', b, `<h3>이미 등록한 원두</h3><p>${esc(b.name)}</p><div class="menu">${price && !b.price && !b.done ? `<button type="button" data-act="bean-price" data-id="${esc(b.id)}">지금 봉투에 가격 적기 · ${won(price)}원</button>` : ''}<button type="button" data-act="new-bag" data-id="${esc(b.id)}">새 봉투로 이어서 적기</button><button type="button" data-act="bean-apart">다른 원두로 따로 추가</button></div><div class="acts2"><button type="button" class="btn" data-act="close">닫기</button></div>`);
+  pictured('again', b, `${bar('이미 등록한 원두', esc(b.name))}<div class="menu">${price && !b.price && !b.done ? `<button type="button" data-act="bean-price" data-id="${esc(b.id)}">지금 봉투에 가격 적기 · ${won(price)}원</button>` : ''}<button type="button" data-act="new-bag" data-id="${esc(b.id)}">새 봉투로 이어서 적기</button><button type="button" data-act="bean-apart">다른 원두로 따로 추가</button></div>`);
 }
 // 링크로 받은 도구를 한 번에 등록한다. 이미 있는 것이면 그것의 이름과 스펙만 바꾼다
 let goods = null;
 function offerKit(list) {
   kit(); goods = { list, ids: matchKit(db, list) }; const have = x => (x.kind === 'basket' ? myBaskets() : x.kind === 'pf' ? kit().pf : []).map(o => [o.id, `지금의 ${o.name}`]);
-  $('dlg-form').dataset.kind = 'goods';
-  $('dlg-form').innerHTML = `<h3>도구 ${list.length}개를 등록할까요?</h3><div class="goods">${list.map((x, i) => `<div><b>${esc(x.name)}</b><span>${esc(x.spec)}</span>${have(x).length ? `<select data-good="${i}" aria-label="${esc(x.name)} 등록할 곳">${opts([['', '새로 추가'], ...have(x)], goods.ids[i])}</select>` : ''}</div>`).join('')}</div><div class="acts2"><button class="btn main" type="submit" autofocus>등록</button><button class="btn" type="button" data-act="close">취소</button></div>`;
-  $('dlg').classList.add('wide'); $('dlg').showModal(); $('dlg').scrollTop = 0;
+  pop('goods', `${bar(`도구 ${list.length}개를 등록할까요?`)}<div class="goods">${list.map((x, i) => `<div><b>${esc(x.name)}</b><span>${esc(x.spec)}</span>${have(x).length ? `<select data-good="${i}" aria-label="${esc(x.name)} 등록할 곳">${opts([['', '새로 추가'], ...have(x)], goods.ids[i])}</select>` : ''}</div>`).join('')}</div><div class="acts2"><button class="btn main" type="submit">등록</button></div>`, { cls: 'wide' });
 }
 function takeKit() {
   const { list, ids } = goods, was = JSON.stringify([db.baskets, db.kit]); for (const el of $('dlg-form').querySelectorAll('[data-good]')) ids[+el.dataset.good] = el.value;
   addKit(db, list, ids, uid); flowUse(); persist(); $('dlg').close(); openRows.add('pf').add('tools'); if (view === 'gear') renderGear(); else goTo('#gear');
   toast('도구를 등록했어요.', () => { [db.baskets, db.kit] = JSON.parse(was); flowUse(); persist(); route(); });
 }
-$('dlg').addEventListener('close', () => { $('dlg').classList.remove('wide', 'pic'); editing = null; unpour(); });
+$('dlg').addEventListener('close', () => { if ($('dlg').open) return; $('dlg').className = ''; $('dlg').style.transform = ''; document.body.append($('toast')); settle(); editing = null; unpour(); if (over) stepBack(); });
 // 어떤 창이든 바깥을 누르면 닫힌다. 안에서 누르기 시작해 바깥에서 뗀 것(글자 고르기)은 세지 않는다. 적던 것이 있으면 다시 열 수 있게 한다
 let outer = false; const outside = e => { const r = $('dlg').getBoundingClientRect(); return e.target === $('dlg') && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom); };
 $('dlg').addEventListener('pointerdown', e => (outer = outside(e)));
@@ -890,11 +926,11 @@ $('dlg').addEventListener('click', e => { if (!outer || !outside(e)) return; out
 const typedIn = f => [...f.elements].some(x => (x.tagName === 'SELECT' ? x.selectedIndex !== Math.max(0, [...x.options].findIndex(o => o.defaultSelected)) : ['INPUT', 'TEXTAREA'].includes(x.tagName) && x.value !== x.defaultValue));
 function away() {
   const f = $('dlg-form'), kind = f.dataset.kind; if (kind === 'back') return acts['tab-stay']();
-  const keep = ['goods', 'again'].includes(kind) || (kind === 'bean' && editing && 'sizes' in editing) || (!['advice', 'fit', 'gone', 'menu'].includes(kind) && typedIn(f)), was = { ...f.dataset }, cls = $('dlg').className, ed = editing, at = shotId, parts = [...f.childNodes];
+  const keep = ['goods', 'again'].includes(kind) || (kind === 'bean' && editing && 'sizes' in editing) || (!['advice', 'fit', 'gone', 'menu'].includes(kind) && typedIn(f)), was = { ...f.dataset }, cls = $('dlg').className, ed = editing, at = shotId, byHand = typedG, parts = [...f.childNodes];
   $('dlg').close(); if (!keep) return;
   toast('적던 창을 닫았어요.', () => {
     if ($('dlg').open || ((kind === 'fix' || kind === 'scents' || kind === 'cup') && shotId !== at)) return;
-    f.replaceChildren(...parts); for (const k of Object.keys(f.dataset)) delete f.dataset[k]; Object.assign(f.dataset, was); $('dlg').className = cls; editing = ed; $('dlg').showModal();
+    f.replaceChildren(...parts); for (const k of Object.keys(f.dataset)) delete f.dataset[k]; Object.assign(f.dataset, was); $('dlg').className = cls; editing = ed; if (kind === 'bag') { pour = new Pour(); typedG = byHand; pouring(); } unfold(kind);
   }, '다시 열기');
 }
 $('dlg-form').addEventListener('submit', e => {
@@ -1003,7 +1039,7 @@ const showMic = () => { const b = document.querySelector('.mic'); if (b) b.setAt
 const WAIT = 'flair-coach-open';
 const waitingTab = v => { try { if (v === undefined) return Date.now() - (+localStorage.getItem(WAIT) || 0) < 36e5; if (v) localStorage.setItem(WAIT, Date.now()); else localStorage.removeItem(WAIT); } catch { /* 저장이 막힌 화면 */ } return false; };
 // 주소창 기록을 늘리지 않고 화면만 바꾼다. 그래야 새 탭을 버튼으로 닫을 수 있다
-const quiet = to => history.replaceState(null, '', location.pathname + to);
+const quiet = to => { over = false; history.replaceState(null, '', location.pathname + to); };
 async function receive() {
   const b = readBean(location.hash); if (b !== null) { quiet('#brew'); setTimeout(() => (!b ? toast('원두 정보를 읽지 못했어요. 주소를 처음부터 끝까지 복사해 주세요.') : rec.mode !== 'idle' ? toast('추출이 끝난 뒤에 다시 열어 주세요.') : offerBean(b))); return false; }
   const g = readKit(location.hash); if (g !== null) { quiet('#gear'); setTimeout(() => (!g ? toast('도구 정보를 읽지 못했어요. 주소를 처음부터 끝까지 복사해 주세요.') : rec.mode !== 'idle' ? toast('추출이 끝난 뒤에 다시 열어 주세요.') : offerKit(g))); return false; }
@@ -1015,7 +1051,7 @@ async function receive() {
   if (a) { useShot(a.base, a, quiet); if (!other) setTimeout(() => toast('코치 제안대로 맞췄어요.')); } else if (!chatErr) setTimeout(() => toast('답을 코치 화면에 남겼어요.'));
   if (!other) return false;
   // 저울이 연결된 원래 탭이 따로 있으면 그쪽으로 돌려보낸다. 두 탭이 저울을 두고 다투지 않게 여기서는 연결하지 않는다
-  $('dlg-form').innerHTML = `<h3>${a ? '다음 샷에 적용했어요' : '답을 남겼어요'}</h3><p>${a ? `${esc(a.title)}<br><b>${esc(a.detail)}</b>` : ''}</p><p class="tip">저울이 연결된 원래 탭에도 똑같이 반영됐어요.</p><div class="acts2"><button class="btn main" type="button" data-act="tab-close">이 탭 닫기</button><button class="btn" type="button" data-act="tab-stay">여기서 계속 쓰기</button></div>`; $('dlg-form').dataset.kind = 'back'; $('dlg').showModal();
+  pop('back', `<h3>${a ? '다음 샷에 적용했어요' : '답을 남겼어요'}</h3><p>${a ? `${esc(a.title)}<br><b>${esc(a.detail)}</b>` : ''}</p><p class="tip">저울이 연결된 원래 탭에도 똑같이 반영됐어요.</p><div class="acts2"><button class="btn main" type="button" data-act="tab-close">이 탭 닫기</button><button class="btn" type="button" data-act="tab-stay">여기서 계속 쓰기</button></div>`);
   return true;
 }
 // 답이 다른 탭으로 돌아왔을 때 이 탭의 옛 기록이 덮어쓰지 않게 맞춘다
@@ -1025,7 +1061,7 @@ function syncTabs() {
   if (rec.mode === 'idle') {
     const was = db.setup.changed && db.setup.changed.adviceId; load(); rev++; flowUse(); if ($('dlg').open) return;
     const now = db.setup.changed && db.setup.changed.adviceId;
-    if (now && now !== was && view !== 'plan') { location.hash = '#plan'; toast('코치 제안대로 맞췄어요.'); } else route();
+    if (now && now !== was && view !== 'plan') { tops.plan = 0; goTo('#plan'); toast('코치 제안대로 맞췄어요.'); } else route();
   }
   else { const x = peek(); if (x && x.chat) { db.chat = x.chat; db.advice = x.advice || []; noteShots(db); } }
 }
@@ -1040,7 +1076,7 @@ function openCoach(text) {
   if (!coachTab) { const a = document.createElement('a'); a.href = COACH + h; a.target = '_blank'; document.body.append(a); a.click(); a.remove(); }
   while (db.chat.length && db.chat[db.chat.length - 1].role === 'user') db.chat.pop(); // 답을 가져오지 않은 앞 질문은 남기지 않는다
   say({ role: 'user', text, shotId: info.focus.id });
-  draft = ''; keepAsk(); chatErr = ''; persist(); if (view === 'coach') renderCoach();
+  draft = ''; keepAsk(); chatErr = ''; persist(); if (view === 'coach') renderCoach(); else if (view === 'shot') renderBar();
 }
 async function send(text) {
   stopMic();
@@ -1139,7 +1175,7 @@ function bring(text) {
 async function copy(text, ok) { try { await navigator.clipboard.writeText(text); toast(ok); } catch { const b = $('backup'); openRows.add('backup'); b.closest('.row').open = true; $('backup-text').open = true; b.value = text; b.focus(); b.select(); toast('자동 복사가 안 돼요. 아래 칸의 글자를 직접 복사해 주세요.'); } }
 
 async function connect(any) {
-  if (!supported()) { location.hash = '#gear'; toast(embedded() ? 'claude.ai 안에서는 블루투스가 막혀 있어요.' : 'Safari 확장 프로그램 beacio를 켜 주세요.'); return; }
+  if (!supported()) { goTo('#gear'); toast(embedded() ? 'claude.ai 안에서는 블루투스가 막혀 있어요.' : 'Safari 확장 프로그램 beacio를 켜 주세요.'); return; }
   try { const role = await gear.connect(any); toast(role === 'em' ? '압력계를 연결했어요.' : '저울을 연결했어요.'); }
   catch (e) { if (e && e.name === 'NotFoundError') toast('기기를 켜고 다시 눌러 주세요.'); else toast('연결하지 못했어요. ' + (e && e.message ? e.message : '')); }
 }
@@ -1149,12 +1185,12 @@ const acts = {
   plan: () => send(PLAN), 'ask-again': () => { const m = db.chat[db.chat.length - 1]; if (!m || m.role !== 'user') return renderCoach(); if (by(db.shots, m.shotId)) talkId = m.shotId; send(m.text); }, 'drop-here': () => { dropChange(); renderCoach(); }, 'stop-ask': () => busy && busy.abort(), mic: toggleMic,
   'clear-chat': () => { if (busy) busy.abort(); const old = db.chat; db.chat = []; chatErr = ''; persist(); renderCoach(); toast('대화를 지웠어요. 받은 피드백은 기록에 남아 있어요.', () => { db.chat = old; persist(); if (view === 'coach') renderCoach(); }); },
   'set-advice': el => { const a = by(db.advice, el.dataset.id); if (!a) return; $('dlg').close(); useShot(a.base, a); toast('코치 제안대로 맞췄어요.'); },
-  why: openWhy, 'to-fit': useFit, 'read-advice': el => readAdvice(el.dataset.id), advice: openAdvice, 'drop-change': dropChange, 'drop-advice': () => { dropChange(); openAdvice(); }, 'go-coach': () => { $('dlg').close(); location.hash = '#coach'; },
+  why: openWhy, 'to-fit': useFit, 'read-advice': el => readAdvice(el.dataset.id), advice: openAdvice, 'drop-change': dropChange, 'drop-advice': () => { dropChange(); openAdvice(); }, 'go-coach': () => { $('dlg').close(); goTo('#coach'); },
   'tab-close': () => { window.close(); setTimeout(() => toast('이 탭은 직접 닫아 주세요. 원래 탭에 이미 반영돼 있어요.'), 300); },
   'tab-stay': () => { waitingTab(false); $('dlg').close(); gear.resume(); },
   // 한 번 누르면 바로 묻는다
   talk: () => { if (now() - keptAt < 0.6) return; talkId = shotId; // 저장을 두 번 눌렀을 때 바로 분석이 열리지 않게
-    if (embedded()) { location.hash = '#coach'; view = 'coach'; } send(ASKS[0]); },
+    if (embedded()) { goTo('#coach'); view = 'coach'; } send(ASKS[0]); },
   // 이 샷에서 하던 이야기로 돌아간다
   'again-ask': () => send(ASKS[0]), resume: el => talkOn(el.dataset.id),
   'talk-on': () => { if (now() - keptAt < 0.6) return; talkOn(shotId); }, 'advice-on': el => { const a = by(db.advice || [], el.dataset.id), s = a && shotOfAdvice(a); if (!s) return; $('dlg').close(); talkOn(s.id); },
@@ -1172,21 +1208,21 @@ const acts = {
     if (key === 'baskets' && db.setup.basketId === x.id) setSetup('basketId', { value: myBaskets()[0].id }); re();
     toast(`${x.name} 등록을 지웠어요.`, () => { if (keep) delete x.off; else list.splice(+i, 0, x); if (key === 'baskets' && was.basketId === x.id) db.setup = was; re(); }); },
   'pf-swap': el => { const m = got.alts.find(a => a.id === el.dataset.id); got.alts = [{ id: got.pfId, g: got.grounds }, ...got.alts.filter(a => a !== m)]; usePf(m); persist(); strip(); },
-  'name-cup': () => { $('dlg-form').innerHTML = `<h3>컵 이름 붙이기</h3><p class="tip">빈 무게 ${n1(by(db.shots, shotId).measured.glass)}g으로 기억해 두고, 다음부터 알아볼게요.</p><label>이름<input id="cn" required placeholder="예: 흰색 데미타세"></label><div class="acts2"><button class="btn main" type="submit">저장</button><button class="btn" type="button" data-act="close">취소</button></div>`; $('dlg-form').dataset.kind = 'cup'; $('dlg').showModal(); },
+  'name-cup': () => pop('cup', `${bar('컵 이름 붙이기', `빈 무게 ${n1(by(db.shots, shotId).measured.glass)}g으로 기억해 두고, 다음부터 알아볼게요.`)}<input id="cn" required aria-label="컵 이름" placeholder="예: 흰색 데미타세">${DONE}`, { field: 'cn' }),
   stay: async () => toast(gear.live('scale') && await gear.write('scale', CMD.offAfter30) ? '저울에 30분 자동 꺼짐을 보냈어요.' : '저울에 보내지 못했어요. 연결을 확인해 주세요.'),
   'use-did': () => { const s = by(db.shots, shotId), d = measure(s), r = { ...s.recipe, ...d, id: uid(), name: `${dateOf(s.at)} 내 추출` }; db.recipes.push(r); useShot({ setup: s.setup, recipe: r }); toast('레시피로 저장했어요.'); },
   tare: () => { trace.tap('zero'); if (flow.empty != null) flow.tare(flow.load); tare(); }, off: el => gear.disconnect(el.dataset.id === 'em' ? 'em' : 'scale'),
   // 한 잔 더. 마지막 샷이면 배운 것이 이미 들어 있으니 그대로 보여 주고, 지난 샷이면 그 샷에서 이어 간다
   apply: () => { if (now() - keptAt < 0.6) return; const s = by(db.shots, shotId), x = how.lesson(db, s); if (x.auto) { undose(); how.pick(db, s.setup.beanId); relearn(); keepWeight(); if (same(db.setup, s.setup)) { persist(); return goTo('#plan'); } } useShot(s, x.wait ? null : x); },
   again: () => useShot(by(db.shots, shotId)), take: () => { const s = lastOf(db.setup); if (s) useShot(s, how.lesson(db, s)); }, 'as-last': () => { const s = lastOf(db.setup); if (s) useShot(s); },
-  rate: el => { const s = by(db.shots, el.dataset.id); if (!s) return; pen(s).overall = +el.dataset.v; persist(); location.hash = '#shot/' + s.id; },
+  rate: el => { const s = by(db.shots, el.dataset.id); if (!s) return; pen(s).overall = +el.dataset.v; persist(); goTo('#shot/' + s.id); },
   'keep-taste': () => { const s = by(db.shots, shotId); if (!s || !s.draft) return; keepTaste(s); renderShot(); const r = document.querySelector('.right'); r.scrollTop = 0; glide(r.firstElementChild, 0, 8, 260, 0.2); },
   'drop-taste': () => { const s = by(db.shots, shotId); if (!s || !s.draft) return; dropTaste(s); renderShot(); document.querySelector('.right').scrollTop = 0; },
   'edit-taste': () => { const s = by(db.shots, shotId); pen(s); persist(); renderShot(); },
   ref: () => { const s = by(db.shots, shotId), k = refKey(s), off = db.refs[k] === s.id; if (off) delete db.refs[k]; else db.refs[k] = s.id; persist(); renderShot(); toast(off ? '기준 샷을 해제했어요.' : '기준 샷으로 정했어요.'); },
   'fix-shot': fixShot,
   scents, 'more-feel': () => { moreFeel = true; drawTaste('feel'); },
-  'del-shot': () => { const id = shotId; location.hash = '#log'; dropShots(new Set([id])); },
+  'del-shot': () => { const id = shotId; goTo('#' + cameFrom); dropShots(new Set([id])); },
   jump: el => { quiet('#shot/' + el.dataset.id); route(); }, 'more-log': () => { most += 60; renderLog(); },
   pick: () => { picked = picked ? null : new Set(); renderLog(); },
   'pick-all': () => { const all = [...document.querySelectorAll('#view-log .shots a')].map(a => a.dataset.id); picked = new Set(picked.size === all.length ? [] : all); renderLog(); },
@@ -1197,13 +1233,13 @@ const acts = {
   'done-bean': el => { finishBean(el.dataset.id); $('dlg').close(); goTo('#brew'); }, 'new-bag': el => newBag(el.dataset.id, false, $('dlg-form').dataset.kind === 'again' ? offered : null), 'bean-price': el => { const b = by(db.beans, el.dataset.id); b.price = priced(offered, b).price; persist(); $('dlg').close(); redraw(); toast(`한 잔 ${won(cost(b, aimed(planOf(b.id))).cup)}원으로 적었어요.`); }, 'price-bean': el => { editBean(el.dataset.id); $('b-price').focus(); }, 'got-bean': el => newBag(el.dataset.id), 'weigh-bean': el => newBag(el.dataset.id, true), 'bean-apart': () => editBean('', offered),
   'copy-bean': () => copy(location.origin + location.pathname + packBean(offered), '주소를 복사했어요.'),
   reart: () => { const b = $('dlg-form').querySelector('canvas').bean; b.art = (b.art || 0) + 1; arts($('dlg-form'), b); if (by(db.beans, b.id) === b) { persist(); redraw(); } },
-  'bean-log': el => { filter.bean = el.dataset.id; filter.good = false; most = 60; logTop = 0; if ($('dlg').open) $('dlg').close(); location.hash = '#log'; },
+  'bean-log': el => { filter.bean = el.dataset.id; filter.good = false; most = 60; tops.log = 0; if ($('dlg').open) $('dlg').close(); goTo('#log'); },
   'del-bean': () => {
     const id = $('dlg-form').dataset.id, i = db.beans.findIndex(b => b.id === id), was = leaveBean(id), [b] = db.beans.splice(i, 1), { [id]: x, ...rest } = db.plans || {}; db.plans = rest; persist(); $('dlg').close(); goTo('#brew');
     toast('원두를 삭제했어요. 샷 기록은 남아 있어요.', () => { db.beans.splice(i, 0, b); Object.assign(db, was); persist(); route(); });
   },
-  close: () => $('dlg').close(),
-  'save-recipe': () => { $('dlg-form').innerHTML = '<h3>새 레시피로 저장</h3><label>이름<input id="rn" required></label><div class="acts2"><button class="btn main" type="submit">저장</button><button class="btn" type="button" data-act="close">취소</button></div>'; $('dlg-form').dataset.kind = 'recipe'; $('dlg').showModal(); },
+  close: () => away(),
+  'save-recipe': () => pop('recipe', `${bar('새 레시피로 저장')}<input id="rn" required aria-label="레시피 이름" placeholder="이름">${DONE}`, { field: 'rn' }),
   'del-recipe': () => {
     const was = db.setup.recipe, i = db.recipes.findIndex(x => x.id === was.id), [x] = db.recipes.splice(i, 1), show = () => { touched(); persist(); redraw(); }; db.setup.recipe = { ...db.recipes[0] }; show();
     toast(`${x.name} 레시피를 지웠어요.`, () => { db.recipes.splice(i, 0, x); db.setup.recipe = was; show(); });
@@ -1228,6 +1264,7 @@ document.addEventListener('click', e => {
 document.addEventListener('input', e => { if (e.target.id === 'b-size') typedG = true; if (['b-size', 'b-price', 'b-name'].includes(e.target.id)) billed(); });
 document.addEventListener('change', e => {
   const el = e.target, d = el.dataset;
+  if (el.id === 'log-bean') { filter.bean = el.value; most = 60; return renderLog(); }
   if (el.id === 'restore-file') { const f = el.files[0]; if (f) f.text().then(bring, () => toast('파일을 읽을 수 없어요.')); el.value = ''; return; }
   if (d.pad) { const s = by(db.shots, shotId); if (!s) return; const T = pen(s); setPad(T, d.pad === 'balance' ? +el.value : T.balance || 0, d.pad === 'body' ? +el.value : T.body || 0); }
   else if (d.set) setSetup(d.set, el);
@@ -1238,32 +1275,56 @@ document.addEventListener('change', e => {
 });
 
 const VIEWS = ['brew', 'plan', 'go', 'log', 'shot', 'coach', 'gear'], ORDER = ['brew', 'plan', 'go'];
-let openShot = null; let logTop = 0; // 샷을 보고 돌아왔을 때 보던 자리로
+// 화면마다 보던 자리(tops)를 기억해, 다른 탭에 다녀와도 그대로 있다. 새로 고른 원두나 새 제안이면 맨 위에서 시작한다
+// openShot: 기록 탭에서 보던 샷. cameFrom: 그 샷을 연 화면. 화살표를 누르면 거기로 돌아간다. lane: 추출 탭을 떠날 때 보던 화면
+let openShot = null, cameFrom = 'log', via = '', lane = null; const tops = {};
 function route() {
   stopMic(); flush(); const was = view === 'shot' && shotId;
   const [h, id = ''] = location.hash.slice(1).split('/'); let to = VIEWS.includes(h) ? h : 'brew', from = null;
-  if (to === 'shot') { let want = id; try { want = decodeURIComponent(id); } catch { /* 그대로 */ } if (!by(db.shots, want)) { to = 'log'; quiet('#log'); } else if (want !== shotId) { const was = by(db.shots, shotId); if (view === 'shot' && was) from = [0, by(db.shots, want).at < was.at ? 24 : -24]; shotId = want; cursor = null; } }
+  if (to === 'shot') { let want = id; try { want = decodeURIComponent(id); } catch { /* 그대로 */ } if (!by(db.shots, want)) { to = 'log'; quiet('#log'); } else if (want !== shotId) { const was = by(db.shots, shotId); if (view === 'shot' && was) from = slid ? [slid, 0] : [0, by(db.shots, want).at < was.at ? 24 : -24]; shotId = want; cursor = null; } } slid = 0;
   // 추출하는 동안 화면이 뒤로 넘어가도 샷을 잃지 않게 제자리에 둔다. 컵을 올리고 기다리는 중이면 원두와 내리는 법까지는 보고 올 수 있다
   if (to !== 'go' && rec.mode !== 'idle') { if (rec.mode === 'run' || rec.mode === 'settle') { quiet('#go'); to = 'go'; } else if (run.isSim || !BREW.includes(to)) cancel(); }
-  if (view === 'log') logTop = $('view-log').scrollTop; const back = view === 'shot' && to === 'log', step = ORDER.indexOf(to) - ORDER.indexOf(view), near = ORDER.includes(to) && ORDER.includes(view);
+  if (view !== to) { tops[view] = $('view-' + view).scrollTop; if (view === 'brew' && to === 'plan') tops.plan = 0; if (to === 'shot') cameFrom = via || (['plan', 'coach', 'brew'].includes(view) ? view : 'log'); if (BREW.includes(view) && !BREW.includes(to)) lane = { view, bean: db.setup.beanId, n: db.shots.length }; } via = '';
+  const back = view === 'shot' && to === cameFrom, step = ORDER.indexOf(to) - ORDER.indexOf(view), near = ORDER.includes(to) && ORDER.includes(view);
   if (view !== to) from = to === 'shot' ? [28, 0] : back ? [-28, 0] : near ? [step > 0 ? 28 : -28, 0] : [0, 8]; view = to; if (to === 'shot') openShot = shotId; else if (to === 'log') openShot = null; picked = null; document.body.dataset.view = view;
   for (const v of VIEWS) $('view-' + v).hidden = v !== view;
   const tab = 'nav-' + (BREW.includes(view) ? 'brew' : view === 'shot' ? 'log' : view); for (const n of document.querySelectorAll('nav a')) { if (n.id === tab) n.setAttribute('aria-current', 'page'); else n.removeAttribute('aria-current'); }
   if (view === 'go' && rec.mode === 'idle') free();
   if (BREW.includes(view)) { if (relearn()) persist(); seenRank = rank(); seenPour = poured(); }
   ({ brew: renderHome, plan: renderPlan, go: paint, log: renderLog, shot: renderShot, coach: renderCoach, gear: renderGear })[view]();
-  if (back) $('view-log').scrollTop = logTop; else if (from) $('view-' + view).scrollTop = 0;
-  if (from) glide($('view-' + view), ...from, 240, 0.25);
-  if (view === 'shot' && toast.of === shotId) hush();
+  if (from && !['shot', 'coach', 'go'].includes(view)) $('view-' + view).scrollTop = tops[view] || 0; else if (from && view === 'shot') $('view-shot').scrollTop = 0;
+  if (view === 'shot' && toast.of === shotId) hush(); settle(); if (from) glide($('view-' + view), ...from, 240, 0.25);
   if (was && (view !== 'shot' || shotId !== was)) leaveTaste(was);
 }
 // 보고 있는 탭을 다시 누르면 맨 위로
-// 다른 탭에 다녀와 기록을 누르면 보던 샷으로 돌아간다. 거기서 한 번 더 누르면 목록이다
-document.querySelector('nav').addEventListener('click', e => { const a = e.target.closest('a'); if (a && a.id === 'nav-log' && !['log', 'shot'].includes(view) && by(db.shots, openShot)) { e.preventDefault(); location.hash = '#shot/' + openShot; return; } if (a && a.hash === '#' + view) $('view-' + view).scrollTo({ top: 0, behavior: calm.matches ? 'auto' : 'smooth' }); });
+// 다른 탭에 다녀와 기록을 누르면 보던 샷으로, 추출을 누르면 보던 내리는 법으로 돌아간다. 거기서 한 번 더 누르면 목록이다
+document.querySelector('nav').addEventListener('click', e => { const a = e.target.closest('a'), to = !a ? '' : a.id === 'nav-log' && !['log', 'shot'].includes(view) && by(db.shots, openShot) ? '#shot/' + openShot : a.id === 'nav-brew' && !BREW.includes(view) && lane && lane.view === 'plan' && lane.bean === db.setup.beanId && lane.n === db.shots.length ? '#plan' : ''; if (to) { e.preventDefault(); via = 'log'; goTo(to); return; } if (a && a.hash === '#' + view) $('view-' + view).scrollTo({ top: 0, behavior: calm.matches ? 'auto' : 'smooth' }); });
+// 샷 화면을 옆으로 넘기면 앞뒤 샷으로 간다. 시간 순서라 지난 샷은 왼쪽에 있다. 그래프와 맛 지도, 적는 중인 평가, 화면을 확대해 보는 동안에는 넘기지 않는다
+let swipe = null, slid = 0;
+$('view-shot').addEventListener('touchstart', e => { const t = e.touches[0], s = by(db.shots, shotId), el = e.target; swipe = e.touches.length > 1 || !s || zoomed() || t.clientX < 30 || t.clientX > innerWidth - 30 || el.closest('.plots,.pad,.scroll,input,textarea') || writing(s) && el.closest('.right') ? null : { x: t.clientX, y: t.clientY, at: e.timeStamp }; }, { passive: true });
+$('view-shot').addEventListener('touchend', e => {
+  const p = swipe, t = e.changedTouches[0], dx = p ? t.clientX - p.x : 0; swipe = null; if (Math.abs(dx) < 70 || Math.abs(t.clientY - p.y) > Math.abs(dx) / 2 || e.timeStamp - p.at > 700) return;
+  const b = document.querySelectorAll('#view-shot [data-act=jump]')[dx > 0 ? 1 : 0]; if (!b || b.disabled) return; slid = dx > 0 ? -36 : 36; acts.jump(b);
+}, { passive: true });
+// 자판이 올라오면 창과 적는 칸을 남은 높이 안에 두고, 내려가면 화면을 제자리로 돌린다. 내리는 법의 숫자는 위쪽에 있어 그대로 둔다
+const eye = globalThis.visualViewport; let keys = false;
+function fitKeys() {
+  const root = document.documentElement, on = eye.scale < 1.05 && root.clientHeight - eye.height > 140, i = document.activeElement; if (!on && !keys) return; root.toggleAttribute('data-keys', on); root.style.setProperty('--vh', Math.round(eye.height) + 'px');
+  document.body.style.height = on && view !== 'plan' ? 'var(--vh)' : ''; if ((on && ($('dlg').open || view !== 'plan') || !on) && (scrollY || eye.offsetTop)) scrollTo(0, 0);
+  if (on && !keys && i && i.matches('input,select,textarea') && ($('dlg').open || view !== 'plan')) requestAnimationFrame(() => i.scrollIntoView({ block: 'center' })); keys = on;
+}
+if (eye && !embedded()) for (const ev of ['resize', 'scroll']) eye.addEventListener(ev, fitKeys);
+// 한참(3시간) 만에 다시 열면 지난번에 보던 화면 말고 원두 고르기부터. 적다 만 평가는 그 화면에서 이어진다
+const LEFT = 'flair-left', leaving = () => { try { sessionStorage.setItem(LEFT, Date.now()); } catch { /* 저장이 막힌 화면 */ } };
+function rested() {
+  let t = 0; try { t = +sessionStorage.getItem(LEFT) || 0; sessionStorage.removeItem(LEFT); } catch { /* 저장이 막힌 화면 */ }
+  if (!t || Date.now() - t < 108e5 || embedded() || rec.mode !== 'idle' || $('dlg').open || /^#(a|set|bean|gear)-/.test(location.hash)) return false;
+  openShot = lane = null; for (const k of Object.keys(tops)) delete tops[k]; quiet('#brew'); return true;
+}
 addEventListener('hashchange', async () => { if (/^#(a|set|bean|gear)-/.test(location.hash)) { if (!embedded()) await receive(); else return; } route(); });
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) { keepTrace(); return flush(); }
-  syncTabs(); if (!$('dlg').open || $('dlg-form').dataset.kind !== 'back') waitingTab(false);
+  if (document.hidden) { leaving(); keepTrace(); return flush(); }
+  if (rested()) route(); syncTabs(); if (!$('dlg').open || $('dlg-form').dataset.kind !== 'back') waitingTab(false);
   asked = 0; stayOn(); gear.look(); news();
 });
 addEventListener('pagehide', flush);
@@ -1278,5 +1339,5 @@ async function news() {
 const relay = () => { const d = shotIn(location.hash); if (d) startRelay(d); return !!d; };
 if (embedded()) { addEventListener('hashchange', relay); if (!relay() && !location.hash) welcome(route); }
 if (broken) setTimeout(() => toast('저장된 기록을 읽지 못해 새로 시작했어요. 읽지 못한 내용은 따로 남겨 두었어요.'));
-undose(); if (how.refit(db)) persist(); const kept = await receive(); route(); setInterval(tick, 100); if (!kept) gear.resume();
+undose(); if (how.refit(db)) persist(); if (atWin()) stepBack(); else rested(); const kept = await receive(); route(); setInterval(tick, 100); if (!kept) gear.resume();
 if (!embedded() && navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); // 오래 안 열어도 지우지 말아 달라고 요청
