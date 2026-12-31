@@ -25,6 +25,8 @@ const FOOD = [
 const SIZE = { grapefruit: 1.1, orange: 1, lemon: 0.86, lemon_whole: 0.92, yuja: 0.9, lime: 0.74, mandarin: 0.84, peach: 1, plum: 0.86, apricot: 0.8, cherry: 0.66, apple: 1, pear: 1.05, grape: 0.72, raisin: 0.42, strawberry: 0.8, strawberry_half: 0.8, blueberry: 0.42, raspberry: 0.6, blackberry: 0.6, currant: 0.72, cranberry: 0.46, pomegranate: 1.1, fig: 0.84, passionfruit: 0.88, guava: 0.92, pineapple: 1.3, mango: 1.12, lychee: 0.7, melon: 1.25, cacao: 1, cacao_pod: 1.3, nibs: 0.4, almond: 0.5, hazelnut: 0.48, peanut: 0.62, walnut: 0.72, macadamia: 0.52, pecan: 0.58, bean: 0.44, barrel: 1.2, caramel: 0.62, sugar: 0.5, clove: 0.5, pepper: 0.36, vanilla: 1, cinnamon: 1, maple: 1, honeycomb: 1, toast: 1.05, wine: 1.05, yogurt: 1, balsamic: 1, jasmine: 0.74, blossom: 0.74, rose: 1, hibiscus: 1.05, lavender: 1.1, acacia: 1.05, lemongrass: 1.1, barley: 1.1, sugarcane: 0.8 };
 // 여럿 놓으면 어수선한 것
 const ONCE = ['wine', 'barrel', 'balsamic', 'pineapple', 'yogurt', 'toast', 'maple'], UP = ['wine', 'yogurt', 'balsamic'];
+// 띠에서 당겨 찍을 자리 [x, y, 반지름, 기울기]. 적지 않은 것은 가장 큰 덩어리. 씨가 둘인 것은 눈처럼 보이지 않게 돌린다
+const CLOSE = { cherry: [-0.16, 0.06, 0.3], apple: [0.02, 0.05, 0.3, 1.2], pear: [0.02, 0.12, 0.3, 1.2], raisin: [0, 0, 0.38], cranberry: [0, 0, 0.36], rose: [0, 0, 0.4] };
 const LOOK = { ...Object.fromEntries(Object.keys(SHAPES).map(k => [k, 0.8])), ...SIZE };
 
 // 컵노트를 재료로 바꾼다. 적힌 순서대로 [{ word, what: [재료…], color }]
@@ -39,8 +41,11 @@ export function traits(b) {
   const g = b && b.name ? foods(usual(b).slice(0, 3)) : []; return g.length ? [...g, ...foods(['커피'])] : foods(['커피']);
 }
 
-// 컵노트 한 마디에 사진 하나. 그림이 없는 말이면 what이 비어 있다
-export const marks = b => cupOf(b).slice(0, 6).map(word => ({ word, ...(([o]) => ({ what: o ? o.what[0] : '', color: o ? o.color : '' }))(foods([word])) }));
+// 첫 화면의 띠. 향마다 색 하나와 사진 하나, 적힌 순서대로. 같은 사진이 두 번 나오지 않게 고른다
+export function bands(b) {
+  const out = []; for (const o of traits(b).filter((o, i, l) => l.length === 1 || o.what[0] !== 'bean')) { const what = o.what.find(n => !out.some(x => x.what === n)); if (what) out.push({ what, color: o.color }); }
+  return out;
+}
 
 const seedOf = s => { let h = 2166136261; for (const c of String(s)) h = Math.imul(h ^ c.codePointAt(0), 16777619); return h >>> 0; };
 const dice = a => () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
@@ -71,16 +76,29 @@ export function stack(b, w, h) {
 /* ───── 그리기 ───── */
 const pics = new Map(), done = new Map();
 const pic = name => { if (!pics.has(name)) pics.set(name, new Promise((ok, no) => { const im = new Image(); im.onload = () => ok(im); im.onerror = () => { pics.delete(name); no(new Error(name)); }; im.src = new URL(`../art/${name}.webp`, import.meta.url).href; })); return pics.get(name); };
-const keyOf = (b, w, h, x, few) => [b.id, b.art || 0, b.cup, b.cup ? '' : `${b.name}|${b.origin}`, w, h, x, +few].join('|');
+const keyOf = (b, w, h, x, few, band) => [b.id, b.art || 0, b.cup, b.cup ? '' : `${b.name}|${b.origin}`, w, h, x, +few, +!!band].join('|');
 function scene(g, list, imgs) {
   list.forEach((o, i) => { const im = imgs[i], k = o.d / Math.max(im.naturalWidth, im.naturalHeight), W = im.naturalWidth * k, H = im.naturalHeight * k; g.save(); g.translate(o.x, o.y); g.rotate(o.a); if (o.flip) g.scale(-1, 1); g.shadowColor = '#000'; g.shadowBlur = o.d * 0.16; g.drawImage(im, -W / 2, -H / 2, W, H); g.restore(); });
 }
+// 띠의 칸마다 재료 하나를 가까이 당겨 찍은 것처럼 채운다
+function slits(g, list, imgs, w, h) {
+  const n = list.length, at = i => Math.round(w * i / n);
+  list.forEach((o, i) => {
+    const im = imgs[i], x = at(i), W = at(i + 1) - x - (i < n - 1 ? 1 : 0), [u, v, r, a = 0] = CLOSE[o.what] || SHAPES[o.what][2][0], d = Math.max(Math.hypot(W, h) / 2 / Math.max(0.3, r) * 0.94, h * 1.15), k = d / Math.max(im.naturalWidth, im.naturalHeight);
+    g.save(); g.beginPath(); g.rect(x, 0, W, h); g.clip(); g.translate(x + W / 2, h / 2); g.rotate(a); g.drawImage(im, -u * d - im.naturalWidth * k / 2, -v * d - im.naturalHeight * k / 2, im.naturalWidth * k, im.naturalHeight * k); g.restore();
+  });
+  const f = g.createLinearGradient(0, 0, 0, h); f.addColorStop(0, '#06060726'); f.addColorStop(0.45, '#06060700'); f.addColorStop(1, '#06060773'); g.fillStyle = f; g.fillRect(0, 0, w, h);
+}
 // 캔버스에 원두의 그림을 그린다. few: 목록에 들어가는 작은 그림. 그렸으면 true, 사진을 받지 못했으면 false
-export async function paint(el, b, few = false) {
+export async function paint(el, b, few = false, band = false) {
   const w = Math.round(el.clientWidth), h = Math.round(el.clientHeight), x = Math.min(3, globalThis.devicePixelRatio || 1); if (!w || !h) return false;
-  const key = keyOf(b, w, h, x, few), show = c => { el.width = c.width; el.height = c.height; el.getContext('2d').drawImage(c, 0, 0); el.dataset.done = key; return true; };
+  const key = keyOf(b, w, h, x, few, band), show = c => { el.width = c.width; el.height = c.height; el.getContext('2d').drawImage(c, 0, 0); el.dataset.done = key; return true; };
   if (el.dataset.done === key || el.dataset.want === key) return true; el.dataset.want = key;
   if (done.has(key)) { const c = done.get(key); done.delete(key); done.set(key, c); return show(c); }
+  if (band) {
+    const l = bands(b); let imgs; try { imgs = await Promise.all(l.map(o => pic(o.what))); } catch { if (el.dataset.want === key) delete el.dataset.want; return false; }
+    const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = Math.round(w * x); c.height = Math.round(h * x); g.scale(x, x); g.fillStyle = '#060607'; g.fillRect(0, 0, w, h); slits(g, l, imgs, w, h); done.set(key, c); return el.dataset.want === key ? show(c) : true;
+  }
   // 어디에 크게 그려도 같은 그림이 나오게 자리는 정해진 판에서 잡고, 칸에 꽉 차게 늘린다. 작은 그림은 그 판에서 첫 재료가 있는 네모를 잘라 낸 것이다
   const wide = w > h * 1.3, [W, H] = wide ? [400, 150] : [250, 510], deep = few || h < 220 ? 0 : Math.round(h * 0.15), top = h - deep, k = Math.max(w / W, top / H), all = stack(b, W, H), ox = (w - W * k) / 2, oy = few ? Math.min(0, Math.max(h - H * k, h / 2 - all[0].y * k)) : (top - H * k) / 2;
   const list = all.map(o => ({ ...o, x: o.x * k + ox, y: o.y * k + oy, d: o.d * k })).filter(o => o.y + o.d > 0 && o.y - o.d < top); let imgs; try { imgs = await Promise.all(list.map(o => pic(o.name))); } catch { if (el.dataset.want === key) delete el.dataset.want; return false; }

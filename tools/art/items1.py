@@ -93,14 +93,16 @@ def apple(): pome(outline([(0,.95),(35,.97),(62,.93),(78,.80),(90,.68),(102,.80)
 @item()
 def pear(): pome(outline([(0,.60),(30,.62),(55,.72),(75,.94),(90,1.02),(105,.94),(125,.72),(150,.62),(180,.60),(210,.74),(240,.90),(262,.95),(270,.92),(278,.95),(300,.90),(330,.74)]),[(-.10,-.40,.15),(.10,-.40,-.15)],lambda t:.56+.03*np.cos(2*t),(0,-.40,.24,.30),flesh=.84,skinc=.42,stem=(0,.94,.10))
 # ───── 포도 ─────
-def berry_glass(sx,sy,loc,rot,s,seeds=2,dark=.75,stem=True):
-    o=blob(lambda D:D*[sx,sy,sx],6); m=mat(dark,rough=.10,trans=1,ior=1.12,coat=1,spec=.6); nt=m.node_tree; v=nt.nodes.new('ShaderNodeVolumePrincipled'); v.inputs['Color'].default_value=(.8,.8,.8,1); v.inputs['Density'].default_value=2.2; v.inputs['Anisotropy'].default_value=.35; v.inputs['Absorption Color'].default_value=(.35,.35,.35,1); nt.links.new(v.outputs[0],nt.nodes['Material Output'].inputs['Volume']); paint(o,m); place(o,loc,rot,s)
-    a=math.radians(rot[2]+90); c=np.array(loc)
-    for i in range(seeds):
-        q=blob(lambda D:np.stack([D[:,0]*.075,D[:,1]*(.21-.05*D[:,1]),D[:,2]*.075],-1),4); paint(q,mat(.03,rough=.6)); k=(i-(seeds-1)/2)*.24*s; place(q,c+[k*np.sin(a),-k*np.cos(a)+.02,.12*s],(0,0,rot[2]+(i-.5)*14),s)
-    if stem: k=np.linspace(0,1,24); p=np.stack([c[0]+np.cos(a)*(sy*s*.99+k*.26),c[1]+np.sin(a)*(sy*s*.99+k*.26),c[2]+.05*np.sin(k*3)],-1); paint(tube(p,.030*s/.6+.03*np.exp(-k*9)),mat(.40,rough=.6,bump=.3))
-@item(back=2.4,key=.55,spp=128,low=.5)
-def grape(): berry_glass(.92,1.10,(-.42,.36,0),(0,0,14),.60); berry_glass(.92,1.08,(.50,.26,-.05),(0,0,-22),.55); berry_glass(.92,1.08,(.04,-.56,.05),(0,0,-176),.56,stem=False)
+@item(back=.8,key=1,spp=72,span=3.0)
+def grape(): # 송이. 알을 원뿔에 층층이 붙이고 서로 밀어내 자리를 잡는다
+    g=np.random.default_rng(12); P=np.array([[w*np.cos(a),y,w*np.sin(a)*.8] for y,w,n in ((.62,.46,6),(.26,.60,8),(-.10,.50,7),(-.44,.34,5),(-.76,.14,3)) for a in np.arange(n)*TAU/n+y*5]); P+=g.normal(size=P.shape)*.04; s=g.uniform(.25,.285,len(P))
+    for _ in range(60):
+        for i in range(len(P)):
+            d=P[i]-P; r=np.hypot(np.hypot(d[:,0],d[:,1]*.86),d[:,2])+1e-6; o=np.clip((s[i]+s)*.93-r,0,1); o[i]=0; P[i]+=(d/r[:,None]*o[:,None]).sum(0)*.4-P[i]*[.012,.004,.02]
+    def f(D): b=fbm(D*2.6+4,5); return D*[.92,1.1,.92],{'c':np.clip(.46+.20*b,.05,.9),'r':np.clip(.24+.5*sstep(-.1,.5,b),.12,.8)}
+    m=mat(attr='c',rattr='r',sss=.75,sssr=.35,coat=.35,ior=1.4); q=blob(f,6); paint(q,m); q.hide_render=True; st=mat(.36,rough=.6,bump=.4)
+    for p,k in zip(P,s): copy(q,p,(p[2]*20+g.uniform(-12,12),g.uniform(0,360),-p[0]*34+g.uniform(-10,10)),k)
+    t=np.linspace(0,1,40); paint(tube(np.stack([.10*np.sin(t*2.6),.55+.75*t,-.05+0*t],-1),.036+.03*np.exp(-(1-t)*14)),st)
 @item()
 def raisin():
     m=mat(.10,rough=.35,coat=.35,bump=.4,bscale=20,noise=.4,nscale=6)

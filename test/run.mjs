@@ -497,10 +497,18 @@ ok('남긴 신호를 다시 흘리면 그때와 같은 기록이 나온다', () 
     for (const x of [replay(raw), replay({ ...raw, rows: pack(old, [100, 100, 100, 100, 10]), beats: undefined })]) { const [one] = x.shots; assert.equal(x.shots.length, 1, why); near(one.from - 6, r.from, 0.11); near(one.endT, r.endT, 0.11); near(one.finalW, r.finalW, 0.21); assert.equal(one.worth, true); }
   }
 });
+const { cost, won, bills, alike } = await import('../js/cost.js');
+ok('한 잔 값과 100g 값, 같은 원두를 산 기록', () => {
+  assert.deepEqual(cost({ price: 24000, size: 200 }, 18), { price: 24000, size: 200, per100: 12000, cup: 2160 }); near(cost({ price: 24000, size: 203.4, bought: 200 }, 18).cup, 2160, 0.01); // 저울로 잰 무게가 아니라 봉투에 적힌 양으로
+  for (const x of [null, {}, { price: 24000 }, { size: 200 }, { price: 0, size: 200 }, { price: 'x', size: 200 }]) assert.equal(cost(x), null); assert.deepEqual([won(2074), won(24000), won(1234567), won(90)], ['2,070', '24,000', '1,234,570', '90']);
+  assert.ok(alike({ name: '타미루 파피초 내추럴' }, { name: '타미루파피초 네추럴' })); assert.ok(alike({ name: '돈 카주 애너로빅 내추럴' }, { name: '돈 카주 무산소 내추럴' })); assert.ok(!alike({ name: '타미루 파피초 내추럴' }, { name: '타미루 칠라카 내추럴' })); assert.ok(!alike({ name: '' }, { name: '' }));
+  const a = { id: 'a', name: '타미루 파피초 내추럴', roaster: '가', price: 23000, size: 200, past: [{ price: 21000, size: 200, roast: '2026-10-02' }, { size: 200 }] }, l = [a, { id: 'b', name: '타미루 파피초 네추럴', roaster: '나', price: 9500, size: 100, done: true }, { id: 'c', name: '다른 원두', price: 100, size: 200 }, { id: 'd', name: a.name, price: 1000, size: 200, example: true }];
+  assert.deepEqual(bills(a, l).map(x => [x.roaster, x.per100, x.now]), [['나', 9500, false], ['가', 10500, false], ['가', 11500, true]]);
+});
 const art = await import('../js/art.js'), { SHAPES } = await import('../js/shapes.js'), { NAMES } = await import('../js/taste.js'), { Pour } = await import('../js/pour.js'), bns = await import('../js/beans.js'), disk = (await import('node:fs'));
 ok('컵노트마다 그릴 재료가 있고, 재료마다 사진이 있다', () => {
   for (const x of NAMES) assert.ok(art.foods([x]).length, x); const have = disk.readdirSync(new URL('../art/', import.meta.url)).map(f => f.replace('.webp', '')).sort(); assert.deepEqual(have, Object.keys(SHAPES).sort());
-  assert.deepEqual(art.marks({ cup: '딸기, 토마토, 레몬 자스민' }).map(x => [x.word, x.what]), [['딸기', 'strawberry'], ['토마토', ''], ['레몬 자스민', 'lemon']]); assert.deepEqual(art.marks({ cup: '' }), []); // 첫 화면: 향 하나에 사진 하나
+  assert.deepEqual(art.bands({ cup: '딸기, 토마토, 레몬 자스민' }).map(x => x.what), ['strawberry', 'lemon', 'jasmine']); assert.deepEqual(art.bands({ cup: '체리, 블랙체리, 체리 콜라' }).map(x => x.what).length, new Set(art.bands({ cup: '체리, 블랙체리, 체리 콜라' }).map(x => x.what)).size); assert.deepEqual(art.bands({ cup: '' }).map(x => x.what), ['bean']); assert.ok(!art.bands({ name: '케냐 AA', cup: '' }).some(x => x.what === 'bean')); // 첫 화면의 띠: 향마다 다른 사진 하나
   const look = (cup, o = {}) => art.traits({ id: 'a', name: '', cup, ...o }).map(x => x.what[0]).join(' '); assert.equal(look('럼 레이즌, 포도 사탕, 자두, 카카오닙스'), 'raisin barrel grape plum nibs'); assert.equal(look('grapefruit / Pineapple'), 'grapefruit pineapple'); assert.equal(look('유자차, 청포도'), 'yuja blacktea grape'); assert.equal(look('트로피칼 프루트'), 'pineapple');
   assert.equal(look('건과일, 넛맥, 로즈마리, 캐슈넛'), 'fig clove mint almond'); assert.equal(look('포도 젤리, 시럽'), 'grape caramel'); assert.equal(look(''), 'bean'); assert.equal(look('뭔지 모를 맛'), 'bean'); assert.match(look('', { name: '케냐 AA' }), /^currant .*bean$/);
 });
@@ -512,8 +520,8 @@ ok('그림은 원두마다 정해져 있고 판을 고르게 채운다', () => {
   } console.log('   한 장 자리 잡기', Math.round(slow), 'ms');
 });
 ok('판매처에서 읽은 원두를 주소에 담았다가 그대로 꺼낸다', () => {
-  const x = { name: '돈 카주 무산소 내추럴', title: '코스타리카 하시엔다 “돈 카주” & 100%', roaster: '어느 로스터리', level: '약배전', cup: '럼 레이즌, 자두', origin: '코스타리카', sizes: [100, 200], roast: '2026-12-28', url: 'https://example.com/a?b=1' }, link = bns.packBean(x);
-  assert.match(link, /^#bean-[\w-]+$/); assert.deepEqual(bns.readBean('https://a.b/' + link + ' 이거예요'), x); assert.deepEqual(bns.readBean(bns.packBean({ name: '게샤' })), { name: '게샤', title: '', roaster: '', level: '', cup: '', origin: '', sizes: [], roast: '', url: '' });
+  const x = { name: '돈 카주 무산소 내추럴', title: '코스타리카 하시엔다 “돈 카주” & 100%', roaster: '어느 로스터리', level: '약배전', cup: '럼 레이즌, 자두', origin: '코스타리카', sizes: [100, 200], prices: [10500, null], roast: '2026-12-28', url: 'https://example.com/a?b=1' }, link = bns.packBean(x);
+  assert.match(link, /^#bean-[\w-]+$/); assert.deepEqual(bns.readBean('https://a.b/' + link + ' 이거예요'), x); assert.deepEqual(bns.readBean(bns.packBean({ name: '게샤' })), { name: '게샤', title: '', roaster: '', level: '', cup: '', origin: '', sizes: [], prices: [], roast: '', url: '' });
   const bad = bns.readBean(bns.packBean({ name: 'x', level: '센 불', origin: '화성', sizes: [-1, 'a', 9e9], roast: '어제', url: 'javascript:alert(1)' })); assert.deepEqual([bad.level, bad.origin, bad.sizes, bad.roast, bad.url], ['', '', [], '', '']); assert.equal(bns.readBean(link.slice(0, 60)), false); assert.equal(bns.readBean('#bean-@@'), null); assert.equal(bns.readBean('원두 이름'), null); assert.equal(bns.readBean(bns.packBean({ roaster: 'x' })), false);
   const mine = [{ id: 'a', name: '돈카주 무산소 내추럴', roaster: '' }, { id: 'b', name: '다른 것', url: x.url }]; assert.equal(bns.sameBean({ ...x, url: '' }, mine).id, 'a'); assert.equal(bns.sameBean({ ...x, name: '새 이름' }, mine).id, 'b'); assert.equal(bns.sameBean({ name: '없는 것' }, mine), null);
   const { groups } = bns.groupBeans([{ id: 'p', name: '케냐', pin: true }, { id: 'w', name: '파나마', wait: true }, { id: 'd', name: '페루', done: true, wait: true }]); assert.deepEqual(groups.map(g => g.name), ['오는 중', '고정']);
