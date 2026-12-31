@@ -42,7 +42,7 @@ export function usual(b) {
 // 이 샷에 보여 줄 향. 봉투에 적힌 것, 이 원두에서 느꼈던 것, 이번에 고른 것 순서. 둘 다 없으면 흔한 향
 export function palette(b, shots, T) {
   const cup = cupOf(b), n = new Map(); for (const s of shots) for (const x of (s.taste && s.taste.notes) || []) n.set(x, (n.get(x) || 0) + 1);
-  const known = [...new Set([...cup, ...[...n].sort((a, b) => b[1] - a[1]).map(x => x[0])])].slice(0, 9), now = (T && T.notes) || [];
+  const known = [...new Set([...cup, ...[...n].sort((a, b) => b[1] - a[1]).map(x => x[0])])].slice(0, 7), now = (T && T.notes) || [];
   return [...new Set([...(cup.length || known.length > 2 ? known : [...known, ...usual(b)]), ...now])];
 }
 // 가장 세게 난 향의 세기. 예전 기록은 향 점수에서 옮긴다. 적지 않았으면 null

@@ -658,6 +658,12 @@ function drawTaste(what) {
   if (!what || what === 'map') { const f = document.activeElement, k = f && f.dataset.pad; $('t-map').innerHTML = `<legend>맛 <small>${esc(padWord(T))}</small></legend>${padHtml(T, prev)}`; if (k) document.querySelector(`[data-pad=${k}]`).focus(); }
   if (!what || what === 'notes') $('t-notes').innerHTML = notesHtml(s);
   if (!what || what === 'feel') { const h = feelHtml(T); $('t-feel').innerHTML = h; $('t-feel').hidden = !h; }
+  if (what !== 'map') fitMap();
+}
+// 향이 많거나 화면이 낮아 넘치면 맛 지도의 높이를 조금 줄여 한 화면에 담는다. 점수를 누르면 나올 칸의 자리도 미리 셈에 넣어, 누를 때 지도가 움직이지 않는다
+function fitMap() {
+  const r = document.querySelector('#view-shot .right'), bar = $('t-bar'); r.style.removeProperty('--map'); if (keys || getComputedStyle(r).overflowY !== 'auto') return;
+  const m = $('memo'), last = m.hidden ? m.previousElementSibling : m, over = last.offsetTop + last.offsetHeight - r.firstElementChild.offsetTop + ($('t-feel').hidden ? 140 : 0) + 32 + bar.offsetHeight - r.clientHeight; if (over > 0) r.style.setProperty('--map', Math.max(108, 152 - over) + 'px');
 }
 // 아무것도 적지 않은 처음으로 돌아왔으면 적는 중이 아니다
 function tasted(what) { const s = by(db.shots, shotId); if (!s) return; if (blank(s.taste) && blank(s.draft)) delete s.draft; persistSoon(); if (what) drawTaste(what); renderBar(); }
@@ -710,8 +716,8 @@ function renderShot() {
     ${s.finalW == null ? '<label>최종 추출량 (g)<input id="manual-w" type="number" inputmode="decimal" step="0.1"></label>' : ''}
     ${writing(s) ? `<fieldset><legend>총점${prev && prev.taste && prev.taste.overall != null ? ` <small>지난번 ${prev.taste.overall}점</small>` : ''}</legend>${seg('overall', [1, 2, 3, 4, 5], 1, true)}</fieldset>
     <fieldset id="t-map"></fieldset><fieldset id="t-notes"></fieldset><fieldset id="t-feel"></fieldset>
-    <fieldset class="row1"><legend>물총</legend>${seg('spurt', SPURT, 0)}</fieldset>
-    <textarea id="memo" aria-label="메모" placeholder="메모" rows="1">${esc(T.memo)}</textarea>` : tasteCard(s, old) + flowCard(s)}
+    <fieldset class="row1"><legend>물총</legend>${seg('spurt', SPURT, 0)}${T.memo ? '' : '<button type="button" class="add" data-act="memo">메모</button>'}</fieldset>
+    <textarea id="memo" aria-label="메모" placeholder="메모" rows="1"${T.memo ? '' : ' hidden'}>${esc(T.memo)}</textarea>` : tasteCard(s, old) + flowCard(s)}
     ${(s.coach || []).map(n => `<section class="said"><h4>코치</h4>${n.title ? `<b>${esc(advised(n))}</b>` : ''}<p>${esc(n.text)}</p></section>`).join('')}
     <div class="ask-now" id="t-bar"></div>
   </div>`;
@@ -1221,7 +1227,7 @@ const acts = {
   'edit-taste': () => { const s = by(db.shots, shotId); pen(s); persist(); renderShot(); },
   ref: () => { const s = by(db.shots, shotId), k = refKey(s), off = db.refs[k] === s.id; if (off) delete db.refs[k]; else db.refs[k] = s.id; persist(); renderShot(); toast(off ? '기준 샷을 해제했어요.' : '기준 샷으로 정했어요.'); },
   'fix-shot': fixShot,
-  scents, 'more-feel': () => { moreFeel = true; drawTaste('feel'); },
+  scents, 'more-feel': () => { moreFeel = true; drawTaste('feel'); }, memo: el => { const m = $('memo'); el.remove(); m.hidden = false; m.focus({ preventScroll: true }); fitMap(); m.scrollIntoView({ block: 'nearest' }); }, // 누르는 순간 칸을 골라야 자판이 바로 올라온다
   'del-shot': () => { const id = shotId; goTo('#' + cameFrom); dropShots(new Set([id])); },
   jump: el => { quiet('#shot/' + el.dataset.id); route(); }, 'more-log': () => { most += 60; renderLog(); },
   pick: () => { picked = picked ? null : new Set(); renderLog(); },

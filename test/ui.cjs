@@ -438,13 +438,19 @@ const rules = async () => {
     async () => { const p = await start('#plan'); await p.tap('#s-grind'); await p.waitForTimeout(50); await p.keyboard.type('5.1'); await p.keyboard.press('Enter'); is('숫자 칸', [await p.inputValue('#s-grind'), await p.evaluate(() => document.activeElement === document.body)], ['5.1', true]); await menu('edit-bean')(p); await p.tap('#b-name'); await p.keyboard.press('Enter'); is('칸이 여럿이면 완료로 저장하지 않는다', await open(p), 'bean'); await p.keyboard.press('Escape'); await shut(p); await p.tap('#more>summary'); await p.tap('[data-act=save-recipe]'); await p.keyboard.type('내 레시피'); await p.keyboard.press('Enter'); await shut(p); is('칸이 하나면 완료로 저장', await p.evaluate(async () => (await import('./js/store.js')).db.setup.recipe.name), '내 레시피'); await p.context().close(); },
     // 옆으로 넘기면 앞뒤 샷. 그래프 위에서는 넘어가지 않는다
     async () => { const p = await start('#shot/s4'), go = async (q, dx, dy) => { await drag(p, q, dx, dy); await p.waitForTimeout(120); return hash(p); }; is('옆으로 넘기기', [await go('#view-shot h2', 160, 10), await go('#view-shot h2', -160, 10), await go('#view-shot h2', -40, 0), await go('#view-shot h2', 120, 110), await go('#view-shot .plots', 200, 0)], ['#shot/s5', '#shot/s4', '#shot/s4', '#shot/s4', '#shot/s4']); await p.context().close(); },
-    // 어느 화면에서나 알림이 단추를 가리지 않고, 단추는 손가락에 맞는 크기다
+    // 맛 평가는 향이 많아도, 화면이 조금 낮아도 한 화면에 들어온다. 메모는 단추를 누르면 바로 적는다. 좁은 화면에서 점수를 눌러도 페이지가 밀리지 않는다
+    ...[[1194, 745], [1194, 700], [390, 780]].map(([width, height]) => async () => {
+      const p = await start('#shot/s2', { width, height }), over = () => p.evaluate(() => { const e = document.querySelector('.right'); return [e.scrollHeight - e.clientHeight, document.documentElement.scrollHeight - innerHeight].map(x => Math.max(0, x)); }); await p.evaluate(() => { document.querySelector('[data-act=edit-taste]')?.click(); }); await p.waitForSelector('#t-map');
+      for (const n of [4, 2]) { await p.tap(`[data-taste=overall][data-v="${n}"]`); await p.waitForTimeout(60); is(`평가가 한 화면에 ${width}x${height} ${n}점`, await over(), [0, 0]); } const had = await p.locator('[data-act=memo]').count(); if (had) await p.tap('[data-act=memo]'); else await p.tap('#memo');
+      await p.keyboard.type('뒷맛 짧음'); is('메모 칸이 저장 단추에 가리지 않는다 ' + width, await p.evaluate(() => document.getElementById('memo').getBoundingClientRect().bottom <= document.getElementById('t-bar').getBoundingClientRect().top + 1), true); await p.tap('[data-act=keep-taste]'); await p.waitForTimeout(150); is('메모 ' + width, (await p.textContent('.mine .memo')).endsWith('뒷맛 짧음'), true); await p.context().close();
+    }),
+    // 어느 화면에서나 알림이 단추를 가리지 않고, 단추는 손가락에 맞는 크기다. 페이지 자체는 움직이지 않는다
     ...[{ width: 1194, height: 745 }, { width: 834, height: 1120 }, { width: 390, height: 780 }].map(size => async () => {
       const p = await start('#log', size); for (const h of ['#brew', '#plan', '#log', '#shot/s1', '#coach', '#gear', '#go']) {
         await p.evaluate(h => { location.hash = h; }, h); await p.waitForTimeout(320); const small = await p.evaluate(() => {
           const l = [...document.querySelectorAll('.view:not([hidden]) :is(a,button,input:not([type=file]),select,summary,textarea),nav a')].filter(e => e.checkVisibility({ contentVisibilityAuto: true, visibilityProperty: true }) && !e.disabled && !e.closest('.hide')), bad = [];
           for (const e of l) { const r = (e.closest('label.tog,label.cap,label.row') || e).getBoundingClientRect(), a = getComputedStyle(e, '::after'), x = [r.width, r.height].map((n, i) => (a.position === 'absolute' && a.content !== 'none' ? Math.max(n, parseFloat(i ? a.height : a.width) || 0) : n)); if (x[0] < 43.5 || x[1] < 43.5) bad.push(`${(e.id || e.dataset.act || e.className || e.tagName)} ${Math.round(x[0])}×${Math.round(x[1])}`); } return [...new Set(bad)].slice(0, 6);
-        }); is(`작은 단추 ${h} ${size.width}`, small, []);
+        }); is(`작은 단추 ${h} ${size.width}`, small, []); is(`페이지가 밀리지 않는다 ${h} ${size.width}`, await p.evaluate(() => [document.documentElement.scrollHeight - innerHeight, document.documentElement.scrollWidth - innerWidth].some(x => x > 0)), false);
       }
       await p.evaluate(() => { location.hash = '#gear'; }); await show(p, 'gear'); await p.context().close();
     }),
