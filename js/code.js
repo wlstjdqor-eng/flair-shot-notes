@@ -71,7 +71,7 @@ export function decode(hash) {
   } catch { return null; }
 }
 
-const G = ['WPM 도무스', '코만단테 C40', '그라인더'], B = ['아이카페 가변직경 18g', '일반 18g', '바스켓'];
+const G = ['WPM 도무스', '코만단테 C40', '그라인더'], B = ['가변직경 18g', '보통 18g', '다른 18g 바스켓'];
 const v = (x, u = '') => (x == null ? '기록 없음' : x + u);
 const flags = d => [d.flag0, d.flag1, d.flag2].filter(x => x != null).map(x => x + '초').join(', ') || '없음';
 // Claude에게 건네는 글

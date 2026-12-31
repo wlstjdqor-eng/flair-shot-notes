@@ -24,6 +24,10 @@ export const nameIndex = x => { const i = NAMES.indexOf(x); return i >= 0 ? i : 
 export const GOOD = ['단맛', '산뜻한 산미', '깔끔함', '긴 여운', '부드러움'], BAD = ['시면서 씀', '떫음', '텁텁함', '풋내', '탄맛', '밋밋함'], FEELS = [...GOOD, ...BAD];
 export const feels = (s, ...names) => !!(s && s.taste && names.some(n => (s.taste.feel || []).includes(n)));
 
+// 두 평가가 같은지. 켰다가 다시 끈 것은 적지 않은 것과 같다. 아무것도 적지 않은 평가면 blank
+const plain = (T = {}) => JSON.stringify([...['overall', 'balance', 'body', 'aroma', 'spurt'].map(k => T[k] ?? null), (T.notes || []).map(n => [n, (T.lv || {})[n] || 0]).sort(), [...(T.feel || [])].sort(), (T.memo || '').trim()]);
+export const sameTaste = (a, b) => plain(a || {}) === plain(b || {}), blank = T => sameTaste(T, {});
+
 // 봉투에 적힌 컵노트를 하나씩 나눈다
 export function cupOf(b) {
   const parts = String((b && b.cup) || '').split(/[,，、·/|\n;&+]+/).map(x => x.trim()).filter(Boolean), one = parts.length === 1 ? parts[0].split(/\s+/) : [];

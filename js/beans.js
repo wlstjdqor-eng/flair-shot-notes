@@ -54,18 +54,22 @@ export function groupBeans(beans, used = () => 0, first = () => false) {
   return { groups: out, done: sort(beans.filter(b => b.done)) };
 }
 
+// 글자를 주소에 실을 수 있게 바꾸고 되돌린다
+export const toLink = x => btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(x)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+export const fromLink = x => JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(atob(x.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0))));
+
 // 판매처에서 읽은 원두 정보를 주소 하나에 담는다. 그 주소를 열면 원두 추가 창이 채워진 채로 열린다(tools/bean.mjs).
 // name 부르기 쉬운 이름, title 판매처의 상품명, roaster, level, cup, origin, sizes 파는 양[g], roast 로스팅한 날, url 판매처
-const LEVEL = ['약배전', '중약배전', '중배전', '중강배전', '강배전'], text = (x, n) => (typeof x === 'string' ? x.replace(/\s+/g, ' ').trim().slice(0, n) : '');
+const LEVEL = ['약배전', '중약배전', '중배전', '중강배전', '강배전']; export const text = (x, n) => (typeof x === 'string' ? x.replace(/\s+/g, ' ').trim().slice(0, n) : '');
 export function packBean(x) {
   const a = { n: x.name, t: x.title, r: x.roaster, l: x.level, c: x.cup, o: x.origin, g: [x.sizes || []].flat(), d: x.roast, u: x.url }; for (const k of Object.keys(a)) if (!a[k] || !a[k].length) delete a[k];
-  return '#bean-' + btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(a)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  return '#bean-' + toLink(a);
 }
 // 글 속에 그런 주소가 있으면 원두 정보로. 없으면 null, 깨졌으면 false
 export function readBean(from) {
   const m = String(from || '').match(/#bean-([\w-]+)/); if (!m) return null;
   try {
-    const a = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(atob(m[1].replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)))), name = text(a.n, 60) || text(a.t, 60); if (!name) return false;
+    const a = fromLink(m[1]), name = text(a.n, 60) || text(a.t, 60); if (!name) return false;
     return { name, title: text(a.t, 160), roaster: text(a.r, 40), level: LEVEL.includes(a.l) ? a.l : '', cup: text(a.c, 160), origin: [...ORIGINS, OTHER].includes(a.o) ? a.o : '', sizes: [a.g].flat().filter(g => typeof g === 'number' && g >= 20 && g <= 5000).slice(0, 4), roast: /^\d{4}-\d\d-\d\d$/.test(a.d) ? a.d : '', url: /^https:\/\/[^\s"'<>]+$/.test(a.u) ? a.u.slice(0, 300) : '' };
   } catch { return false; }
 }

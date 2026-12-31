@@ -142,7 +142,7 @@ ok('코치의 답을 샷에도 적어 둔다', () => {
   const was = JSON.stringify(d.shots); store.noteShots(d); d.chat = []; store.noteShots(d); assert.equal(JSON.stringify(d.shots), was); // 다시 불러도, 대화를 지워도 그대로
 });
 
-const fr = await import('../js/fresh.js'), ts = await import('../js/taste.js'), plan = await import('../js/plan.js'), DAY = 864e5;
+const kt = await import('../js/kit.js'), fr = await import('../js/fresh.js'), ts = await import('../js/taste.js'), plan = await import('../js/plan.js'), DAY = 864e5;
 const NOW = new Date('2027-03-20T09:00').getTime(), ago = n => store.localDate(NOW - n * DAY), bag = (n, o = {}) => ({ id: 'n1', name: '새 원두', level: '중약배전', roast: ago(n), size: 200, care: true, ...o });
 ok('원두가 언제 맛있는지', () => {
   const st = (n, level) => { const f = fr.fresh(bag(n, level && { level }), NOW); return [f.state, f.days]; };
@@ -523,6 +523,17 @@ ok('받은 원두 재기: 용기 무게를 빼고, 나눠 담으면 더한다', 
   assert.equal(hold(85.3), 'zero'); for (let g = 90; g < 280; g += 9) p.feed(g, 0); assert.equal(p.g, null); assert.equal(hold(283.9), 'set'); assert.equal(p.g, 198.6); hold(280); assert.equal(p.g, 194.7); hold(283.9); hold(0); assert.equal(p.g, 198.6); hold(283.9); assert.equal(p.g, 198.6); // 들었다 놓아도 그대로
   hold(0); assert.equal(hold(85.3), 'zero'); assert.equal(p.g, 198.6); hold(105.4); assert.equal(p.g, 218.7); hold(0); hold(85.3); hold(0); assert.equal(p.g, 218.7); p.again(); assert.deepEqual(seen(), ['cup', null]);
   hold(120); assert.equal(hold(40), 'zero'); hold(140); assert.equal(p.g, 100);
+});
+ok('평가 견주기: 켰다가 끈 것은 적지 않은 것과 같다', () => {
+  assert.ok(ts.blank({ notes: [], memo: ' ', lv: {}, feel: [], overall: null })); assert.ok(ts.blank(undefined)); assert.ok(!ts.blank({ spurt: 0 })); assert.ok(!ts.blank({ body: 0 }));
+  assert.ok(ts.sameTaste({ overall: 4, notes: ['딸기', '꿀'], lv: { 딸기: 2, 꿀: 1 }, memo: 'a' }, { memo: 'a', overall: 4, balance: null, notes: ['꿀', '딸기'], lv: { 꿀: 1, 딸기: 2 }, feel: [] })); assert.ok(!ts.sameTaste({ notes: ['딸기'], lv: { 딸기: 2 } }, { notes: ['딸기'], lv: { 딸기: 3 } }));
+});
+ok('도구 주소: 그대로 돌아오고, 이미 있는 것은 이름과 스펙만 바꾼다', () => {
+  const L = [{ kind: 'basket', name: '플레어58 기본 18g', spec: '58mm', like: 'flat' }, { kind: 'pf', name: '기본 포터필터', like: 'flat' }, { kind: 'pf', name: '새 포터필터', like: 'x' }, { kind: 'basket', name: '좁은 18g', wide: true }, { kind: 'tool', name: '퍽스크린', spec: '0.8mm' }], got = kt.readKit('https://a.b/' + kt.packKit(L));
+  assert.deepEqual(got.map(x => [x.kind, x.name, x.spec, x.wide, x.like]), L.map(x => [x.kind, x.name, x.spec || '', !!x.wide, x.like || ''])); for (const x of ['#gear-', '#gear-x', kt.packKit([]), '#gear-' + btoa('{"k":"z","n":"a"}')]) assert.ok(!kt.readKit(x)); assert.equal(kt.readKit('#bean-x'), null);
+  let i = 0; const uid = () => 'n' + i++, db = { baskets: [{ id: 'convex', name: '가', convex: true }, { id: 'flat', name: '일반 18g', g: 21 }], kit: { pf: [{ id: 'p1', name: '포터필터 1', basketId: 'convex', g: 500 }, { id: 'p2', name: '포터필터 2', basketId: 'flat', g: 510 }], tools: [], cups: [] } };
+  const ids = kt.matchKit(db, got); assert.deepEqual(ids, ['flat', 'p2', 'p1', '', '']); kt.addKit(db, got, ids, uid); assert.deepEqual(db.baskets[1], { id: 'flat', name: '플레어58 기본 18g', g: 21, spec: '58mm' }); assert.deepEqual([db.kit.pf[1].name, db.kit.pf[1].g, db.kit.pf.length, db.baskets[2].convex, db.kit.tools.length], ['기본 포터필터', 510, 2, true, 1]);
+  const again = kt.matchKit(db, got); assert.ok(again.every(Boolean)); kt.addKit(db, got, again, uid); assert.deepEqual([db.baskets.length, db.kit.pf.length, db.kit.tools.length], [3, 2, 1]);
 });
 const { stamp, plain } = await import('../tools/stamp.mjs'), html = (await import('node:fs')).readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 ok('올리는 파일의 이름표가 내용과 맞다 (node tools/stamp.mjs)', () => { assert.equal(stamp(html), html, 'node tools/stamp.mjs를 실행하세요'); assert.ok(!/\?v=|importmap|data-build/.test(plain(html))); });
