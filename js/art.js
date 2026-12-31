@@ -39,6 +39,9 @@ export function traits(b) {
   const g = b && b.name ? foods(usual(b).slice(0, 3)) : []; return g.length ? [...g, ...foods(['커피'])] : foods(['커피']);
 }
 
+// 컵노트 한 마디에 사진 하나. 그림이 없는 말이면 what이 비어 있다
+export const marks = b => cupOf(b).slice(0, 6).map(word => ({ word, ...(([o]) => ({ what: o ? o.what[0] : '', color: o ? o.color : '' }))(foods([word])) }));
+
 const seedOf = s => { let h = 2166136261; for (const c of String(s)) h = Math.imul(h ^ c.codePointAt(0), 16777619); return h >>> 0; };
 const dice = a => () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 const put = (name, x, y, d, a, flip) => { const c = Math.cos(a), s = Math.sin(a); return SHAPES[name][2].map(([u, v, r]) => { const p = (flip ? -u : u) * d, q = v * d; return [x + p * c - q * s, y + p * s + q * c, r * d]; }); };

@@ -500,6 +500,7 @@ ok('남긴 신호를 다시 흘리면 그때와 같은 기록이 나온다', () 
 const art = await import('../js/art.js'), { SHAPES } = await import('../js/shapes.js'), { NAMES } = await import('../js/taste.js'), { Pour } = await import('../js/pour.js'), bns = await import('../js/beans.js'), disk = (await import('node:fs'));
 ok('컵노트마다 그릴 재료가 있고, 재료마다 사진이 있다', () => {
   for (const x of NAMES) assert.ok(art.foods([x]).length, x); const have = disk.readdirSync(new URL('../art/', import.meta.url)).map(f => f.replace('.webp', '')).sort(); assert.deepEqual(have, Object.keys(SHAPES).sort());
+  assert.deepEqual(art.marks({ cup: '딸기, 토마토, 레몬 자스민' }).map(x => [x.word, x.what]), [['딸기', 'strawberry'], ['토마토', ''], ['레몬 자스민', 'lemon']]); assert.deepEqual(art.marks({ cup: '' }), []); // 첫 화면: 향 하나에 사진 하나
   const look = (cup, o = {}) => art.traits({ id: 'a', name: '', cup, ...o }).map(x => x.what[0]).join(' '); assert.equal(look('럼 레이즌, 포도 사탕, 자두, 카카오닙스'), 'raisin barrel grape plum nibs'); assert.equal(look('grapefruit / Pineapple'), 'grapefruit pineapple'); assert.equal(look('유자차, 청포도'), 'yuja blacktea grape'); assert.equal(look('트로피칼 프루트'), 'pineapple');
   assert.equal(look('건과일, 넛맥, 로즈마리, 캐슈넛'), 'fig clove mint almond'); assert.equal(look('포도 젤리, 시럽'), 'grape caramel'); assert.equal(look(''), 'bean'); assert.equal(look('뭔지 모를 맛'), 'bean'); assert.match(look('', { name: '케냐 AA' }), /^currant .*bean$/);
 });

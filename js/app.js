@@ -11,7 +11,7 @@ import { ask, context, parsePasted, embedded, toRecord } from './ai.js';
 import { ASKS, WORDS, encode } from './code.js';
 import { ORIGINS, OTHER, groupBeans, guessOrigin, originOf, readLabel, readBean, sameBean, packBean } from './beans.js';
 import { readKit, matchKit, addKit } from './kit.js';
-import { paint as drawBean } from './art.js';
+import { paint as drawBean, marks } from './art.js';
 import { Pour } from './pour.js';
 import { ageAt, fresh as prime, supply, lose, rush, hurry } from './fresh.js';
 import { SPURT, LV, WHEEL, GOOD, BAD, BAL, bucket, balWord, bodyWord, noteWords, palette, profile, sameTaste, blank } from './taste.js';
@@ -279,18 +279,25 @@ function renderHome() {
   $('view-brew').innerHTML = `<header class="hh"><h1>${n ? '어떤 원두로 내릴까요?' : '원두부터 추가해 주세요'}</h1><div class="lamps" id="lamps"></div>${gone ? '<button class="link" data-act="gone-beans">다 마신 원두</button>' : ''}${n ? '<button class="btn" data-act="add-bean">+ 새 원두</button>' : ''}</header>
   ${ask ? `<div class="due2">${sees(s, 'p') ? spark(s.data, s.endT) : ''}<p>${dayName(s.at) === '오늘' ? '' : '어제 '}${clock(s.at)}에 내린 샷, ${s.draft ? `적던 평가가 있어요</p><a class="btn" href="#shot/${esc(s.id)}">이어 적기</a>` : `맛은 어땠나요?</p><div class="sc" role="group" aria-label="총점">${[1, 2, 3, 4, 5].map(i => `<button type="button" data-act="rate" data-id="${esc(s.id)}" data-v="${i}" aria-label="${i}점">${i}</button>`).join('')}</div>`}</div>` : ''}
   ${n ? `<div class="shelf n${Math.min(n, 5)}">${list.map(b => poster(b, b === cur, n === 1, !!soon && soon.beans.includes(b))).join('')}</div>` : '<div class="acts"><button class="btn main" data-act="add-bean">+ 새 원두</button><a class="btn" href="#plan">원두 없이 내리기</a></div>'}`;
-  if (n) document.querySelector('.shelf').scrollLeft = shelfAt[1]; arts($('view-brew')); lamps();
+  if (n) document.querySelector('.shelf').scrollLeft = shelfAt[1]; lamps();
 }
+// 이름 끝의 가공 방식은 다음 줄에 옅게 적는다
+const PROCESS = /^(.*?\S)\s+((?:(?:더블|풀리|화이트|옐로우?|레드|블랙|카보닉|이스트)\s+)?(?:내추럴|네추럴|워시드|허니|무산소(?:\s?발효)?|애너로빅|아나에어로빅|매서레이션|펄프드\s?내추럴|웻\s?헐드|디카페인|natural|washed|honey|anaerobic))$/i;
+const named = b => { const m = PROCESS.exec(b.name); return m ? `${esc(m[1])} <i>${esc(m[2])}</i>` : esc(b.name); };
+// 봉투에 적힌 향을 작은 사진과 이름으로. 이 원두가 무슨 맛인지 읽지 않아도 보이게. 코치 창에는 사진 파일이 없다
+const hues = b => { const l = marks(b).map(x => x.color).filter(Boolean), n = l.length; return n ? ` style="--hue:linear-gradient(90deg,${l.map((q, i) => `${q} ${i / n * 100}% ${(i + 1) / n * 100}%`).join()})"` : ''; };
+const tasteOf = b => { const l = marks(b); if (embedded()) l.forEach(x => (x.what = '')); return `<ul class="nt">${l.map(x => `<li${x.what ? '' : ' class="bare"'}>${x.what ? `<img src="art/${x.what}.webp" alt="" draggable="false">` : ''}<span>${esc(x.word)}</span></li>`).join('')}</ul>`; };
 // 원두 하나. 어디를 눌러도 그 원두를 내리는 법으로 간다. solo: 하나뿐일 때는 옆으로 넓게
 function poster(b, cur, solo, soon) {
-  const to = cur ? 'class="bag hero" draggable="false" href="#plan"' : `class="bag" draggable="false" data-act="${b.wait ? 'got-bean' : 'use-bean'}" data-id="${esc(b.id)}" href="${b.wait ? '#brew' : '#plan'}"`, from = originOf(b), about = dots([from === OTHER || b.name.includes(from) ? '' : from, b.cup || b.roaster]);
-  const head = (top, sub) => `<div class="nm"><p>${top}</p><h2>${esc(b.name)}</h2><span>${esc(sub)}</span></div>`, go = t => (solo ? `<i class="btn main">${t}</i>` : '');
-  if (b.wait) return `<a ${to} data-wait><div class="pb">${art(b)}</div><div class="in">${head('오는 중', '받으면 눌러서 무게를 재 주세요')}${go('무게 재기')}</div></a>`;
+  const to = (cur ? 'class="bag hero" draggable="false" href="#plan"' : `class="bag" draggable="false" data-act="${b.wait ? 'got-bean' : 'use-bean'}" data-id="${esc(b.id)}" href="${b.wait ? '#brew' : '#plan'}"`) + hues(b), from = originOf(b);
+  const head = top => `<div class="nm"><p>${top}</p><h2>${named(b)}</h2><span>${esc(dots([from === OTHER || b.name.includes(from) ? '' : from, b.level]))}</span></div>${tasteOf(b)}`, go = t => (solo ? `<b class="btn main">${t}</b>` : '');
+  if (b.wait) return `<a ${to} data-wait>${head('오는 중')}<p class="got">받으면 눌러서 무게를 재 주세요</p>${go('무게 재기')}</a>`;
   const su = planOf(b.id), l = beanShots(b.id), s = l[0], show = [refShot(su), ...l].find(x => sees(x, 'p')), r = su.recipe, T = (s && s.taste) || {}, left = stock(b), f = (k, v, u = '', c = '') => `<div${c}><dt>${k}</dt><dd>${v}<small>${u}</small></dd></div>`;
-  return `<a ${to}><div class="pb">${art(b)}</div><div class="in">${head(soon && !cur ? '먼저 마실 원두' : s && real(s) ? `${dayName(s.at)} 내린 원두` : b.example ? '예시 원두' : '새 원두', about)}${life(b, true)}
+  return `<a ${to}>${head(soon && !cur ? '먼저 마실 원두' : s && real(s) ? `${dayName(s.at)} 내린 원두` : b.example ? '예시 원두' : '새 원두')}${life(b, true)}
     <div class="cv">${show ? spark(show.data, show.endT, 'big') : spark(drawn(r), r.total, 'big')}</div>
-    <dl class="facts">${f('분쇄도', esc(su.grind))}${s ? f('지난 샷', T.overall != null ? T.overall : '–', T.overall != null ? '점' : '') : f('물', esc(su.water), '℃')}${left ? f('남은 양', left.cups || n1(left.g), left.cups ? '잔' : 'g', left.cups < 3 ? ' class="low"' : '') : ''}</dl>${go('이 원두로 내리기')}</div></a>`;
+    <dl class="facts">${f('분쇄도', esc(su.grind))}${s ? f('지난 샷', T.overall != null ? T.overall : '–', T.overall != null ? '점' : '') : f('물', esc(su.water), '℃')}${left ? f('남은 양', left.cups || n1(left.g), left.cups ? '잔' : 'g', left.cups < 3 ? ' class="low"' : '') : ''}</dl>${go('이 원두로 내리기')}</a>`;
 }
+document.addEventListener('error', e => { const li = e.target.closest && e.target.closest('.nt li'); if (li) li.classList.add('bare'); }, true); // 사진을 받지 못하면 이름만
 function goneBeans() {
   const cur = db.setup.beanId, l = grouped().done.filter(b => b.id !== cur), f = $('dlg-form'), top = b => Math.max(0, ...beanShots(b.id).map(s => (s.taste && s.taste.overall) || 0));
   f.dataset.kind = 'gone'; f.innerHTML = `<h3>다 마신 원두</h3><div class="gone">${l.map(b => `<button type="button" class="bn" data-act="bean-menu" data-id="${esc(b.id)}">${art(b, true)}<span class="t"><b>${esc(b.name)}</b><small>${esc(b.roaster || '')}</small></span><small>${top(b) ? `최고 ${top(b)}점` : ''}</small></button>`).join('')}</div><div class="acts2"><button type="button" class="btn" data-act="close">닫기</button></div>`;
