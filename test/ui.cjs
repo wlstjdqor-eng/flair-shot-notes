@@ -120,7 +120,12 @@ const coach = async () => {
   // 도징을 직접 고친 뒤 취소하면 도징은 남고 물 온도만 돌아온다
   await p.fill('#s-dose', '18.4'); await p.press('#s-dose', 'Tab'); await p.click('[data-act=drop-change]'); await val('#s-water', '94', '취소'); await val('#s-dose', '18.4', '취소');
   // 대화를 지워도 내역에서 다시 고를 수 있다
-  await p.evaluate(() => { location.hash = '#coach'; }); await p.click('[data-act=clear-chat]'); await p.evaluate(() => { location.hash = '#plan'; }); await p.click('[data-act=advice]'); await p.waitForSelector('.adv'); await p.click('.adv summary'); await p.screenshot({ path: `${out}/a2-list.png` });
+  await p.evaluate(() => { location.hash = '#coach'; }); await p.click('[data-act=clear-chat]'); await p.evaluate(() => { location.hash = '#plan'; }); await p.click('[data-act=advice]'); await p.waitForSelector('.adv'); await p.screenshot({ path: `${out}/a2-list.png` });
+  // 긴 조언도 옆으로 밀지 않고 읽히고, 닫기는 늘 보인다
+  const side = () => p.evaluate(() => { const d = document.getElementById('dlg'), x = d.querySelector('.shut').getBoundingClientRect(), r = d.getBoundingClientRect(); return [d.scrollWidth - d.clientWidth, x.top >= r.top && x.right <= r.right + 1 && x.bottom <= innerHeight]; });
+  for (const w of [1194, 390]) { await p.setViewportSize({ width: w, height: 745 }); const l = await side(); await p.click('.adv [data-act=read-advice]'); await p.evaluate(() => { document.querySelector('.read p:not(.mute,.tip)').textContent = '물 온도를 올리면 신맛이 줄어요. '.repeat(90) + 'x'.repeat(200); document.getElementById('dlg').scrollTop = 9999; }); const r = await side(); if (l[0] > 0 || r[0] > 0 || !l[1] || !r[1]) errs.push(`조언 읽기 ${w} ${JSON.stringify([l, r])}`); await p.click('#dlg [data-act=advice]'); await p.waitForSelector('.adv'); }
+  await p.setViewportSize({ width: 1194, height: 760 }); await p.click('.adv [data-act=read-advice]'); await p.click('.shut'); if (await p.evaluate(() => document.getElementById('dlg').open)) errs.push('조언이 안 닫힘');
+  await p.click('[data-act=advice]'); await p.mouse.click(20, 400); if (await p.evaluate(() => document.getElementById('dlg').open)) errs.push('바깥을 눌러도 안 닫힘'); await p.click('[data-act=advice]'); await p.waitForSelector('.adv');
   await p.click('.adv [data-act=set-advice]'); await p.waitForSelector('.changed'); await val('#s-water', '96', '내역에서 적용'); await val('#s-dose', '18', '내역에서 적용'); if (await p.evaluate(() => document.getElementById('dlg').open)) errs.push('창이 안 닫힘');
   await p.click('[data-act=advice]'); console.log('내역 버튼:', await p.textContent('.adv .btn')); await p.click('.adv [data-act=drop-advice]'); await val('#s-water', '94', '내역에서 취소'); await p.click('#dlg [data-act=close]');
   // 받은 피드백은 대화를 지워도 기록에 남아 있다
@@ -342,4 +347,22 @@ const kit = async () => {
   await p.goto(url + '#plan'); await p.reload(); await p.waitForSelector('#s-basketId'); is('추출에서 고른다', await p.locator('#s-basketId option').allTextContents(), ['아이카페 가변직경 18g', '플레어58 기본 18g']); await b.close(); srv.close(); done(errs);
 };
 const done = errs => { console.log(errs.length ? '오류:\n' + errs.join('\n') : '화면 오류 없음'); process.exitCode = errs.length ? 1 : 0; };
-({ flow, layout, device, coach, backup, cups, manage, hand, safe, beans, bag, kit })[process.argv[3]]().catch(e => { console.error(e); process.exit(1); });
+// 추출이 끝난 뒤 남은 물을 빼려고 다시 누르는 것. 맛 평가에 머물고, 다음 샷은 준비하면 다시 적는다
+const purge = async () => {
+  const { url, b, errs, srv } = await boot(), p = await b.newPage({ viewport: { width: 1194, height: 760 } }); p.on('pageerror', e => errs.push(e.stack));
+  await p.addInitScript(fake); await p.goto(url); for (let i = 0; i < 2; i++) { await p.click('[data-act=connect]'); await p.waitForTimeout(400); } await p.evaluate(() => { window.__shot.em = true; });
+  const set = (g, ms) => p.evaluate(x => (window.__shot.base = x), g).then(() => p.waitForTimeout(ms)), press = async (bar, ms = 3000) => { await p.evaluate(x => (window.__shot.p = x), bar); await p.waitForTimeout(ms); await p.evaluate(() => (window.__shot.p = 0)); await p.waitForTimeout(700); }, count = () => p.evaluate(() => JSON.parse(localStorage.getItem('flair-shot-notes-1')).shots.filter(s => !s.example).length), where = () => p.evaluate(() => location.hash);
+  await p.click('.hero'); await p.click('[data-act=go]'); await p.click('[data-act=seq-skip]'); await p.waitForTimeout(150); await p.click('[data-act=seq-skip]'); await set(160, 1900);
+  await p.evaluate(() => (window.__shot.on = performance.now())); await p.waitForFunction(() => location.hash.startsWith('#shot/'), null, { timeout: 45000 }); const at = await where(); await p.evaluate(() => { window.__shot.on = 0; window.__shot.w = 0; window.__shot.p = window.__shot.f = 0; }); await set(0, 1200);
+  await press(5); if ((await where()) !== at || await count() !== 1) errs.push('물을 빼는데 화면이 바뀜 ' + await where());
+  // 평가를 저장하고 첫 화면으로 간 뒤에 빼도, 받는 그릇이 저울에 있어도 마찬가지다
+  await p.click('[data-taste=overall][data-v="4"]'); await p.click('[data-act=keep-taste]'); await p.click('#nav-brew'); await p.waitForTimeout(300); await set(90, 1500); await p.evaluate(() => { window.__shot.p = 4; }); await set(125, 3000); await p.evaluate(() => (window.__shot.p = 0)); await p.waitForTimeout(700);
+  if (!/^(#brew)?$/.test(await where()) || await count() !== 1) errs.push('첫 화면에서 물을 뺄 때 ' + await where()); await set(0, 5000);
+  await p.reload(); await p.waitForTimeout(500); if (await p.evaluate(() => JSON.parse(localStorage.getItem('flair-shot-notes-1')).setup.dose) !== 18) errs.push('빼낸 물을 원두로 셈');
+  console.log('물 빼기:', at === await where() ? '' : await where(), await count());
+  // 추출 화면으로 가면 다시 압력을 따라간다
+  await p.evaluate(() => navigator.bluetooth.requestDevice); await p.click('[data-act=connect]').catch(() => {}); await p.waitForTimeout(500); await p.evaluate(() => { window.__shot.em = true; }); await p.evaluate(() => { location.hash = '#go'; }); await p.waitForTimeout(1500); await p.evaluate(() => (window.__shot.p = 4)); await p.waitForTimeout(2500); const t = await p.evaluate(() => parseFloat(document.getElementById('n-t').textContent)); if (!(t > 1)) errs.push('다음 샷이 시작되지 않음 ' + t);
+  await b.close(); srv.close(); done(errs);
+};
+
+({ purge, flow, layout, device, coach, backup, cups, manage, hand, safe, beans, bag, kit })[process.argv[3]]().catch(e => { console.error(e); process.exit(1); });

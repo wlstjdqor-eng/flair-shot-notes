@@ -118,7 +118,8 @@ export class Recorder {
     const e = t - this.t0, w = this.put(e, s), got = this.had, up = this.gone != null; // got: 지금까지 받은 양. 저울 신호가 잠깐 끊겨도 안다
     if (this.mode === 'settle') {
       if (up) return 'done';
-      if (!this.manual && s.p != null && s.p >= this.base + 1.5) { this.mode = 'run'; this.fell = this.off = this.endT = null; return 'more'; }
+      // 받을 만큼 받은 뒤에 다시 누르는 것은 남은 물을 빼는 것이다
+      if (!this.manual && s.p != null && s.p >= this.base + 1.5 && !(got >= goal * 0.9)) { this.mode = 'run'; this.fell = this.off = this.endT = null; return 'more'; }
       const d = this.data, back = d.w[Math.max(0, d.t.findIndex(x => x >= e - 1))], drips = w != null && back != null && w - back > 0.2;
       return t >= this.until && (!drips && !this.jump || t >= this.until + 4) ? 'done' : null; // 아직 떨어지거나 컵을 잡고 있으면 조금 더 기다린다
     }

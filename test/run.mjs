@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { parseScale, parseEM, CMD, hex, withSum, Gear, SCALE, EM } from '../js/ble.js';
 import { RECIPES, simShot, analyze, advise, guideP } from '../js/coach.js';
+import * as ft from '../js/fit.js';
 import { trial } from './shots.mjs';
 let n = 0; const ok = (name, f) => { const r = f(); n++; console.log('ok', name); return r; };
 
@@ -62,7 +63,19 @@ ok('원두를 바꾸면 그 원두로 내리던 값이 나오고, 돌아오면 �
 });
 ok('처음 내리는 원두는 최근에 맛있던 샷과 로스팅에서 어림한다', () => {
   const d = shelf(); assert.deepEqual(['c', 'd'].map(id => { const x = pl.planFor(d, id); return [x.grind, x.water, x.dose]; }), [[4.4, 96, 18], [5, 88, 18]]); assert.equal(pl.startGrind(d, { beanId: 'a', basketId: 'convex', grinderId: 'domus' }), 5); assert.equal(pl.startGrind(d, { beanId: 'c', basketId: 'flat', grinderId: 'c40' }), 9);
-  d.setup.recipe = { ...RECIPES[1], piT: 14 }; assert.deepEqual(pl.planFor(d, 'c').recipe, RECIPES[1]); d.setup.recipe = { id: 'x', piT: 3 }; assert.deepEqual(pl.planFor(d, 'c').recipe, RECIPES[0]);
+  const c = pl.planFor(d, 'c'), k = pl.planFor(d, 'd'); assert.deepEqual([c.preheat, c.recipe.piT, c.recipe.yield, c.recipe.endP], [3, 10, 45, 6]); assert.deepEqual([k.preheat, k.recipe.piT, k.recipe.yield, k.recipe.endP], [1, 5, 36, 5]);
+});
+ok('가공 방식에 따라 시작값이 달라지고, 내리기 전에는 원두 정보를 따라간다', () => {
+  const f = (name, level = '중약배전') => ft.fit({ name, level }); assert.deepEqual(['첼베사 워시드', '알로 내추럴', '알로 무산소 내추럴', '블렌드'].map(n => { const x = f(n); return [x.label, x.water, x.recipe.endP]; }), [['중약배전 · 워시드', 94, 6], ['중약배전 · 내추럴', 93, 5], ['중약배전 · 무산소', 92, 4.5], ['중약배전', 94, 6]]);
+  assert.equal(ft.fit(null).recipe.yield, 42);
+  const d = shelf(); d.beans.push({ id: 'e', name: '알로 무산소', level: '중약배전' }); assert.equal(pl.planFor(d, 'e').grind, 4.8); // 맛있던 4.6보다 한 단계 굵게
+  pl.pick(d, 'e'); assert.ok(pl.untouched(d, d.setup)); d.setup.water = 95; assert.ok(!pl.untouched(d, d.setup)); assert.ok(pl.fits(d, pl.toFit(d, d.setup)));
+  // 내려 본 원두는 물과 곡선만 맞추고 분쇄도는 둔다
+  pl.pick(d, 'b'); const g = d.setup.grind; pl.toFit(d, d.setup); assert.deepEqual([d.setup.grind, d.setup.water, d.setup.recipe.id], [g, 92, 'fit']); assert.ok(!pl.untouched(d, d.setup));
+});
+ok('예전에 어림해 둔 시작값은 한 번만 옮기고, 직접 고친 것은 둔다', () => {
+  const d = shelf(), old = (id, water) => ({ ...d.setup, beanId: id, water, changed: null, recipe: { ...RECIPES[0] } }); d.settings = {}; d.plans = { c: old('c', 96), d: old('d', 91) }; const mine = JSON.stringify(d.setup);
+  assert.ok(pl.refit(d)); assert.deepEqual([d.plans.c.recipe.id, d.plans.c.recipe.piT, d.plans.d.recipe.id, d.plans.d.water], ['fit', 10, 'base', 91]); assert.equal(JSON.stringify(d.setup), mine); assert.ok(!pl.refit(d));
 });
 ok('지난 샷의 맛에서 배운 한 가지가 다음 샷에 들어가고, 맛을 고쳐 적으면 따라 바뀐다', () => {
   const d = shelf(); pl.pick(d, 'b'); const su = d.setup, T = d.shots[1].taste; assert.deepEqual([su.water, su.changed.auto, su.changed.detail, pl.holds(su)], [94, true, '92℃ → 94℃', true]); assert.equal(pl.learn(d, su), false);
