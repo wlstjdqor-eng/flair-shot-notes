@@ -784,7 +784,7 @@ function editBean(id, fill) {
   const alone = fill && !embedded() && !db.beans.some(x => !x.example) && !db.shots.some(real);
   pictured('bean', b, `<h3>${old ? '원두 수정' : '원두 추가'}</h3>${alone ? '<p class="tip lone">이 창에는 지난 기록이 없어요. 앱을 쓰던 Safari에 이 주소를 붙여 넣어 열어 주세요. <button type="button" class="link" data-act="copy-bean">주소 복사</button></p>' : ''}<label>원두 이름<input id="b-name" required autocomplete="off" value="${esc(b.name)}"${old ? '' : ' placeholder="[로스터리] 원두 이름"'}></label><p class="tip" id="b-read"></p>
     <div class="two">${roastField(b.roast)}${left ? level : sizeField(b.size)}</div>${old ? '' : fill && fill.sizes.length ? sizeChips(fill.sizes.length > 1 ? fill.sizes : []) : SIZES}
-    ${left ? `<div class="two">${sizeField(b.size)}<label>남은 양 (g)<input id="b-left" type="number" inputmode="decimal" step="any" value="${left.g}"></label></div>${cup}` : `<div class="two">${level}${cup}</div>`}
+    ${left ? `<div class="two">${sizeField(b.size)}<label>남은 양 (g)<input id="b-left" type="number" inputmode="decimal" step="any" value="${left.g}"></label></div>${cup}` : fill && b.cup ? `${level}${cup}` : `<div class="two">${level}${cup}</div>`}
     ${old || fill ? where : `<details><summary>더 적기</summary><div class="deep">${where}</div></details>`}
     <div class="acts2"><button class="btn main" type="submit">저장</button><button class="btn" type="button" data-act="close">취소</button>${old ? '<button class="btn danger" type="button" data-act="del-bean">삭제</button>' : ''}</div>`);
   // 붙여 넣은 상품명에서 무엇을 읽었는지 바로 보여 준다
@@ -811,7 +811,7 @@ function offerKit(list) {
   kit(); goods = { list, ids: matchKit(db, list) }; const have = x => (x.kind === 'basket' ? myBaskets() : x.kind === 'pf' ? kit().pf : []).map(o => [o.id, `지금의 ${o.name}`]);
   $('dlg-form').dataset.kind = 'goods';
   $('dlg-form').innerHTML = `<h3>도구 ${list.length}개를 등록할까요?</h3><div class="goods">${list.map((x, i) => `<div><b>${esc(x.name)}</b><span>${esc(x.spec)}</span>${have(x).length ? `<select data-good="${i}" aria-label="${esc(x.name)} 등록할 곳">${opts([['', '새로 추가'], ...have(x)], goods.ids[i])}</select>` : ''}</div>`).join('')}</div><div class="acts2"><button class="btn main" type="submit" autofocus>등록</button><button class="btn" type="button" data-act="close">취소</button></div>`;
-  $('dlg').classList.add('wide'); $('dlg').showModal();
+  $('dlg').classList.add('wide'); $('dlg').showModal(); $('dlg').scrollTop = 0;
 }
 function takeKit() {
   const { list, ids } = goods, was = JSON.stringify([db.baskets, db.kit]); for (const el of $('dlg-form').querySelectorAll('[data-good]')) ids[+el.dataset.good] = el.value;

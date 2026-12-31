@@ -87,7 +87,7 @@ export async function paint(el, b, few = false) {
     g.save(); g.beginPath(); g.rect(0, top, w, deep); g.clip(); g.globalAlpha = 0.34; g.translate(0, top * 2); g.scale(1, -1); g.drawImage(c, 0, Math.round((top - deep) * x), c.width, Math.round(deep * x), 0, top - deep, w, deep); g.restore();
     const f = g.createLinearGradient(0, top, 0, h); f.addColorStop(0, '#06060700'); f.addColorStop(1, '#060607'); g.fillStyle = f; g.fillRect(0, top, w, deep);
     const u = g.createLinearGradient(0, top - 26, 0, top); u.addColorStop(0, '#06060700'); u.addColorStop(1, '#060607b3'); g.fillStyle = u; g.fillRect(0, top - 26, w, 26);
-    const l = g.createLinearGradient(0, 0, w, 0); l.addColorStop(0, '#ffffff14'); l.addColorStop(0.42, '#ffffffd0'); l.addColorStop(1, '#ffffff1f'); g.fillStyle = l; g.fillRect(0, top - 0.75, w, 1.5);
+    const l = g.createLinearGradient(0, 0, w, 0); l.addColorStop(0, '#ffffff0a'); l.addColorStop(0.42, '#ffffff5c'); l.addColorStop(1, '#ffffff0f'); g.fillStyle = l; g.fillRect(0, top - 0.75, w, 1.5);
   }
   if (!few) { const s = Math.round(Math.min(26, Math.max(16, Math.min(w, h) * 0.085))); [...new Set(traits(b).map(o => o.color))].slice(0, 5).forEach((q, i) => { g.fillStyle = q; if (h >= w) g.fillRect(0, i * s, s, s); else g.fillRect(i * s, 0, s, s); }); } // 컵노트의 색
   done.set(key, c); let px = 0; for (const [n, v] of [...done].reverse()) { px += v.width * v.height; if (px > 9e6 && n !== key) { done.delete(n); v.width = 0; } } // 아이패드 Safari는 캔버스에 쓸 수 있는 메모리가 적다
