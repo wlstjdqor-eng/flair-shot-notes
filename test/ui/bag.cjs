@@ -85,7 +85,7 @@ module.exports = async () => {
       const x = document.querySelector('[data-wait]');
       return [x.querySelector('.cn').textContent, x.style.getPropertyValue('--hue').split('%,').length, x.querySelector('.facts').textContent];
     }),
-    ['럼 레이즌, 포도 사탕, 자두, 카카오닙스', 5, '주문한 양200g한 잔1,780원'],
+    ['럼 레이즌, 포도 사탕, 자두, 카카오닙스', 5, '주문한 양200g한 잔1,880원'],
   );
   await pic('wait');
   await p.click('[data-wait]');
@@ -150,7 +150,7 @@ module.exports = async () => {
       (await p.textContent('.ph p')).trim(),
       await saved('[d.beans[0].wait === undefined, d.beans[0].size, d.beans[0].roast, d.setup.beanId === d.beans[0].id]'),
     ],
-    [X.name, `${X.roaster} · 로스팅 4일째 · 8일 뒤 적기 · 11잔 남음 · ${X.cup}`, [true, 198.6, day(4), true]],
+    [X.name, `${X.roaster} · 로스팅 4일째 · 8일 뒤 적기 · 10잔 남음 · ${X.cup}`, [true, 198.6, day(4), true]],
   );
   await drawn('#view-plan canvas');
   await pic('plan');

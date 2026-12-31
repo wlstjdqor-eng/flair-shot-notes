@@ -54,16 +54,16 @@ ok('처음 내리는 원두는 최근에 맛있던 샷과 로스팅에서 어림
       return [x.grind, x.water, x.dose];
     }),
     [
-      [4.4, 96, 18],
-      [5, 88, 18],
+      [4.4, 96, 19],
+      [5, 88, 17],
     ],
   );
   assert.equal(pl.startGrind(d, { beanId: 'a', basketId: 'convex', grinderId: 'domus' }), 5);
   assert.equal(pl.startGrind(d, { beanId: 'c', basketId: 'flat', grinderId: 'c40' }), 9);
   const c = pl.planFor(d, 'c'),
     k = pl.planFor(d, 'd');
-  assert.deepEqual([c.preheat, c.recipe.piT, c.recipe.yield, c.recipe.endP], [3, 10, 45, 6]);
-  assert.deepEqual([k.preheat, k.recipe.piT, k.recipe.yield, k.recipe.endP], [1, 5, 36, 5]);
+  assert.deepEqual([c.preheat, c.recipe.piT, c.recipe.yield, c.recipe.endP], [3, 10, 48, 6]);
+  assert.deepEqual([k.preheat, k.recipe.piT, k.recipe.yield, k.recipe.endP], [1, 5, 34, 5]);
 });
 ok('가공 방식에 따라 시작값이 달라지고, 내리기 전에는 원두 정보를 따라간다', () => {
   const f = (name, level = '중약배전') => ft.fit({ name, level });
@@ -104,6 +104,42 @@ ok('예전에 어림해 둔 시작값은 한 번만 옮기고, 직접 고친 것
   assert.ok(pl.refit(d));
   assert.deepEqual([d.plans.c.recipe.id, d.plans.c.recipe.piT, d.plans.d.recipe.id, d.plans.d.water], ['fit', 10, 'base', 91]);
   assert.equal(JSON.stringify(d.setup), mine);
+  assert.equal(d.plans.c.dose, 19);
+  assert.ok(!pl.refit(d));
+});
+ok('원두 양은 배전도를 따르고, 내려 본 원두와 직접 고친 양은 그대로 둔다', () => {
+  assert.deepEqual(
+    [...ft.LEVELS, ''].map(level => ft.fit({ level }).dose),
+    [19, 18.5, 18, 17.5, 17, 18],
+  );
+  const d = shelf();
+  pl.pick(d, 'b');
+  assert.equal(pl.toFit(d, d.setup).dose, 18);
+  // 원두를 잰 뒤에는 목표만 바뀐다
+  pl.pick(d, 'c');
+  Object.assign(d.setup, { dose: 18.2, aim: 18 });
+  assert.ok(!pl.fits(d, d.setup));
+  pl.toFit(d, d.setup);
+  assert.deepEqual([d.setup.dose, d.setup.aim, pl.fits(d, d.setup)], [18.2, 19, true]);
+  // 모두 18g이던 때의 시작값만 옮긴다
+  const was = (id, dose) => ({
+    ...d.setup,
+    beanId: id,
+    aim: undefined,
+    dose,
+    grind: pl.startGrind(d, { ...d.setup, beanId: id }),
+    ...(({ water, preheat, recipe }) => ({ water, preheat, recipe }))(
+      ft.fit(
+        d.beans.find(b => b.id === id),
+        dose,
+      ),
+    ),
+  });
+  d.settings = { fit: 1 };
+  d.setup = was('c', 18);
+  d.plans = { d: was('d', 17.6), b: was('b', 18) };
+  assert.ok(pl.refit(d));
+  assert.deepEqual([d.setup.dose, d.setup.recipe.yield, d.plans.d.dose, d.plans.b.dose], [19, 48, 17.6, 18]);
   assert.ok(!pl.refit(d));
 });
 ok('지난 샷의 맛에서 배운 한 가지가 다음 샷에 들어가고, 맛을 고쳐 적으면 따라 바뀐다', () => {

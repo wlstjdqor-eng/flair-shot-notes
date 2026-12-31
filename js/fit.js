@@ -10,6 +10,10 @@ const BASE = [
   [90, 2, 2, 6, 4, 5, 26],
   [88, 1, 2, 5, 4, 5, 25],
 ];
+// 배전도마다 담는 양 g. 약하게 볶을수록 단단하고 무거워 같은 무게라도 부피가 작다. 퍽 높이가 비슷해지게 18g 바스켓을 기준으로 어림한 값이다
+const DOSE = [19, 18.5, 18, 17.5, 17];
+// 배전도를 적지 않은 원두는 바스켓에 적힌 대로 18g
+export const doseOf = b => DOSE[LEVELS.indexOf((b || {}).level)] ?? 18;
 export const levelOf = b => {
   const i = LEVELS.indexOf((b || {}).level);
   return i < 0 ? 1 : i;
@@ -28,13 +32,18 @@ export const processOf = b => {
 // 가공 때문에 분쇄도를 몇 단계 굵게 잡는지
 export const loosen = b => +(processOf(b) === '무산소');
 
-export function fit(b, dose = 18) {
+export function fit(b, dose = doseOf(b)) {
   const i = levelOf(b),
     kind = processOf(b),
     [w, preheat, ratio, piT, ramp, end, total] = BASE[i],
     cool = { 내추럴: 1, 무산소: 2 }[kind] || 0,
     endP = Math.min(end, { 내추럴: 5, 무산소: 4.5 }[kind] || 9);
   const why = {
+    dose: !LEVELS.includes((b || {}).level)
+      ? '바스켓에 적힌 양'
+      : ['단단하고 부피가 작아 넉넉히', '부피가 조금 작아 약간 넉넉히', '바스켓에 적힌 양', '부피가 조금 커서 약간 적게', '부풀어 부피가 커서 적게'][
+          i
+        ],
     grind: loosen(b)
       ? '무산소는 맛이 빨리 우러나 조금 굵게'
       : ['단단한 원두라 곱게', '맛있던 샷에 가까운 눈금', '중약배전보다 조금 굵게', '잘 우러나 굵게', '잘 우러나 굵게'][i],
@@ -52,6 +61,7 @@ export function fit(b, dose = 18) {
   };
   return {
     label: [LEVELS[i], kind].filter(Boolean).join(' · '),
+    dose,
     water: w - cool,
     preheat,
     why,

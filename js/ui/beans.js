@@ -5,6 +5,7 @@ import { aimed } from '../coach.js';
 import { embedded } from '../ai.js';
 import { OTHER, readLabel, readBean, guessOrigin, ORIGINS, sameBean } from '../beans.js';
 import { cost, won, bills } from '../cost.js';
+import { doseOf } from '../fit.js';
 import { Pour } from '../pour.js';
 import { matchKit, addKit } from '../kit.js';
 import { S } from './state.js';
@@ -181,7 +182,7 @@ export function billed() {
     label = b.bought || b.size;
   const c = cost(
     { price: typedWon(), size: (bag && S.pour && S.pour.g && !S.typedG && label) || grams('b-size') },
-    aimed(planOf(by(db.beans, b.id) ? b.id : db.setup.beanId)),
+    by(db.beans, b.id) ? aimed(planOf(b.id)) : doseOf({ level: $('b-level') && $('b-level').value }),
   );
   if (!c) return void (el.textContent = '');
   const me = { ...b, name: $('b-name') ? readLabel($('b-name').value).name : b.name, price: more ? b.price : null },

@@ -2,7 +2,7 @@
 // 지금 고른 원두의 것은 db.setup, 나머지는 db.plans[원두 id]에 둔다. 정해 둔 것이 없으면 마지막으로 내린 샷에서, 처음이면 어림해서 만든다.
 import { advise, aimed } from './coach.js';
 import { fresh as prime, regrind } from './fresh.js';
-import { fit, levelOf, loosen, LEVELS } from './fit.js';
+import { doseOf, fit, levelOf, loosen, LEVELS } from './fit.js';
 
 const by = (list, id) => (list || []).find(x => x.id === id),
   byNew = (a, b) => b.at - a.at,
@@ -50,37 +50,47 @@ export function fromShot(s) {
   return { ...su, dose: aimed(s.setup), recipe: { ...s.recipe }, changed: null };
 }
 // 이 원두의 특성에 맞춘 값(fit.js)
-export const fitOf = (db, su) => fit(by(db.beans, su.beanId), aimed(su));
-// 원두에 맞춘 값으로 바꾼다. 내려 본 원두의 분쇄도는 지난 샷의 것을 그대로 둔다
+export const fitOf = (db, su, dose = lastOf(db, su) ? aimed(su) : doseOf(by(db.beans, su.beanId))) => fit(by(db.beans, su.beanId), dose);
+// 원두에 맞춘 값으로 바꾼다. 내려 본 원두의 도징과 분쇄도는 서로 맞춰 둔 것이라 그대로 둔다
 export function toFit(db, su) {
   const f = fitOf(db, su);
   Object.assign(su, { water: f.water, preheat: f.preheat, recipe: { ...f.recipe }, changed: null });
-  if (!lastOf(db, su)) su.grind = startGrind(db, su);
+  if (!lastOf(db, su)) {
+    put(su, '', 'dose', f.dose);
+    su.grind = startGrind(db, su);
+  }
   return su;
 }
 const alike = (a, b) => Object.keys(b).every(k => typeof b[k] !== 'number' || a[k] === b[k]);
-export function fits(db, su) {
-  const f = fitOf(db, su);
-  return su.water === f.water && su.preheat === f.preheat && alike(su.recipe, f.recipe) && (!!lastOf(db, su) || su.grind === startGrind(db, su));
+export function fits(db, su, dose) {
+  const f = fitOf(db, su, dose);
+  return (
+    aimed(su) === f.dose &&
+    su.water === f.water &&
+    su.preheat === f.preheat &&
+    alike(su.recipe, f.recipe) &&
+    (!!lastOf(db, su) || su.grind === startGrind(db, su))
+  );
 }
 const unbrewed = (db, id) => !!by(db.beans, id) && !db.shots.some(s => s.setup.beanId === id && !s.demo);
 // 아직 내리지 않았고 손대지도 않은 원두인지. 원두 정보를 고치면 시작값도 따라 바꾼다
 export const untouched = (db, su) => unbrewed(db, su.beanId) && !su.changed && fits(db, su);
-// 시작값이 물과 분쇄도뿐이던 때에 정해 둔 것을 한 번 옮긴다. 직접 고친 것은 두고, 바뀌었으면 true
+// 예전 시작값으로 정해 둔 것을 한 번 옮긴다. 처음에는 물과 분쇄도뿐이었고, 그다음에는 도징이 모두 18g이었다. 직접 고친 것은 두고, 바뀌었으면 true
 export function refit(db) {
-  if (db.settings.fit) return false;
-  db.settings.fit = 1;
+  const v = db.settings.fit || 0;
+  if (v >= 2) return false;
+  db.settings.fit = 2;
   for (const su of [db.setup, ...Object.values(db.plans || {})]) {
-    const old = by(db.recipes, su.recipe.id);
-    if (unbrewed(db, su.beanId) && !su.changed && old && alike(su.recipe, old) && su.water === [96, 94, 92, 90, 88][level(db, su.beanId)])
-      toFit(db, su);
+    if (!unbrewed(db, su.beanId) || su.changed || aimed(su) !== 18) continue;
+    const old = !v && by(db.recipes, su.recipe.id);
+    if (fits(db, su, 18) || (old && alike(su.recipe, old) && su.water === [96, 94, 92, 90, 88][level(db, su.beanId)])) toFit(db, su);
   }
   return true;
 }
-// 처음 내리는 원두. 도구와 도징은 쓰던 대로, 나머지는 원두에 맞춘다
+// 처음 내리는 원두. 도구는 쓰던 대로, 나머지는 원두에 맞춘다
 function fresh(db, id) {
   const now = db.setup,
-    su = { beanId: id, basketId: now.basketId, grinderId: now.grinderId, dose: aimed(now), paper: !!now.paper };
+    su = { beanId: id, basketId: now.basketId, grinderId: now.grinderId, paper: !!now.paper };
   return toFit(db, su);
 }
 // 지금 고르지 않은 원두의 내리는 법. 돌려준 것을 고쳐도 저장된 것은 바뀌지 않는다

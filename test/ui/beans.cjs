@@ -53,7 +53,7 @@ module.exports = async () => {
     '딸기, 자두',
     true,
   ]);
-  is('내리는 법 위의 원두', await head(), '커넥츠커피 · 로스팅 14일째 · 음용 적기 · 11잔 남음 · 딸기, 자두');
+  is('내리는 법 위의 원두', await head(), '커넥츠커피 · 로스팅 14일째 · 음용 적기 · 10잔 남음 · 딸기, 자두');
   // 이 원두로 두 샷을 내렸다
   await p.evaluate(async D => {
     const st = await import('./js/store.js'),
@@ -254,7 +254,7 @@ module.exports = async () => {
       await closed(p);
       return t;
     };
-  is('남은 양', [await cups(), await p.locator('.hero .life').count(), await bar()], ['9', 1, '163.6g 남음']);
+  is('남은 양', [await cups(), await p.locator('.hero .life').count(), await bar()], ['8', 1, '163.6g 남음']);
   const kill = async id => {
     await p.evaluate(id => {
       location.hash = '#shot/' + id;
@@ -360,7 +360,7 @@ module.exports = async () => {
   await p.fill('#b-name', '[프릳츠] 케냐 키암부 AA 약배전');
   await p.click('[data-size="200"]');
   await p.fill('#b-price', '19000');
-  is('다른 곳과 견주기', await p.textContent('#b-bill'), '한 잔 1,710원 · 100g 9,500원 · 커넥츠커피보다 1,500원 낮음');
+  is('다른 곳과 견주기', await p.textContent('#b-bill'), '한 잔 1,810원 · 100g 9,500원 · 커넥츠커피보다 1,500원 낮음');
   await p.click('#dlg [data-act=close]');
   await p.click('.hero');
   await plan();

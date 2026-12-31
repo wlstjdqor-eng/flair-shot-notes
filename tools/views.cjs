@@ -20,6 +20,12 @@ const day = 864e5,
     Object.assign(d.beans[1], { wait: true, size: 200, price: 21000 });
     d.shots = d.shots.filter(s => s.setup.beanId !== d.beans[1].id);
   },
+  first = d => {
+    const b = d.beans.find(b => b.id === d.setup.beanId);
+    b.level = '약배전';
+    d.shots = d.shots.filter(s => s.setup.beanId !== b.id);
+    d.setup = { ...d.setup, dose: 18, water: 96, changed: null, recipe: { ...d.recipes[0] } };
+  },
   priced = d => d.beans.forEach((b, i) => Object.assign(b, { size: 200, price: 18000 + i * 3000 }));
 
 module.exports = {
@@ -46,6 +52,9 @@ module.exports = {
   planold: ['#plan', d => (d.beans[0].roast = new Date(Date.now() - 41 * day).toISOString().slice(0, 10))],
   planother: ['#brew', '.shelf [data-act=use-bean] >> nth=1'],
   plannew: ['#brew', d => (d.shots = d.shots.filter(s => s.setup.beanId !== d.beans[0].id))],
+  planfirst: ['#plan', first, '[data-act=to-fit]'],
+  why: ['#plan', MORE, '[data-act=why]'],
+  whyfirst: ['#plan', first, MORE, '[data-act=why]'],
   menu: ['#plan', MENU],
   menuprice: ['#plan', priced, MENU],
   edit: ['#plan', MENU, '[data-act=edit-bean]'],

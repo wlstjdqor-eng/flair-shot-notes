@@ -638,7 +638,7 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('input', e => {
   if (e.target.id === 'b-size') S.typedG = true;
-  if (['b-size', 'b-price', 'b-name'].includes(e.target.id)) billed();
+  if (['b-size', 'b-price', 'b-name', 'b-level'].includes(e.target.id)) billed();
 });
 document.addEventListener('change', e => {
   const el = e.target,

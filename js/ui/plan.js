@@ -190,7 +190,7 @@ export function openWhy() {
   pop(
     'fit',
     `${bar(s ? '이 원두의 기준값' : '이 원두의 시작값', esc(f.label))}
-    <dl class="why">${row('분쇄도', grind, '', s ? '내린 샷의 맛으로 맞춘 값' : f.why.grind)}${row('물', f.water, '℃', `예열 ${f.preheat}단계 · ${f.why.water}`)}${row('추출', r.yield, 'g', `원두의 ${n1(r.yield / aimed(su))}배 · ${f.why.yield}`)}${row('적시기', r.piT, '초', `${r.piP}바 · ${f.why.pi}`)}${row('압력', r.holdP === r.endP ? r.holdP : `${r.holdP}→${r.endP}`, '바', f.why.hold)}</dl>
+    <dl class="why">${row('원두', f.dose, 'g', s ? '이 원두에 담던 양' : f.why.dose)}${row('분쇄도', grind, '', s ? '내린 샷의 맛으로 맞춘 값' : f.why.grind)}${row('물', f.water, '℃', `예열 ${f.preheat}단계 · ${f.why.water}`)}${row('추출', r.yield, 'g', `원두의 ${n1(r.yield / f.dose)}배 · ${f.why.yield}`)}${row('적시기', r.piT, '초', `${r.piP}바 · ${f.why.pi}`)}${row('압력', r.holdP === r.endP ? r.holdP : `${r.holdP}→${r.endP}`, '바', f.why.hold)}</dl>
     <p class="tip">첫 잔을 위한 어림값이에요. 맛을 적으면 한 가지씩 고쳐 나가요.</p>
     ${how.fits(db, su) ? '' : '<div class="acts2"><button class="btn main" type="button" data-act="to-fit">이 값으로 맞추기</button></div>'}`,
   );
@@ -277,7 +277,7 @@ export function setSetup(key, el) {
   if (key === 'ghost') db.settings.ghost = el.checked;
   else if (key === 'paper') su.paper = el.checked;
   else if (key === 'recipe') {
-    const x = el.value === 'fit' ? how.fitOf(db, su).recipe : by(db.recipes, el.value);
+    const x = el.value === 'fit' ? how.fitOf(db, su, aimDose()).recipe : by(db.recipes, el.value);
     if (x) su.recipe = { ...x };
     touched();
   } else if (key === 'preheat') {
