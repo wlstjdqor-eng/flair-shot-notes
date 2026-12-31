@@ -9,6 +9,7 @@ import { renderPlan } from './plan.js';
 import { DRIP, mine, renderDrip, renderDripPlan } from './drip.js';
 import { leave, paintDrip } from './dripgo.js';
 import { relearn, renderLog } from './log.js';
+import { renderDripLog, renderDripShot } from './driplog.js';
 import { writing, leaveTaste } from './taste.js';
 import { renderShot } from './shot.js';
 import { zoomed } from './window.js';
@@ -32,7 +33,8 @@ export const quiet = to => {
 };
 // 추출 탭의 첫 화면. 마지막에 쓰던 갈래를 연다
 export const home = () => (db.settings.way === 'drip' ? '#drip' : '#brew');
-const VIEWS = ['brew', 'plan', 'go', 'drip', 'dripplan', 'dripgo', 'log', 'shot', 'coach', 'gear'],
+const VIEWS = ['brew', 'plan', 'go', 'drip', 'dripplan', 'dripgo', 'log', 'shot', 'driplog', 'dripshot', 'coach', 'gear'],
+  LOGS = ['log', 'driplog'],
   lanes = () => [BREW, DRIP],
   laneOf = v => lanes().find(l => l.includes(v)),
   // 추출 탭을 떠났다 돌아왔을 때 보던 내리는 법으로 갈 수 있는지 견주는 것
@@ -41,6 +43,7 @@ const VIEWS = ['brew', 'plan', 'go', 'drip', 'dripplan', 'dripgo', 'log', 'shot'
 // openShot: 기록 탭에서 보던 샷. cameFrom: 그 샷을 연 화면. 화살표를 누르면 거기로 돌아간다. lane: 추출 탭을 떠날 때 보던 화면
 export let openShot = null,
   cameFrom = 'log',
+  openDrip = null, // 핸드드립에서 같은 것
   via = '',
   lane = null;
 export const tops = {};
@@ -68,6 +71,17 @@ export function route() {
       S.cursor = null;
     }
   }
+  if (to === 'dripshot') {
+    const s = (db.drips || []).find(x => x.id === id),
+      was = by(db.drips || [], S.dripId);
+    if (!s) {
+      to = 'driplog';
+      quiet('#driplog');
+    } else {
+      if (S.view === 'dripshot' && was && was !== s) from = [0, s.at < was.at ? 24 : -24];
+      S.dripId = s.id;
+    }
+  }
   slid = 0;
   // 추출하는 동안 화면이 뒤로 넘어가도 샷을 잃지 않게 제자리에 둔다. 컵을 올리고 기다리는 중이면 원두와 내리는 법까지는 보고 올 수 있다
   if (to !== 'go' && rec.mode !== 'idle') {
@@ -83,8 +97,8 @@ export function route() {
   if (S.view === 'dripgo' && to !== 'dripgo') leave();
   const now = laneOf(to),
     before = laneOf(S.view),
-    way = now === DRIP ? 'drip' : 'brew';
-  if (now && (db.settings.way || 'brew') !== way) {
+    way = now === DRIP || to.startsWith('drip') ? 'drip' : 'brew'; // 기록에서 갈래를 바꿔도 추출 탭이 따라온다
+  if ((now || LOGS.includes(to)) && (db.settings.way || 'brew') !== way) {
     db.settings.way = way;
     persist();
   }
@@ -96,17 +110,25 @@ export function route() {
     if (before && !now) lane = { view: S.view, at: mark(before) };
   }
   via = '';
-  const back = S.view === 'shot' && to === cameFrom,
+  const back = (S.view === 'shot' && to === cameFrom) || (S.view === 'dripshot' && to === 'driplog'),
     near = now && before,
     step = near ? (now === before ? now.indexOf(to) - now.indexOf(S.view) : lanes().indexOf(now) - lanes().indexOf(before)) : 0;
-  if (S.view !== to) from = to === 'shot' ? [28, 0] : back ? [-28, 0] : near ? [step > 0 ? 28 : -28, 0] : [0, 8];
+  if (S.view !== to) {
+    if (to === 'shot' || to === 'dripshot') from = [28, 0];
+    else if (back) from = [-28, 0];
+    else if (near) from = [step > 0 ? 28 : -28, 0];
+    else if (LOGS.includes(to) && LOGS.includes(S.view)) from = [to === 'driplog' ? 28 : -28, 0];
+    else from = [0, 8];
+  }
   S.view = to;
   if (to === 'shot') openShot = S.shotId;
   else if (to === 'log') openShot = null;
+  if (to === 'dripshot') openDrip = S.dripId;
+  else if (to === 'driplog') openDrip = null;
   S.picked = null;
   document.body.dataset.view = S.view;
   for (const v of VIEWS) $('view-' + v).hidden = v !== S.view;
-  const tab = 'nav-' + (now ? 'brew' : S.view === 'shot' ? 'log' : S.view);
+  const tab = 'nav-' + (now ? 'brew' : ['shot', 'driplog', 'dripshot'].includes(S.view) ? 'log' : S.view);
   for (const n of document.querySelectorAll('nav a')) {
     if (n.id === tab) n.setAttribute('aria-current', 'page');
     else n.removeAttribute('aria-current');
@@ -126,6 +148,8 @@ export function route() {
     dripgo: paintDrip,
     log: renderLog,
     shot: renderShot,
+    driplog: renderDripLog,
+    dripshot: renderDripShot,
     coach: renderCoach,
     gear: renderGear,
   })[S.view]();
@@ -142,24 +166,34 @@ document.querySelector('nav').addEventListener('click', e => {
   const a = e.target.closest('a'),
     to = !a
       ? ''
-      : a.id === 'nav-log' && !['log', 'shot'].includes(S.view) && by(db.shots, openShot)
-        ? '#shot/' + openShot
-        : a.id === 'nav-brew'
-          ? !laneOf(S.view) && lane && ['plan', 'dripplan'].includes(lane.view) && lane.at === mark(laneOf(lane.view))
-            ? '#' + lane.view
-            : S.view !== home().slice(1) && home() === '#drip'
-              ? home()
-              : ''
-          : '';
+      : a.id === 'nav-log' && home() === '#drip' && S.view !== 'shot'
+        ? S.view === 'driplog'
+          ? ''
+          : S.view !== 'dripshot' && by(db.drips || [], openDrip)
+            ? '#dripshot/' + openDrip
+            : '#driplog'
+        : a.id === 'nav-log' && !['log', 'shot'].includes(S.view) && by(db.shots, openShot)
+          ? '#shot/' + openShot
+          : a.id === 'nav-brew'
+            ? !laneOf(S.view) &&
+              lane &&
+              ['plan', 'dripplan'].includes(lane.view) &&
+              laneOf(lane.view).includes(home().slice(1)) &&
+              lane.at === mark(laneOf(lane.view))
+              ? '#' + lane.view
+              : S.view !== home().slice(1) && home() === '#drip'
+                ? home()
+                : ''
+            : '';
   if (to) {
     e.preventDefault();
     via = 'log';
     goTo(to);
     return;
   }
-  if (a && a.id === 'nav-brew' && S.view === 'drip') e.preventDefault();
-  if (a && (a.hash === '#' + S.view || (a.id === 'nav-brew' && S.view === 'drip')))
-    $('view-' + S.view).scrollTo({ top: 0, behavior: calm.matches ? 'auto' : 'smooth' });
+  const again = a && ((a.id === 'nav-brew' && S.view === 'drip') || (a.id === 'nav-log' && S.view === 'driplog'));
+  if (again) e.preventDefault();
+  if (a && (again || a.hash === '#' + S.view)) $('view-' + S.view).scrollTo({ top: 0, behavior: calm.matches ? 'auto' : 'smooth' });
 });
 // 샷 화면을 옆으로 넘기면 앞뒤 샷으로 간다. 시간 순서라 지난 샷은 왼쪽에 있다. 그래프, 적는 중인 평가, 화면을 확대해 보는 동안에는 넘기지 않는다
 let swipe = null,
@@ -234,7 +268,7 @@ export function rested() {
   }
   if (!t || Date.now() - t < 108e5 || embedded() || rec.mode !== 'idle' || S.dripping || $('dlg').open || /^#(a|set|bean|gear)-/.test(location.hash))
     return false;
-  openShot = lane = null;
+  openShot = openDrip = lane = null;
   for (const k of Object.keys(tops)) delete tops[k];
   quiet(home());
   return true;

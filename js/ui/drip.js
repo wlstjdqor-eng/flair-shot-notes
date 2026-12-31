@@ -24,7 +24,7 @@ import {
 import { drawnSteps, small, steps } from '../pours.js';
 import { S } from './state.js';
 import { $, by, dayName, dots, esc, grinderOf, n1, opts, persist, persistSoon, r2, toast } from './base.js';
-import { art, arts, grouped } from './beaninfo.js';
+import { art, arts, grouped, stock } from './beaninfo.js';
 import { band, hues, lamps, named, tabs } from './brew.js';
 import { MINUS, PLUS, CHEV } from './plan.js';
 import { goTo, tops } from './nav.js';
@@ -64,11 +64,12 @@ function poster(b, cur, solo) {
     s = drips(db, b.id, su.ice)[0],
     seen = s && s.data.w.some(w => w != null),
     end = endOf(su),
+    left = b.wait ? null : stock(b),
     f = (k, v, u = '') => `<div><dt>${k}</dt><dd>${esc(v)}<small>${u}</small></dd></div>`,
     go = t => (solo ? `<b class="btn main">${t}</b>` : '');
   return `<a ${to}>${band(b)}<div class="nm"><p>${esc(b.wait ? dots([b.roaster, '배송 중']) : b.roaster || (b.example ? '예시' : ' '))}</p><h2>${named(b)}</h2><span>${esc(b.level || '')}</span><span class="cn">${esc(cupOf(b).slice(0, 6).join(', '))}</span></div>
     <div class="cv"><p><b>${su.ice ? '아이스 ' : ''}${s ? `${dayName(s.at)} 추출` : '레시피'}</b><span>${s ? (s.endT == null ? '' : clockOf(s.endT)) : `${esc(su.way.name)} · ${clockOf(end)}`}</span></p>${seen ? spark(small(s.data.t, s.data.w), Math.max(s.endT || 0, s.data.t.at(-1)), 'big') : spark(drawnSteps(stagesOf(su), end), end, 'big')}</div>
-    <p class="got">${b.wait ? '도착하면 무게 재기' : age(b)}</p><dl class="facts">${b.wait ? '' : f('분쇄도', su.grind) + f('온도', n1(su.water), '℃') + f('물', n1(su.pour), 'g')}</dl>${go(b.wait ? '무게 재기' : '이 원두로 내리기')}</a>`;
+    <p class="got">${b.wait ? '도착하면 무게 재기' : dots([age(b), left && `${Math.round(left.g)}g 남음`])}</p><dl class="facts">${b.wait ? '' : f('분쇄도', su.grind) + f('온도', n1(su.water), '℃') + f('물', n1(su.pour), 'g')}</dl>${go(b.wait ? '무게 재기' : '이 원두로 내리기')}</a>`;
 }
 
 const dial = (

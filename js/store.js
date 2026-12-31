@@ -14,7 +14,7 @@ export const localDate = (ms = Date.now()) => {
 function seed() {
   const s = {
     v: 1,
-    scale: 7,
+    scale: 8,
     settings: { beep: true, look: 'auto', auto: true, drip: 1.6, ghost: true },
     grinders: [
       { id: 'domus', name: 'WPM 도무스', step: 0.2, finer: 'down' },
@@ -106,9 +106,9 @@ export function migrate(x) {
   if (x.scale < 4) toAdviceList(x);
   if (x.scale < 5) toShotNotes(x);
   if (x.scale < 6) toFeels(x);
-  if (x.scale < 7) {
+  if (x.scale < 8) {
     freshStart(x);
-    x.scale = 7;
+    x.scale = 8;
   }
   return x;
 }
@@ -292,10 +292,8 @@ const dropRaw = () => {
 };
 // 최근 30개는 그대로 두고, 그보다 오래된 샷의 곡선은 네 점에 하나만 남긴다
 function thin() {
-  const old = [...db.shots]
-    .sort((a, b) => b.at - a.at)
-    .slice(30)
-    .filter(s => s.data.t.length > 60);
+  const late = l => [...l].sort((a, b) => b.at - a.at).slice(30),
+    old = [...late(db.shots), ...late(db.drips || [])].filter(s => s.data.t.length > 60);
   for (const { data: d } of old) {
     const n = d.t.length;
     for (const k of Object.keys(d)) d[k] = d[k].filter((_, i) => i % 4 === 0 || i === n - 1);

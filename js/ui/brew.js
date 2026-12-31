@@ -16,12 +16,18 @@ import { put } from './go.js';
 import { feedback } from './log.js';
 import { said } from './shot.js';
 
-// 추출 탭의 두 갈래
+// 추출 탭과 기록 탭의 두 갈래
 export const tabs = on =>
-  `<h1 class="ways">${[
-    ['brew', '에스프레소'],
-    ['drip', '핸드드립'],
-  ]
+  `<h1 class="ways">${(/log$/.test(on)
+    ? [
+        ['log', '에스프레소'],
+        ['driplog', '핸드드립'],
+      ]
+    : [
+        ['brew', '에스프레소'],
+        ['drip', '핸드드립'],
+      ]
+  )
     .map(([v, t]) => `<a href="#${v}"${v === on ? ' aria-current="page"' : ''}>${t}</a>`)
     .join('')}</h1>`;
 let shelfAt = ['', 0]; // 옆으로 넘겨 보던 자리

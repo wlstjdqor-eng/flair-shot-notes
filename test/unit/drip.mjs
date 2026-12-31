@@ -6,6 +6,7 @@ import {
   clockOf,
   drips,
   endOf,
+  flowed,
   freshStart,
   lineOf,
   pickBean,
@@ -18,6 +19,7 @@ import {
   valueOf,
   wayOf,
 } from '../../js/drip.js';
+import { lose, supply } from '../../js/fresh.js';
 import { Pot, hand } from '../../js/pot.js';
 import { Follow } from '../../js/follow.js';
 import { near, noise, ok } from './common.mjs';
@@ -32,6 +34,8 @@ ok('핸드드립 시작값: 약하게 볶을수록 뜨겁고 곱게', () => {
   assert.ok(l.every(x => x.dose === 16 && x.pour === 300 && x.grinderId === 'c40' && x.way.id === 'two')); // 평소 내리던 대로
   const d = ['약배전', '강배전'].map(x => startOf(bean(x), { grinderId: 'domus' }).grind);
   assert.deepEqual(d, [22, 24]); // 도무스로 드립하던 눈금
+  assert.deepEqual([l[0].grind, l[4].grind], [24, 30]); // 코만단테로 드립하던 클릭
+  assert.equal(startOf(bean('약배전'), { ice: true }).grind, 24); // 아이스라도 쓰던 범위를 벗어나지 않는다
   const ice = startOf(bean('중배전'), { ice: true });
   assert.deepEqual([ice.dose, ice.pour, ice.grind < l[2].grind, endOf(ice) < endOf(l[2])], [18, 200, true, true]);
   assert.deepEqual(
@@ -118,6 +122,32 @@ ok('첫 버전의 시작값: 손대지 않은 것만 새 값으로 바꾸고, �
   assert.equal(run({ ...old, grind: 23.5 }).dose, 20);
   assert.equal(run({ ...old }, { drips: [{ at: 1, setup: old }] }).dose, 20);
   freshStart({ beans: [] });
+  const next = { ...startOf(b), grind: 26 }; // 두 번째 시작값
+  assert.equal(run({ ...next }).grind, 27);
+  assert.equal(run({ ...next, dose: 15 }).grind, 26);
+});
+
+ok('핸드드립으로 쓴 원두도 남은 양에서 빼고, 저울로 잰 것은 지워도 쓴 것이다', () => {
+  const b = { ...bean('중배전', 'a'), size: 200 },
+    at = 10,
+    shot = { at, setup: { beanId: b.id, dose: 18 } },
+    weighed = { at, beans: 16.3, setup: { beanId: b.id, dose: 16 } },
+    typed = { at, setup: { beanId: b.id, dose: 16 } };
+  assert.equal(supply(b, [shot, weighed, typed]).g, 149.7);
+  lose(b, weighed);
+  lose(b, typed);
+  assert.equal(supply(b, [shot]).g, 165.7);
+  lose(b, weighed, true);
+  assert.equal(supply(b, [shot, weighed]).g, 165.7);
+});
+ok('실제로 부은 차례를 읽는다', () => {
+  const s = { w: 301, starts: [0, 42, 88], data: { t: [0, 8, 41, 60, 87, 110, 160], w: [0, 41, 41, 171, 171, 301, 301] } };
+  assert.deepEqual(flowed(s), [
+    { at: 0, to: 41 },
+    { at: 42, to: 171 },
+    { at: 88, to: 301 },
+  ]);
+  assert.deepEqual(flowed({ w: null, starts: [0], data: { t: [0], w: [null] } }), []);
 });
 
 // 저울 위의 일을 0.1초마다 흉내 낸다. steps: ['put', g] 올리기, ['off'] 다 내리기, ['pour', g, g/초], ['tip', g] 커피 털어 넣기, ['wait', 초]

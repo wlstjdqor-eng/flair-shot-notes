@@ -161,7 +161,7 @@ ok('떫음, 풋내를 향에서 떼어 옮긴다', () => {
   o.shots[0].taste = { notes: ['딸기', '떫음', '풋내'] };
   o.shots[1].taste = {};
   const d = store.migrate(o);
-  assert.equal(d.scale, 7);
+  assert.equal(d.scale, 8);
   assert.deepEqual(d.shots[0].taste, { notes: ['딸기'], feel: ['떫음', '풋내'] });
   assert.deepEqual(d.shots[1].taste, {});
 });

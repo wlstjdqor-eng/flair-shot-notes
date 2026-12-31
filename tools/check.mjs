@@ -46,7 +46,7 @@ const AREAS = [
   [/^js\/ui\/(brew|beaninfo)\.js$|^js\/(art|shapes|fresh|cost)\.js$/, ['flow', 'layout', 'beans', 'manage']],
   [/^js\/ui\/plan\.js$|^js\/(plan|fit)\.js$/, ['flow', 'layout', 'manage', 'hand', 'coach', 'rules']],
   [/^js\/ui\/(session|go)\.js$|^js\/(ble|follow|record|beat|zero|road)\.js$/, ['device', 'purge', 'cups', 'hand', 'flow', 'bag', 'drip']],
-  [/^js\/ui\/drip(go)?\.js$|^js\/(drip|pot|pours)\.js$/, ['drip', 'layout', 'rules']],
+  [/^js\/ui\/drip(go|log)?\.js$|^js\/(drip|pot|pours)\.js$/, ['drip', 'layout', 'rules']],
   [/^js\/trace\.js$|^js\/pour\.js$/, ['device', 'bag']],
   [/^js\/ui\/log\.js$/, ['flow', 'layout', 'manage', 'resume', 'rules']],
   [/^js\/ui\/(shot|taste)\.js$|^js\/(taste|read|chart)\.js$/, ['flow', 'layout', 'manage', 'resume', 'coach', 'rules']],

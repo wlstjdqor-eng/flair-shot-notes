@@ -3,6 +3,7 @@ import { db, uid } from '../store.js';
 import { supported } from '../ble.js';
 import { embedded } from '../ai.js';
 import { clockOf, endOf, ratioOf, stagesOf } from '../drip.js';
+import { lose } from '../fresh.js';
 import { Pot, hand } from '../pot.js';
 import { draw } from '../pours.js';
 import { S } from './state.js';
@@ -109,12 +110,15 @@ export const dripActs = {
   },
   'drip-del': () => {
     const s = me.shot,
-      i = db.drips.indexOf(s);
+      i = db.drips.indexOf(s),
+      used = back => lose(by(db.beans, s.setup.beanId), s, back);
     if (i >= 0) db.drips.splice(i, 1);
+    used(false);
     persist();
     goTo('#dripplan');
     toast('기록하지 않았어요.', () => {
       db.drips.splice(Math.max(0, i), 0, s);
+      used(true);
       persist();
       if (S.view === 'dripplan') goTo('#dripplan');
     });
@@ -186,7 +190,7 @@ function prep() {
     return [
       { on: 0, say: '원두를 재 주세요', sub: bean, one: dose, acts: btn('drip-next', '다음', true) },
       { on: 1, say: '갈아서 드리퍼에 담아 주세요', sub: '필터를 먼저 적셔 주세요', one: grind, acts: re + btn('drip-next', '다음', true) },
-      { on: 2, say: '물을 부으면서 시작을 누르세요', sub: '', one: water, acts: re + btn('drip-start', '시작', true) },
+      { on: 2, say: '물을 부으면서 시작을 누르세요', sub: '스위치는 닫고', one: water, acts: re + btn('drip-start', '시작', true) },
     ][Math.min(2, me.step)];
   if (!gear.live('scale')) return { on: 0, say: '저울을 다시 찾는 중', sub: '', one: dose, acts: btn('connect', '저울 연결') };
   const skip = btn('drip-next', '건너뛰기');
@@ -206,7 +210,7 @@ function prep() {
     return {
       on: 3,
       say: pot.loaded ? '물을 부으면 시작해요' : '커피를 담고 물을 부으면 시작해요',
-      sub: pot.net >= 1 ? `저울 ${pot.net.toFixed(1)}g` : '',
+      sub: '스위치는 닫고',
       one: water,
       acts: re + btn('drip-start', '시작'),
     };
@@ -231,6 +235,8 @@ function prep() {
     acts: re + skip,
   };
 }
+// 스위치는 뜸을 들이는 동안만 닫는다. 두 번째 물을 부을 때 연다
+const open = i => (i === 1 ? '스위치를 열고 ' : '');
 // 붓는 동안의 말. 할 일 하나만 말하고, 선에 맞추라고 다그치지 않는다
 function telling(t) {
   const { stages } = pot,
@@ -243,12 +249,12 @@ function telling(t) {
   if (pot.filled) {
     const left = Math.ceil(pot.at(pot.i + 1) - s);
     return left > 0
-      ? { say: `기다리기 ${left}`, sub: `다음은 ${next.to}g까지`, acts: stop('정지') }
-      : { say: `${next.to}g까지 부어 주세요`, sub: '', acts: stop('정지'), cue: true };
+      ? { say: `기다리기 ${left}`, sub: `다음은 ${open(pot.i + 1)}${next.to}g까지`, acts: stop('정지') }
+      : { say: `${open(pot.i + 1)}${next.to}g까지 부어 주세요`, sub: '', acts: stop('정지'), cue: true };
   }
   return {
     say: pot.i ? `${x.to}g까지 붓기` : `뜸 ${x.to}g까지`,
-    sub: pot.i ? '' : '커피가 다 젖게 고루',
+    sub: ['커피가 다 젖게 고루', '스위치를 열고'][pot.i] || '',
     acts: stop('정지'),
     cue: pot.blind && pot.i > 0 && s - pot.starts[pot.i] < 3,
   };

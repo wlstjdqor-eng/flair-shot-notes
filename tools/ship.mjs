@@ -49,7 +49,7 @@ const b = await chromium.launch(process.env.HTTPS_PROXY ? { proxy: { server: pro
 p.on('pageerror', e => errs.push(e.message));
 await p.goto(LIVE);
 await p.waitForSelector('.view:not([hidden]) header, .view:not([hidden]) .top', { timeout: 20000 }).catch(() => errs.push('첫 화면이 뜨지 않음'));
-for (const h of ['#plan', '#log', '#coach', '#gear', '#go', '#drip', '#dripplan', '#dripgo', '#brew']) {
+for (const h of ['#plan', '#log', '#coach', '#gear', '#go', '#drip', '#dripplan', '#dripgo', '#driplog', '#brew']) {
   await p.evaluate(h => (location.hash = h), h);
   await p.waitForSelector(`#view-${h.slice(1)}:not([hidden])`, { timeout: 5000 }).catch(() => errs.push(`${h} 화면이 뜨지 않음`));
 }

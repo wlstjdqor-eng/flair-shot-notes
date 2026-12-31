@@ -239,6 +239,7 @@ export function course(r, guide, keys = []) {
 }
 // 작은 그림. kind가 없으면 목록용으로 눈금을 같게 두고, big과 wide는 자리를 채우게 가장 높은 곳에 맞춘다
 export function spark(d, end, kind) {
+  // big 원두 카드, wide 배경에 까는 것, pour 핸드드립 목록에서 쌓인 물
   const top = kind ? Math.max(4, ...d.p.map(v => v ?? 0)) * 1.04 : 10,
     W = kind === 'wide' ? end + 1.5 : Math.max(30, end + 2);
   const x = t => 2 + (t / W) * 136,
@@ -254,15 +255,16 @@ export function spark(d, end, kind) {
     c.push(x(t).toFixed(1) + ' ' + y(d.p[i]).toFixed(1));
   });
   const id = 'spark-' + kind,
-    col = kind === 'wide' ? 'var(--ghost)' : 'var(--p)',
+    col = kind === 'wide' ? 'var(--ghost)' : kind === 'pour' ? 'var(--w)' : 'var(--p)',
     line = segs.map(a => 'M' + a.join('L')).join(''),
     of = a => a.split(' ')[0];
-  const under = kind
-    ? `<defs><linearGradient id="${id}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${col}" stop-opacity="${kind === 'wide' ? 0.16 : 0.1}"/><stop offset="1" stop-color="${col}" stop-opacity="0"/></linearGradient></defs>` +
-      segs
-        .filter(a => a.length > 1)
-        .map(a => `<path d="M${a.join('L')}L${of(a[a.length - 1])} 56L${of(a[0])} 56z" fill="url(#${id})"/>`)
-        .join('')
-    : '';
-  return `<svg viewBox="0 0 140 56"${kind ? ' preserveAspectRatio="none"' : ''} aria-hidden="true">${under}<path d="${line}" fill="none" stroke="${col}" stroke-width="${kind ? 1.75 : 1.5}" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>`;
+  const under =
+    kind && kind !== 'pour'
+      ? `<defs><linearGradient id="${id}" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="${col}" stop-opacity="${kind === 'wide' ? 0.16 : 0.1}"/><stop offset="1" stop-color="${col}" stop-opacity="0"/></linearGradient></defs>` +
+        segs
+          .filter(a => a.length > 1)
+          .map(a => `<path d="M${a.join('L')}L${of(a[a.length - 1])} 56L${of(a[0])} 56z" fill="url(#${id})"/>`)
+          .join('')
+      : '';
+  return `<svg viewBox="0 0 140 56"${kind && kind !== 'pour' ? ' preserveAspectRatio="none"' : ''} aria-hidden="true">${under}<path d="${line}" fill="none" stroke="${col}" stroke-width="${kind ? 1.75 : 1.5}" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>`;
 }

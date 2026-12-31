@@ -322,7 +322,7 @@ module.exports = async () => {
       { width: 390, height: 780 },
     ].map(size => async () => {
       const p = await start('#log', size);
-      for (const h of ['#brew', '#plan', '#log', '#shot/s1', '#coach', '#gear', '#go', '#drip', '#dripplan', '#dripgo']) {
+      for (const h of ['#brew', '#plan', '#log', '#shot/s1', '#coach', '#gear', '#go', '#drip', '#dripplan', '#dripgo', '#driplog']) {
         await p.evaluate(h => {
           location.hash = h;
         }, h);

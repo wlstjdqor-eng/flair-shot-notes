@@ -45,10 +45,12 @@ import { finishBean, leaveBean, priced, billed, typedWon, grams, offered, newBag
 import { shotOfAdvice, PLAN, busy, send, renderCoach, waitingTab, talkOn } from './coach.js';
 import { toggleMic } from './mic.js';
 import { dripActs } from './dripgo.js';
+import { dripLogActs, dropDrips, renderDripLog, saveDripFix } from './driplog.js';
 import { likeLast, likeStart, setIce } from './drip.js';
 import { renderGear, knownText, connect, onScale, LEAST, copy, report, bring, saveFile } from './gear.js';
 import { quiet, route, goTo, home, cameFrom, tops } from './nav.js';
 
+const drawLog = () => (S.view === 'driplog' ? renderDripLog() : renderLog());
 $('dlg-form').addEventListener('submit', e => {
   e.preventDefault();
   const f = $('dlg-form').dataset;
@@ -101,6 +103,7 @@ $('dlg-form').addEventListener('submit', e => {
     }
     return $('dlg').close();
   } else if (f.kind === 'fix') saveFix();
+  else if (f.kind === 'fixdrip') saveDripFix();
   else if (f.kind === 'cup-name') {
     const x = by(kit().cups, f.id),
       name = $('cn').value.trim();
@@ -162,6 +165,7 @@ export const acts = {
     toast('코치 제안대로 맞췄어요.');
   },
   ...dripActs,
+  ...dripLogActs,
   'drip-last': likeLast,
   'drip-fit': likeStart,
   'drip-ice': b => setIce(b.dataset.ice === '1'),
@@ -450,22 +454,22 @@ export const acts = {
   },
   'more-log': () => {
     S.most += 60;
-    renderLog();
+    drawLog();
   },
   pick: () => {
     S.picked = S.picked ? null : new Set();
-    renderLog();
+    drawLog();
   },
   'pick-all': () => {
-    const all = [...document.querySelectorAll('#view-log .shots a')].map(a => a.dataset.id);
+    const all = [...document.querySelectorAll('.view:not([hidden]) .shots a')].map(a => a.dataset.id);
     S.picked = new Set(S.picked.size === all.length ? [] : all);
-    renderLog();
+    drawLog();
   },
   'pick-del': () => {
     const ids = S.picked;
     S.picked = null;
-    dropShots(ids);
-    renderLog();
+    (S.view === 'driplog' ? dropDrips : dropShots)(ids);
+    drawLog();
   },
   'f-log': el => {
     const id = el.dataset.id,
@@ -588,7 +592,7 @@ document.addEventListener('click', e => {
   if (el.matches('.picking a')) {
     e.preventDefault();
     if (!S.picked.delete(d.id)) S.picked.add(d.id);
-    return renderLog();
+    return drawLog();
   }
   if (d.step) {
     if (S.held) S.held = false;

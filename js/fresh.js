@@ -30,7 +30,8 @@ export function fresh(b, t = Date.now()) {
 }
 
 // 샷 하나에 쓴 원두
-export const spent = s => (s.measured && (s.measured.beans || s.measured.grounds)) || s.setup.dose || 0;
+const weighed = s => s.beans || (s.measured && (s.measured.beans || s.measured.grounds)); // 핸드드립은 beans에 적는다
+export const spent = s => weighed(s) || s.setup.dose || 0;
 const baseOf = b => (b.left ? b.left : b.size ? { g: b.size, at: b.since || 0 } : null);
 // 남은 양. 구매한 양이나 직접 적은 양에서 그 뒤로 내린 샷만큼 뺀다. 적어 둔 것이 없으면 null
 export function supply(b, shots, dose = 18) {
@@ -42,7 +43,7 @@ export function supply(b, shots, dose = 18) {
 // 저울로 잰 샷은 지워도 원두를 쓴 것이다. back이면 되돌린다
 export function lose(b, s, back) {
   const base = b && baseOf(b);
-  if (!base || s.demo || !s.measured || !(s.measured.beans || s.measured.grounds) || s.at <= base.at) return;
+  if (!base || s.demo || !weighed(s) || s.at <= base.at) return;
   b.left = { ...base, g: r1(base.g + (back ? 1 : -1) * spent(s)) };
 }
 // 하루에 몇 잔 내리는지. 두 주 동안의 샷으로 어림한다

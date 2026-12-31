@@ -46,6 +46,35 @@ const day = 864e5,
       },
     ];
   },
+  // 핸드드립을 여러 번 내렸다. 핫과 아이스, 두 원두, 저울 없이 내린 것 하나
+  drank = d => {
+    const way = { id: 'two', name: '뜸 + 두 번', soak: 2.5, wait: 40, n: 2, gap: 45, end: 165 },
+      hot = { grinderId: 'c40', ice: false, grind: 26, dose: 16, water: 92, pour: 300, way },
+      ice = { ...hot, ice: true, grind: 24, dose: 18, pour: 200, way: { ...way, end: 150 } },
+      one = (id, ago, beanId, su, k, more = {}) => {
+        const [a, b, c] = su.ice ? [45, 125, 200] : [40, 170, 300];
+        return {
+          id,
+          at: Date.now() - ago * day,
+          setup: { ...su, beanId },
+          beans: su.dose + k / 10,
+          data: { t: [0, 4, 8, 41 + k, 50 + k, 62 + k, 87 + k, 100 + k, 112 + k, 160 + k], w: [0, a / 2, a + k, a + k, a + 60, b + k, b + k, b + 60, c + k, c + k] },
+          starts: [0, 41 + k, 87 + k],
+          endT: (su.ice ? 148 : 160) + k,
+          w: c + k,
+          ...more,
+        };
+      };
+    d.settings.way = 'drip';
+    d.beans[0].size = 200;
+    d.drips = [
+      one('d1', 0.1, 'k1', hot, 1),
+      one('d2', 0.2, 'k1', { ...hot, grind: 27 }, 3),
+      one('d3', 1, 'k2', ice, 2),
+      one('d4', 2, 'k1', { ...ice, grinderId: 'domus', grind: 22 }, 0),
+      one('d5', 3, 'k2', hot, 0, { beans: undefined, w: null, data: { t: [0, 60, 150], w: [null, null, null] }, starts: [0, 40, 85], endT: 158 }),
+    ];
+  },
   priced = d => d.beans.forEach((b, i) => Object.assign(b, { size: 200, price: 18000 + i * 3000 }));
 
 module.exports = {
@@ -107,6 +136,14 @@ module.exports = {
   driphand2: ['#dripgo', '[data-act=drip-alone]', '[data-act=drip-next]'],
   driphand3: ['#dripgo', '[data-act=drip-alone]', '[data-act=drip-next]', '[data-act=drip-next]'],
   dripblind: ['#dripgo', '[data-act=drip-alone]', '[data-act=drip-next]', '[data-act=drip-next]', '[data-act=drip-start]', 3],
+  driplog: ['#driplog', drank],
+  driplogpick: ['#driplog', drank, '[data-act=pick]', '.shots a >> nth=1'],
+  driplognone: ['#driplog'],
+  dripshot: ['#dripshot/d1', drank],
+  dripshotice: ['#dripshot/d3', drank],
+  dripshotblind: ['#dripshot/d5', drank],
+  dripfix: ['#dripshot/d1', drank, '[data-act=drip-fix]'],
+  dripmenu: ['#dripplan', drank, '.ph [data-act=bean-menu] >> nth=-1'],
   driprun: ['#dripgo', '[data-act=drip-sim]', 5],
   log: ['#log'],
   logbean: ['#log', '[data-act=f-log] >> nth=1'],

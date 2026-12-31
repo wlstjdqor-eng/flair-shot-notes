@@ -220,7 +220,7 @@ export const report = () =>
     }),
   ].join('\n');
 // 파일로 저장한 뒤에 새로 내린 샷
-const unsaved = () => db.shots.filter(s => real(s) && s.at > (db.settings.backupAt || 0));
+const unsaved = () => [...db.shots, ...(db.drips || [])].filter(s => real(s) && s.at > (db.settings.backupAt || 0));
 // 샷이 꽤 쌓였을 때만 기록 화면에서 알린다
 export const dueText = () => {
   const l = unsaved(),

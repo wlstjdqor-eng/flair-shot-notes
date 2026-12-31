@@ -11,9 +11,11 @@ import { esc, calm, by, once, real, latest, planOf, n1, opts } from './base.js';
 const myBeans = () =>
   db.beans.filter(b => !b.example || db.beans.length === 1 || b.id === db.setup.beanId || db.shots.some(s => real(s) && s.setup.beanId === b.id));
 export const lastUse = id => once('use ' + id, () => Math.max(0, ...db.shots.filter(s => s.setup.beanId === id && real(s)).map(s => s.at)));
-export const grouped = () => once('beans', () => groupBeans(myBeans(), lastUse, b => hurry(b, db.shots, aimed(planOf(b.id)))));
+export const grouped = () => once('beans', () => groupBeans(myBeans(), lastUse, b => hurry(b, cups(), aimed(planOf(b.id)))));
+// 원두를 쓴 일 모두. 에스프레소와 핸드드립
+const cups = () => once('cups', () => [...db.shots, ...(db.drips || [])]);
 // 남은 원두. 구매한 양을 적은 원두만 센다
-export const stock = b => (b ? once('stock ' + b.id, () => supply(b, db.shots, aimed(planOf(b.id)))) : null);
+export const stock = b => (b ? once('stock ' + b.id, () => supply(b, cups(), aimed(planOf(b.id)))) : null);
 export const beanShots = id => once('shots ' + id, () => latest().filter(s => s.setup.beanId === id && !s.demo));
 export const rated = s => !!(s.taste && (s.taste.overall != null || told(s.taste)));
 export const score = T => (T && T.overall != null ? `${T.overall}점` : '');
@@ -42,7 +44,7 @@ export function life(b, small) {
   if (!f) return '';
   const at = x => Math.round(Math.min(1, x / f.end) * 1000) / 10,
     s = stock(b),
-    n = small ? 0 : rush(b, db.shots, aimed(planOf(b.id)));
+    n = small ? 0 : rush(b, cups(), aimed(planOf(b.id)));
   return `<div class="life ${f.state}${small ? ' small' : ''}"><p><b>${whenGood(f)}</b><span>${n ? `적기 안에 마시려면 하루 ${n}잔` : small ? `로스팅 ${f.age}일째` : esc(roasted(b))}</span></p><div class="track" style="--a:${at(f.from)}%;--b:${at(f.to)}%;--n:${at(f.age)}%"><i></i></div>${small ? '' : `<div class="ends" style="--a:${at(f.from)}%;--b:${at(f.to)}%"><span>${f.from}일</span><span>${f.to}일</span></div>`}</div>`;
 }
 // 아직 내린 적이 없는 원두는 내릴 곡선을 그려 보여 준다

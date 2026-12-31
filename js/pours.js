@@ -19,7 +19,7 @@ export function steps(stages, end) {
     stages
       .map((s, i) => {
         const x = X(i ? s.at + 3 : 1);
-        return `<span class="a" style="left:${x}%;bottom:calc(${100 - Y(s.to)}% + 8px)">${s.to}g<small>${i ? clockOf(s.at) : '뜸'}</small></span>`;
+        return `<span class="a" style="left:${x}%;bottom:calc(${100 - Y(s.to)}% + 8px)">${s.to}g<small>${['뜸 · 스위치 닫고', `${clockOf(s.at)} 스위치 열고`][i] || clockOf(s.at)}</small></span>`;
       })
       .join('') +
     `<span class="c" style="left:${X(end)}%;top:${Y(stages.at(-1).to)}%">${clockOf(end)}쯤<br>드리퍼 빼기</span>`

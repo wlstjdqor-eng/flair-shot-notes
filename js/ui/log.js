@@ -9,6 +9,7 @@ import { esc, persist, toast, $, by, once, dayName, clock, latest, basketOf, n1,
 import { rec } from './session.js';
 import { rated } from './beaninfo.js';
 import { CHEV } from './plan.js';
+import { tabs } from './brew.js';
 import { dueText } from './gear.js';
 import { route } from './nav.js';
 
@@ -135,7 +136,7 @@ export function renderLog() {
     );
   }
   $('view-log').innerHTML =
-    `<div class="top"><h2>${S.picked ? (S.picked.size ? `${S.picked.size}개 선택` : '지울 샷을 고르세요') : '기록'}</h2>${S.picked ? `<button class="btn" data-act="pick-all">${S.picked.size === page.length ? '선택 해제' : '모두 선택'}</button><button class="btn danger" data-act="pick-del"${S.picked.size ? '' : ' disabled'}>삭제</button><button class="btn main" data-act="pick">완료</button>` : pool.length ? '<button class="btn" data-act="pick">편집</button>' : ''}</div>
+    `<div class="top">${S.picked ? `<h2>${S.picked.size ? `${S.picked.size}개 선택` : '지울 샷을 고르세요'}</h2>` : tabs('log')}${S.picked ? `<button class="btn" data-act="pick-all">${S.picked.size === page.length ? '선택 해제' : '모두 선택'}</button><button class="btn danger" data-act="pick-del"${S.picked.size ? '' : ' disabled'}>삭제</button><button class="btn main" data-act="pick">완료</button>` : pool.length ? '<button class="btn" data-act="pick">편집</button>' : ''}</div>
   ${
     S.picked
       ? ''

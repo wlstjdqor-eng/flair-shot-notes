@@ -1,5 +1,5 @@
 // 핸드드립의 시작값과 붓는 순서. 화면을 모르는 순수한 계산.
-// 원두와 물의 양은 평소 내리던 대로(핫 16g에 300g, 아이스 18g에 200g이고 얼음은 따로), 도무스의 분쇄도는 평소 드립에 쓰던 22~24다. 물 온도, 코만단테의 분쇄도, 아이스에서 더 곱게 가는 만큼은 어림값이다
+// 원두와 물의 양은 평소 내리던 대로(핫 16g에 300g, 아이스 18g에 200g이고 얼음은 따로), 분쇄도는 평소 드립에 쓰던 범위(코만단테 24~30, 도무스 22~24)다. 물 온도와 아이스에서 더 곱게 가는 만큼은 어림값이다
 import { LEVELS, levelOf, processOf } from './fit.js';
 
 // 붓는 법. 맨 앞이 처음 쓰는 것이다. ice: 아이스는 물이 적어 끝이 이만큼 이르다(초). soak: 뜸에 붓는 물이 원두의 몇 배인지, wait: 뜸 들이는 시간, n: 뜸 뒤에 나눠 붓는 수, gap: 붓기 시작하는 사이, end: 다 내려오는 때(초)
@@ -10,7 +10,7 @@ export const WAYS = [
   { id: 'five', name: '4:6 방식', soak: 3, wait: 45, n: 4, gap: 45, end: 210 },
 ];
 const HEAT = [94, 93, 91, 89, 87],
-  GRIND = { domus: [22, 22.5, 23, 23.5, 24], c40: [24, 25, 26, 27, 28] },
+  GRIND = { domus: [22, 22.5, 23, 23.5, 24], c40: [24, 26, 27, 28, 30] },
   FINER = { domus: 0.5, c40: 2 }, // 아이스는 물이 적으니 조금 더 곱게
   HOT = { dose: 16, pour: 300 },
   ICE = { dose: 18, pour: 200 };
@@ -37,7 +37,7 @@ export function startOf(b, { grinderId = 'c40', ice = false, dose = (ice ? ICE :
     beanId: (b && b.id) || '',
     grinderId,
     ice: !!ice,
-    grind: GRIND[id][i] - (ice ? FINER[id] : 0),
+    grind: Math.max(GRIND[id][0], GRIND[id][i] - (ice ? FINER[id] : 0)),
     dose,
     water: HEAT[i] - cool,
     pour: Math.round((dose * cup.pour) / cup.dose / 5) * 5,
@@ -128,7 +128,19 @@ const KEYS = ['grinderId', 'grind', 'dose', 'water', 'pour'],
 export const same = (a, b) => KEYS.every(k => a[k] === b[k]) && WAY.every(k => a.way[k] === b.way[k]);
 // 이 원두로 내린 것, 최신순. 핫과 아이스는 서로 견주지 않는다
 export const drips = (db, id, ice) => (db.drips || []).filter(x => x.setup.beanId === id && !!x.setup.ice === !!ice).sort((a, b) => b.at - a.at);
-// 첫 버전은 도무스, 20g에 300g쯤, 세 번을 시작값으로 두었다. 한 번도 내리지 않고 손대지 않은 것만 새 시작값으로 바꾼다
+export const allDrips = db => [...(db.drips || [])].sort((a, b) => b.at - a.at);
+// 쓴 원두. 저울로 쟀으면 잰 것, 아니면 담으려던 것
+export const usedOf = s => s.beans ?? s.setup.dose;
+// 실제로 부은 차례. at: 붓기 시작한 때, to: 그 차례에 저울이 가리킨 물
+export const flowed = s =>
+  s.w == null || !s.data.w.some(w => w != null)
+    ? []
+    : (s.starts || [0]).map((at, i, l) => {
+        const next = l[i + 1] ?? Infinity,
+          k = s.data.t.findLastIndex((t, j) => t <= next && s.data.w[j] != null);
+        return { at, to: next === Infinity ? s.w : k < 0 ? 0 : s.data.w[k] };
+      });
+// 첫 버전은 도무스, 20g에 300g쯤, 세 번을, 그다음은 코만단테 24~28을 시작값으로 두었다. 한 번도 내리지 않고 손대지 않은 것만 새 시작값으로 바꾼다
 export function freshStart(x) {
   const d = x.drip;
   if (!d) return;
@@ -147,6 +159,12 @@ export function freshStart(x) {
       !drips(x, su.beanId).length
     );
   };
-  if (d.setup && old(d.setup)) d.setup = startOf(by(x.beans, d.setup.beanId));
-  for (const [k, su] of Object.entries(d.plans || {})) if (old(su)) delete d.plans[k];
+  const second = su => {
+    const s = startOf(by(x.beans, su.beanId), { ice: su.ice }),
+      grind = 24 + levelOf(by(x.beans, su.beanId)) - (su.ice ? 2 : 0);
+    return su.ice !== undefined && su.grind === grind && same({ ...su, grind: s.grind }, s) && !drips(x, su.beanId, su.ice).length;
+  };
+  const stale = su => old(su) || second(su);
+  if (d.setup && stale(d.setup)) d.setup = startOf(by(x.beans, d.setup.beanId), { ice: d.setup.ice });
+  for (const [k, su] of Object.entries(d.plans || {})) if (stale(su)) delete d.plans[k];
 }

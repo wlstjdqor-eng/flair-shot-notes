@@ -37,7 +37,7 @@ module.exports = async () => {
     await p.tap('#view-brew .ways a >> nth=1');
     await show(p, 'drip');
     await p.tap('#nav-log');
-    await show(p, 'log');
+    await show(p, 'driplog'); // 기록도 쓰던 갈래로
     await p.tap('#nav-brew');
     await show(p, 'drip'); // 쓰던 갈래로 돌아온다
     await p.goto(url);
@@ -59,8 +59,8 @@ module.exports = async () => {
     await p.selectOption('#d-grinderId', 'domus');
     is('그라인더마다 눈금', await val(p, 'grind'), '22.5');
     await p.selectOption('#d-grinderId', 'c40');
-    is('그라인더를 되돌리면', await val(p, 'grind'), '25');
-    await p.fill('#d-grind', '26');
+    is('그라인더를 되돌리면', await val(p, 'grind'), '26');
+    await p.fill('#d-grind', '29');
     await p.keyboard.press('Enter');
     await p.tap('#d-more>summary');
     await p.tap('#d-more [data-key=wait][data-step="5"]');
@@ -69,21 +69,21 @@ module.exports = async () => {
     await show(p, 'gear');
     await p.tap('#nav-brew');
     await show(p, 'dripplan');
-    is('떠났다 와도 그대로', [await val(p, 'grind'), await val(p, 'wait')], ['26', '50']);
+    is('떠났다 와도 그대로', [await val(p, 'grind'), await val(p, 'wait')], ['29', '50']);
     await p.tap('[data-act=drip-fit]');
-    is('시작값대로', [await val(p, 'grind'), await val(p, 'pour')], ['25', '300']);
+    is('시작값대로', [await val(p, 'grind'), await val(p, 'pour')], ['26', '300']);
     await p.tap('#toast button');
-    is('되돌리기', await val(p, 'grind'), '26');
+    is('되돌리기', await val(p, 'grind'), '29');
     // 핫과 아이스
     await p.tap('.ph [data-ice="1"]');
-    is('아이스', [await val(p, 'dose'), await val(p, 'pour'), await val(p, 'grind')], ['18', '200', '23']);
+    is('아이스', [await val(p, 'dose'), await val(p, 'pour'), await val(p, 'grind')], ['18', '200', '24']);
     await p.tap('#view-dripplan .back >> nth=0');
     await show(p, 'drip');
     is('카드에도 아이스', (await p.textContent('#view-drip .hero .cv')).includes('아이스'), true);
     await p.tap('#view-drip .hero');
     await show(p, 'dripplan');
     await p.tap('.ph [data-ice="0"]');
-    is('핫은 고친 그대로', await val(p, 'grind'), '26');
+    is('핫은 고친 그대로', await val(p, 'grind'), '29');
     // 원두 창은 핸드드립에서 열어도 핸드드립에 머문다
     await p.tap('#view-dripplan [data-act=bean-menu] >> nth=-1');
     await p.tap('#dlg [data-act=pin-bean]');
@@ -187,11 +187,12 @@ module.exports = async () => {
     await wait(1);
     await put(20, 0.6);
     await say(p, '물을 부으면');
+    is('뜸에는 스위치를 닫는다', await p.textContent('#d-sub'), '스위치는 닫고');
     await wait(1);
     await put(50, 9);
     await say(p, '기다리기');
     await p.evaluate(() => (window.__shot.p = 4)); // 압력계가 흔들려도 에스프레소로 넘어가지 않는다
-    await say(p, '150g까지 부어 주세요');
+    await say(p, '스위치를 열고 150g까지 부어 주세요');
     is(
       '부을 때는 띠가 붉다',
       await p.evaluate(() => document.getElementById('d-strip').matches('.now') && getComputedStyle(document.getElementById('d-strip')).display),
@@ -228,8 +229,75 @@ module.exports = async () => {
     await p.waitForFunction(() => /도징 컵/.test(document.getElementById('say').textContent) || document.querySelector('[data-act=alone]'));
     await p.context().close();
   };
+  // 기록: 갈래, 거르기, 하나 보기, 고치기, 지우기, 다시 내리기, 남은 양
+  const log = async () => {
+    const p = await page(),
+      rows = () => p.locator('#view-driplog .shots li').count(),
+      left = () => db(p, 'd.beans.find(b=>b.id==="k1").left');
+    await p.goto(url + '#driplog');
+    await show(p, 'driplog');
+    is('기록이 없을 때', await p.isVisible('#view-driplog .empty a[href="#drip"]'), true);
+    await p.evaluate(async drank => {
+      const { db, save } = await import('./js/store.js');
+      new Function('day', 'd', '(' + drank + ')(d)')(864e5, db);
+      save();
+    }, require('../../tools/views.cjs').driplog[1].toString());
+    await p.reload();
+    await show(p, 'driplog');
+    is('모두', [await rows(), await p.getAttribute('#nav-log', 'aria-current')], [5, 'page']);
+    await p.tap('#view-driplog [data-k=ice][data-id=ice]');
+    is('아이스만', await rows(), 2);
+    await p.tap('#view-driplog [data-k=ice][data-id=ice]');
+    await p.tap('#view-driplog .ways a >> nth=0');
+    await show(p, 'log');
+    await p.tap('#nav-brew');
+    await show(p, 'brew'); // 기록에서 갈래를 바꾸면 추출 탭도 따라온다
+    await p.tap('#nav-log');
+    await show(p, 'log');
+    await p.tap('#view-log .ways a >> nth=1');
+    await show(p, 'driplog');
+    await p.tap('#view-driplog .shots a >> nth=0');
+    await show(p, 'dripshot');
+    is('부은 차례', (await p.locator('#view-dripshot footer dd').allTextContents()).join(' '), '41g 171g 301g');
+    await p.tap('[data-act=drip-jump] >> nth=1');
+    is('이전 기록', await hash(p), '#dripshot/d2');
+    await p.tap('#nav-gear');
+    await show(p, 'gear');
+    await p.tap('#nav-log');
+    await show(p, 'dripshot'); // 보던 기록으로 돌아온다
+    is('보던 기록', await hash(p), '#dripshot/d2');
+    await p.tap('[data-act=drip-fix]');
+    await p.fill('#x-grind', '28');
+    await p.fill('#x-dose', '17');
+    await p.tap('#dlg [type=submit]');
+    await p.waitForFunction(() => !document.getElementById('dlg').open);
+    is('고친 뒤', await db(p, '(x=>[x.setup.grind,x.beans,x.setup.dose,x.w])(d.drips.find(x=>x.id==="d2"))'), [28, 17, 16, 303]);
+    is('화면도', (await p.textContent('#view-dripshot .facts')).includes('28'), true);
+    await p.tap('[data-act=drip-again]');
+    await show(p, 'dripplan');
+    is('이 값으로 내리기', [await val(p, 'grind'), await p.getAttribute('.ph [data-ice="0"]', 'aria-pressed')], ['28', 'true']);
+    // 지우면 저울로 잰 만큼은 쓴 것으로 남고, 되돌리면 그대로다
+    await p.evaluate(() => (location.hash = '#dripshot/d1'));
+    await show(p, 'dripshot');
+    const had = await left();
+    await p.tap('[data-act=drip-drop]');
+    await show(p, 'driplog');
+    is('하나 삭제', [await rows(), (await left()).g], [4, 183.9]);
+    await p.tap('#toast button');
+    await p.waitForFunction(() => document.querySelectorAll('#view-driplog .shots li').length === 5);
+    is('되돌리기', [(await left()).g, had], [200, null]);
+    await p.tap('#view-driplog [data-act=pick]');
+    await p.tap('#view-driplog .shots a >> nth=0');
+    await p.tap('#view-driplog .shots a >> nth=2');
+    await p.tap('#view-driplog [data-act=pick-del]');
+    is('골라 지우기', await rows(), 3);
+    is('에스프레소 기록은 그대로', await db(p, 'd.shots.length'), 130);
+    await p.goto(url + '#dripshot/none');
+    await show(p, 'driplog'); // 없는 기록
+    await p.context().close();
+  };
   await Promise.all(
-    [alone(), scale()].map(x =>
+    [alone(), scale(), log()].map(x =>
       x.catch(e => errs.push(e.message.split('\n').slice(0, 3).join(' ') + ((e.stack || '').match(/drip\.cjs:\d+/) || [''])[0])),
     ),
   );
