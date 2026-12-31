@@ -5,6 +5,7 @@ import { Follow, grounds, nearest } from './follow.js';
 import { Recorder } from './record.js';
 import { Trace } from './trace.js';
 import { RECIPES, guideP, phase, analyze, measure, aimed, diff, simulator } from './coach.js';
+import { readShot } from './read.js';
 import * as how from './plan.js';
 import { mount, spark, course, at } from './chart.js';
 import { ask, context, parsePasted, embedded, toRecord } from './ai.js';
@@ -47,10 +48,11 @@ function persist() { rev++; clearTimeout(persist.t); persist.t = 0; const x = sa
 const persistSoon = () => { rev++; clearTimeout(persist.t); persist.t = setTimeout(persist, 500); };
 const flush = () => { if (persist.t) persist(); };
 function toast(text, act, label = '되돌리기') {
-  const t = $('toast'), off = () => { clearTimeout(toast.t); t.hidden = true; }; t.textContent = text; t.hidden = false;
+  const t = $('toast'), off = () => { clearTimeout(toast.t); t.hidden = true; }; t.textContent = text; t.hidden = false; toast.of = '';
   if (act) { const b = document.createElement('button'); b.textContent = label; b.onclick = () => { off(); act(); }; t.append(b); }
   clearTimeout(toast.t); toast.t = setTimeout(off, act ? 7000 : 4500);
 }
+const hush = () => { if (toast.of) { clearTimeout(toast.t); $('toast').hidden = true; } };
 const beanName = id => (by(db.beans, id) || { name: '원두 미지정' }).name;
 const basketOf = id => by(db.baskets, id) || { name: '–' };
 const grinderOf = id => by(db.grinders, id) || db.grinders[0];
@@ -195,7 +197,7 @@ function finish() {
   const shot = { id: uid(), at: Date.now(), setup, recipe: { ...recipe }, planned: changed ? { title: changed.title, detail: changed.detail, adviceId: changed.adviceId } : null, data: out.data, endT: out.endT, finalW: out.finalW, taste: { notes: [], memo: '' }, ...(Object.keys(m).length ? { measured: m } : {}), ...(run.isSim ? { demo: true } : {}) };
   const { worth } = rec, rinse = rec.origin === 'idle' && rec.data.w.some(w => w != null) && !(out.finalW >= 5);
   // 뒤로 가면 추출 화면이 아니라 내리는 법이 나오게, 추출 화면의 자리를 샷 화면으로 바꾼다
-  const keep = () => { undose(); if (!shot.demo) { flow.reset(true); got = {}; db.setup.changed = null; const b = by(db.beans, setup.beanId); if (b) delete b.done; } talkId = null; db.shots.unshift(shot); persist(); quiet('#shot/' + shot.id); route(); spentUp(shot); };
+  const keep = () => { undose(); if (!shot.demo) { flow.reset(true); got = {}; db.setup.changed = null; const b = by(db.beans, setup.beanId); if (b) delete b.done; } talkId = db.settings.talk = null; db.shots.unshift(shot); persist(); quiet('#shot/' + shot.id); route(); spentUp(shot); };
   if (!run.isSim && worth && out.drip != null) db.settings.drip = r1(db.settings.drip * 0.6 + out.drip * 0.4); // 레버를 푼 뒤 더 떨어지는 양을 배운다
   cancel(); if (!worth) return; if (rinse) return toast('커피가 나오지 않아 기록하지 않았어요.', keep, '기록하기');
   keep();
@@ -280,11 +282,19 @@ const sized = globalThis.ResizeObserver ? new ResizeObserver(l => l.forEach(x =>
 const arts = (box, bean) => box.querySelectorAll('canvas[data-art]').forEach(el => { el.bean = bean || by(db.beans, el.dataset.art); drawArt(el); if (sized) sized.observe(el); });
 let shelfAt = ['', 0]; // 옆으로 넘겨 보던 자리
 // 당장 마실 원두를 포스터처럼 나란히 건다. 쓰던 원두가 맨 앞, 아직 오는 중인 원두가 맨 뒤
+// 이전 추출에서 하던 일. 평가하다 만 것, 총점, 받던 분석, 다 했으면 그 샷의 피드백으로 바로 이어진다
+function lastRow(s) {
+  const at = `${{ 오늘: '', 어제: '어제 ' }[dayName(s.at)] ?? dayName(s.at) + ' '}${clock(s.at)}`, id = esc(s.id), dark = (say, act) => `<div class="due2">${sees(s, 'p') ? spark(s.data, s.endT) : ''}<p>${at}에 내린 샷 · ${say}</p>${act}</div>`;
+  if (s.draft) return dark('적던 평가', `<a class="btn" href="#shot/${id}">이어 적기</a>`);
+  if (!rated(s)) return dark('총점', `<div class="sc" role="group" aria-label="총점">${[1, 2, 3, 4, 5].map(i => `<button type="button" data-act="rate" data-id="${id}" data-v="${i}" aria-label="${i}점">${i}</button>`).join('')}</div>`);
+  if (said(s) === 'wait') return dark('받던 분석', `<button type="button" class="btn" data-act="resume" data-id="${id}">이어 보기</button>`);
+  const f = feedback(s); return `<a class="prior" href="#shot/${id}"><span>이전 추출${s.taste.overall != null ? ` · ${s.taste.overall}점` : ''}</span><b>${esc(f ? f[0] === '코치' ? f[1] || f[2] : dots([f[1], f[2]]) : '')}</b><i>이어 보기</i></a>`;
+}
 function renderHome() {
   const { groups, done } = grouped(), cur = by(db.beans, db.setup.beanId), flat = w => groups.filter(g => !!g.wait === w).flatMap(g => g.beans).filter(b => b !== cur), list = [cur, ...flat(false), ...flat(true)].filter(Boolean), gone = done.filter(b => b !== cur).length;
-  const s = latest()[0], ask = s && real(s) && !rated(s) && Date.now() - s.at < 864e5, n = list.length, was = document.querySelector('.shelf'), key = cur ? cur.id : ''; if (was && shelfAt[0] === key) shelfAt[1] = was.scrollLeft; else shelfAt = [key, 0];
+  const s = latest().find(x => real(x) && x.draft && Date.now() - x.at < 6048e5) || latest()[0], ask = s && real(s) && (s.draft || Date.now() - s.at < 864e5), n = list.length, was = document.querySelector('.shelf'), key = cur ? cur.id : ''; if (was && shelfAt[0] === key) shelfAt[1] = was.scrollLeft; else shelfAt = [key, 0];
   $('view-brew').innerHTML = `<header class="hh"><h1>${n ? '원두 선택' : '원두부터 추가해 주세요'}</h1><div class="lamps" id="lamps"></div>${gone ? '<button class="link" data-act="gone-beans">다 마신 원두</button>' : ''}${n ? '<button class="btn" data-act="add-bean">+ 새 원두</button>' : ''}</header>
-  ${ask ? `<div class="due2">${sees(s, 'p') ? spark(s.data, s.endT) : ''}<p>${dayName(s.at) === '오늘' ? '' : '어제 '}${clock(s.at)}에 내린 샷 · ${s.draft ? `적던 평가</p><a class="btn" href="#shot/${esc(s.id)}">이어 적기</a>` : `총점</p><div class="sc" role="group" aria-label="총점">${[1, 2, 3, 4, 5].map(i => `<button type="button" data-act="rate" data-id="${esc(s.id)}" data-v="${i}" aria-label="${i}점">${i}</button>`).join('')}</div>`}</div>` : ''}
+  ${ask ? lastRow(s) : ''}
   ${n ? `<div class="shelf n${Math.min(n, 5)}">${list.map(b => poster(b, b === cur, n === 1)).join('')}</div>` : '<div class="acts"><button class="btn main" data-act="add-bean">+ 새 원두</button><a class="btn" href="#plan">원두 없이 내리기</a></div>'}`;
   if (n) document.querySelector('.shelf').scrollLeft = shelfAt[1]; arts($('view-brew')); lamps();
 }
@@ -590,15 +600,20 @@ function didRow(s) {
   const parts = [m.beans && `원두 ${n1(m.beans)}g`, m.grounds && `담긴 커피 ${n1(m.grounds)}g`, m.pfName, m.cup, d && (d.piT ? `${n1(d.piP)}바로 ${d.piT}초 적시기` : '적시기 없음'), d && `${d.ramp}초 동안 가압`, d && `${n1(d.holdP)}바 유지`, d && Math.abs(d.endP - d.holdP) >= 0.5 && `끝 ${n1(d.endP)}바`];
   return `<div class="did"><p>${esc(dots(parts))}</p><div class="acts2">${m.glass && !m.cup ? `<button class="btn" data-act="name-cup">컵 이름 붙이기</button>` : ''}${d ? '<button class="btn" data-act="use-did">이 추출을 레시피로</button>' : ''}</div></div>`;
 }
+// 추출이 어떻게 흘렀는지. 적는 동안에는 한 줄만, 저장하면 맛 아래에 펼친다
+function flowCard(s) {
+  const x = readShot(s); if (!x) return '';
+  return `<section class="flowed"><h4>추출</h4><b>${esc(x.say)}</b>${x.tie ? `<p>${esc(x.tie)}</p>` : ''}<dl>${x.rows.map(r => `<div${r.off ? ' class="off"' : ''}><dt>${r.k}</dt><dd>${esc(r.v)}</dd><dd>${esc(r.say)}</dd></div>`).join('')}</dl></section>`;
+}
 let openDeep = false, moreFeel = false, keptAt = -9;
 /* 평가는 저장을 눌러야 기록이 된다. 적는 동안에는 s.draft에 따로 두어, 취소하면 저장된 것으로 돌아가고 앱을 닫아도 적던 것이 남는다 */
 const penned = s => s.draft || s.taste || {}, writing = s => !!s.draft || blank(s.taste), pen = s => (s.draft = s.draft || { notes: [], memo: '', ...JSON.parse(JSON.stringify(s.taste || {})) });
-function keepTaste(s) { if (!s || !s.draft) return; s.taste = s.draft; delete s.draft; keptAt = now(); relearn(); persist(); }
+function keepTaste(s) { if (!s || !s.draft) return; if (!sameTaste(s.draft, s.taste)) s.ratedAt = Date.now(); s.taste = s.draft; delete s.draft; keptAt = now(); relearn(); persist(); }
 function dropTaste(s) { const was = s.draft, id = s.id; delete s.draft; persist(); if (!sameTaste(was, s.taste)) toast(blank(s.taste) ? '적던 평가를 지웠어요.' : '고치기 전으로 돌아갔어요.', () => { const x = by(db.shots, id); if (!x) return; x.draft = was; persist(); if (view === 'shot' && shotId === id) renderShot(); }); }
 // 저장하지 않고 다른 화면으로 갔다. 적던 것은 그대로 두고, 그 자리에서 저장할 수 있게 한다
 function leaveTaste(id) {
   const s = by(db.shots, id); if (!s || !s.draft) return; if (sameTaste(s.draft, s.taste)) { delete s.draft; return persist(); }
-  toast('평가를 저장하지 않았어요.', () => { keepTaste(by(db.shots, id)); route(); }, '저장');
+  toast('평가를 저장하지 않았어요.', () => { keepTaste(by(db.shots, id)); route(); }, '저장'); toast.of = id; // 그 샷으로 돌아오면 거둔다
 }
 // 저장한 평가. 보기만 하고, 고치려면 고치기를 누른다
 function tasteCard(s, prev) {
@@ -662,7 +677,7 @@ function scents() {
 }
 function renderShot() {
   const s = by(db.shots, shotId); if (!s) { location.hash = '#log'; return; }
-  const v = $('view-shot'), a = analyze(s), old = historyOf(s), prev = old[0], ch = diff(prev, s), T = penned(s), ref = isRef(s);
+  const v = $('view-shot'), a = analyze(s), old = historyOf(s), prev = old[0], ch = diff(prev, s), T = penned(s), ref = isRef(s), how1 = readShot(s);
   const near = logList(), row = near.includes(s) ? near : latest(), at0 = row.indexOf(s), jump = (x, name, d) => `<button class="back" data-act="jump" data-id="${x ? esc(x.id) : ''}" aria-label="${name}"${x ? '' : ' disabled'}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg></button>`;
   const fact = (k, val, u = '') => `<div><dt>${k}</dt><dd>${val}<small>${u}</small></dd></div>`;
   const rows = []; for (let t = 0; t <= s.endT + 0.1; t += 5) rows.push(`<tr><td>${t}초</td>${['p', 'f', 'w'].map(k => `<td>${n1(at(s.data, k, t))}</td>`).join('')}</tr>`);
@@ -672,11 +687,12 @@ function renderShot() {
   v.innerHTML = `<div class="left">
     <div class="top"><a class="back" href="#log" aria-label="기록으로"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a><div class="name"><h2>${esc(beanName(s.setup.beanId))}</h2><p class="mute">${when(s.at)}${tags(s)}</p></div>${at0 < 0 ? '' : jump(row[at0 - 1], '더 최근 샷', 'M5 15l7-7 7 7') + jump(row[at0 + 1], '더 이전 샷', 'M5 9l7 7 7-7')}<button class="back" data-act="del-shot" aria-label="샷 삭제"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.500 7h15M9.500 7V4.500h5V7M6.500 7l.8 12.500h9.400L17.500 7M10.200 11v5M13.800 11v5"/></svg></button></div>
     <dl class="facts">${fact('시간', n1(s.endT), '초')}${fact('추출량', n1(s.finalW), 'g' + (a.ratio ? ` · 1:${a.ratio.toFixed(1)}` : ''))}${a.firstDrop != null && a.hasP ? fact('첫 방울', n1(a.firstDrop), '초') : ''}${fact('분쇄도', esc(s.setup.grind), ' ' + esc(grinderOf(s.setup.grinderId).name))}<button class="link fix" data-act="fix-shot">고치기</button></dl>
+    ${writing(s) && how1 ? `<p class="how1">${esc(how1.say)}</p>` : ''}
     ${sees(s, 'p', 'f', 'w') ? '' : '<p class="mute">기기를 연결하지 않고 시간만 적은 샷이에요.</p>'}
     <div class="plots${sees(s, 'p') ? '' : ' nop'}" id="detail"${sees(s, 'p', 'f', 'w') ? '' : ' hidden'}></div>
     <label class="hide" aria-label="그래프 시점"><input type="range" id="scrub" min="0" max="${s.endT}" step="0.2" value="${s.endT}"></label>
     ${ch.length ? `<p class="mute">지난 샷과 다른 점 · ${esc(ch.join(', '))}</p>` : ''}
-    <details id="deep"${openDeep ? ' open' : ''}><summary>자세히</summary><div class="deep"><p>${esc(dots([basketOf(s.setup.basketId).name, s.setup.paper && '종이필터', grinderOf(s.setup.grinderId).name, `${s.setup.water}℃`]))}</p>${didRow(s)}${a.flags.length ? '<p class="tip">유량이 갑자기 빨라진 곳은 채널링일 수 있어요.</p>' : ''}
+    <details id="deep"${openDeep ? ' open' : ''}><summary>자세히</summary><div class="deep"><p>${esc(dots([basketOf(s.setup.basketId).name, s.setup.paper && '종이필터', grinderOf(s.setup.grinderId).name, `${s.setup.water}℃`]))}</p>${didRow(s)}
     <div class="acts2"><button class="btn" data-act="ref">${db.refs[refKey(s)] === s.id ? '기준 샷 해제' : '기준 샷으로 쓰기'}</button><button class="btn" data-act="again">이 설정으로 내리기</button></div>
     ${sees(s, 'p', 'f', 'w') ? `<div class="scroll"><table><thead><tr><th>시간</th><th>압력(바)</th><th>유량(g/초)</th><th>무게(g)</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>` : ''}</div></details>
   </div>
@@ -685,7 +701,7 @@ function renderShot() {
     ${writing(s) ? `<fieldset><legend>총점${prev && prev.taste && prev.taste.overall != null ? ` <small>지난번 ${prev.taste.overall}점</small>` : ''}</legend>${seg('overall', [1, 2, 3, 4, 5], 1, true)}</fieldset>
     <fieldset id="t-map"></fieldset><fieldset id="t-notes"></fieldset><fieldset id="t-feel"></fieldset>
     <fieldset><legend>물총</legend>${seg('spurt', SPURT, 0)}</fieldset>
-    <textarea id="memo" aria-label="메모" placeholder="메모" rows="2">${esc(T.memo)}</textarea>` : tasteCard(s, old)}
+    <textarea id="memo" aria-label="메모" placeholder="메모" rows="2">${esc(T.memo)}</textarea>` : tasteCard(s, old) + flowCard(s)}
     ${(s.coach || []).map(n => `<section class="said"><h4>코치</h4>${n.title ? `<b>${esc(advised(n))}</b>` : ''}<p>${esc(n.text)}</p></section>`).join('')}
     <div class="ask-now" id="t-bar"></div>
   </div>`;
@@ -724,11 +740,14 @@ function drawShot() {
   if (cursor == null) { detail.value('p', a.avgP ?? null, '평균'); detail.value('f', a.avgF ?? null, '평균'); detail.value('w', s.finalW, '최종'); }
   else for (const k of ['p', 'f', 'w']) detail.value(k, at(s.data, k, c), c.toFixed(1) + '초');
 }
+// 이 샷의 분석이 어디까지 왔나. wait: 물어보고 답을 아직 안 가져옴, told: 답을 받음. 그 뒤에 평가를 고쳤으면 새로 분석받는다
+const asking = () => { const m = (db.chat || [])[db.chat ? db.chat.length - 1 : 0]; return m && m.role === 'user' ? m : null; };
+const said = s => { const m = asking(); return m && m.shotId === s.id ? 'wait' : (s.coach || []).some(n => n.at >= (s.ratedAt || 0)) ? 'told' : ''; };
 // 적는 동안에는 취소와 저장만. 저장하면 다음에 바꿀 한 가지가 정해지고, 마지막 샷이면 다음 샷에 저절로 들어간다
 function renderBar() {
   const s = by(db.shots, shotId), x = s.draft ? null : how.lesson(db, s); if (!$('t-bar')) return;
   put($('t-bar'), !x ? '<div class="duo"><button type="button" class="btn" data-act="drop-taste">취소</button><button type="button" class="btn main" data-act="keep-taste">저장</button></div>'
-    : `${x.wait || ((s.coach || [])[0] || {}).title ? '' : `<div class="next"><small>다음 샷</small><b>${esc(x.title)}</b>${x.detail ? `<span>${esc(x.detail)}</span>` : ''}</div>`}<div class="duo"><button type="button" class="btn" data-act="apply">한 잔 더</button><button type="button" class="btn main" data-act="talk">Claude 분석 받기</button></div>`);
+    : `${x.wait || ((s.coach || [])[0] || {}).title ? '' : `<div class="next"><small>다음 샷</small><b>${esc(x.title)}</b>${x.detail ? `<span>${esc(x.detail)}</span>` : ''}</div>`}<div class="duo"><button type="button" class="btn" data-act="apply">한 잔 더</button><button type="button" class="btn main" data-act="${said(s) ? 'talk-on' : 'talk'}">${{ wait: '받던 분석 이어 보기', told: '이어서 묻기' }[said(s)] || 'Claude 분석 받기'}</button></div>`);
 }
 const goTo = h => { if (location.hash === h) route(); else location.hash = h; };
 // 이미 잰 무게는 원두나 내리는 법을 바꿔도 이어 간다
@@ -764,7 +783,7 @@ function readAdvice(id) {
   const a = by(db.advice || [], id), d = $('dlg-form'); if (!a) return; const on = db.setup.changed && db.setup.changed.adviceId === a.id;
   d.dataset.kind = 'advice'; $('dlg').classList.add('wide'); d.innerHTML = `<header class="dh"><div><p class="tip">${esc(when(a.at))} · ${esc(beanName(a.base.setup.beanId))}</p><h3>${esc(a.title)}</h3><p>${esc(a.detail)}</p></div>${SHUT}</header>
     <div class="read">${a.q ? `<p class="mute">“${esc(a.q)}”</p>` : ''}<p>${esc(a.text)}</p><p class="tip">${esc(setLine(a))}</p></div>
-    <div class="acts2">${on ? '<button type="button" class="btn" data-act="drop-advice">적용 안 함</button>' : `<button type="button" class="btn main" data-act="set-advice" data-id="${esc(a.id)}">적용</button>`}<button type="button" class="btn" data-act="advice">목록으로</button></div>`;
+    <div class="acts2">${on ? '<button type="button" class="btn" data-act="drop-advice">적용 안 함</button>' : `<button type="button" class="btn main" data-act="set-advice" data-id="${esc(a.id)}">적용</button>`}${shotOfAdvice(a) ? `<button type="button" class="btn" data-act="advice-on" data-id="${esc(a.id)}">이어서 묻기</button>` : ''}<button type="button" class="btn" data-act="advice">목록으로</button></div>`;
   $('dlg').scrollTop = 0;
 }
 
@@ -864,8 +883,20 @@ function takeKit() {
   toast('도구를 등록했어요.', () => { [db.baskets, db.kit] = JSON.parse(was); flowUse(); persist(); route(); });
 }
 $('dlg').addEventListener('close', () => { $('dlg').classList.remove('wide', 'pic'); editing = null; unpour(); });
-// 읽기만 하는 창은 바깥을 눌러도 닫힌다
-$('dlg').addEventListener('click', e => { if (e.target !== $('dlg') || !['advice', 'fit', 'gone', 'menu'].includes($('dlg-form').dataset.kind)) return; const r = $('dlg').getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) $('dlg').close(); });
+// 어떤 창이든 바깥을 누르면 닫힌다. 안에서 누르기 시작해 바깥에서 뗀 것(글자 고르기)은 세지 않는다. 적던 것이 있으면 다시 열 수 있게 한다
+let outer = false; const outside = e => { const r = $('dlg').getBoundingClientRect(); return e.target === $('dlg') && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom); };
+$('dlg').addEventListener('pointerdown', e => (outer = outside(e)));
+$('dlg').addEventListener('click', e => { if (!outer || !outside(e)) return; outer = false; away(); });
+const typedIn = f => [...f.elements].some(x => (x.tagName === 'SELECT' ? x.selectedIndex !== Math.max(0, [...x.options].findIndex(o => o.defaultSelected)) : ['INPUT', 'TEXTAREA'].includes(x.tagName) && x.value !== x.defaultValue));
+function away() {
+  const f = $('dlg-form'), kind = f.dataset.kind; if (kind === 'back') return acts['tab-stay']();
+  const keep = ['goods', 'again'].includes(kind) || (kind === 'bean' && editing && 'sizes' in editing) || (!['advice', 'fit', 'gone', 'menu'].includes(kind) && typedIn(f)), was = { ...f.dataset }, cls = $('dlg').className, ed = editing, at = shotId, parts = [...f.childNodes];
+  $('dlg').close(); if (!keep) return;
+  toast('적던 창을 닫았어요.', () => {
+    if ($('dlg').open || ((kind === 'fix' || kind === 'scents' || kind === 'cup') && shotId !== at)) return;
+    f.replaceChildren(...parts); for (const k of Object.keys(f.dataset)) delete f.dataset[k]; Object.assign(f.dataset, was); $('dlg').className = cls; editing = ed; $('dlg').showModal();
+  }, '다시 열기');
+}
 $('dlg-form').addEventListener('submit', e => {
   e.preventDefault(); const f = $('dlg-form').dataset;
   if (f.kind === 'bean') {
@@ -890,11 +921,12 @@ $('dlg-form').addEventListener('submit', e => {
 
 /* ───── 코치 ───── */
 const QUICK = ASKS.slice(1, 5), PLAN = ASKS[5], HINT = '예: 끝이 시었어요';
-let talkId = null, draft = '', busy = null, chatErr = '', noAI = false, typed = '';
+let talkId = db.settings.talk || null, draft = db.settings.ask || '', busy = null, chatErr = '', noAI = false, typed = '';
 const talkShot = () => by(db.shots, talkId) || latest()[0] || null;
 function talkInfo() {
   const s = talkShot(), su = s ? s.setup : db.setup;
-  return { focus: s, shots: latest(), bean: by(db.beans, su.beanId), grinder: grinderOf(su.grinderId), names: { bean: beanName, basket: id => basketOf(id).name, grinder: id => grinderOf(id).name } };
+  const ad = s && (db.advice || []).find(a => shotOfAdvice(a) === s), [last] = ad ? Object.entries({ ...ad.apply.setup, ...ad.apply.recipe }) : [];
+  return { focus: s, last, shots: latest(), bean: by(db.beans, su.beanId), grinder: grinderOf(su.grinderId), names: { bean: beanName, basket: id => basketOf(id).name, grinder: id => grinderOf(id).name } };
 }
 // 답이 써지기 전, 무엇을 읽고 있는지 보여 준다
 const lookText = () => { const s = talkShot(), n = Math.min(12, latest().length); return `${s ? `${Math.round(s.endT)}초 추출 곡선` : '설정'}${n > 1 ? `과 최근 샷 ${n}개` : ''}를`.replace('곡선를', '곡선을').replace('설정를', '설정을'); };
@@ -921,18 +953,22 @@ function renderCoach() {
     <div class="top"><h2>코치</h2>${chat.length ? '<button class="link" data-act="clear-chat">대화 지우기</button>' : ''}</div>
     <div class="msgs" id="msgs" aria-live="polite">${talk || `<div class="hello">${s ? `<a class="mini" href="#shot/${esc(s.id)}" aria-label="샷 자세히 보기">${spark(s.data, s.endT)}</a>` : ''}<h3>${s ? '이 샷은 어땠나요?' : '아직 내린 샷이 없어요'}</h3></div>`}
       ${waiting ? `<div class="wait"><p>${fresh ? '코치 창에서 답하고 있어요' : '답을 아직 가져오지 않았어요'}</p><button class="btn" data-act="ask-again">${fresh ? '코치 창 다시 열기' : '다시 묻기'}</button></div>` : ''}${busy ? `<div class="msg live"><p id="typed">${esc(typed)}</p>${typed ? '' : `<p class="mute" id="look">${esc(lookText())} 읽고 생각하는 중</p>`}</div>` : ''}${chatErr ? `<p class="err" role="alert">${esc(chatErr)}</p>` : ''}</div>
-    <div class="ask">${s ? `<select id="talk-shot" aria-label="이야기할 샷">${opts(latest().slice(0, 30).map(x => [x.id, [when(x.at), beanName(x.setup.beanId)].join(' · ')]), s.id)}</select>` : ''}<div class="chips">${QUICK.map(q => `<button type="button" data-quick="${q}">${q}</button>`).join('')}<button type="button" data-act="plan">앞으로의 계획</button></div>
+    <div class="ask">${s ? `<select id="talk-shot" aria-label="이야기할 샷">${opts(latest().slice(0, 30).map(x => [x.id, [when(x.at), beanName(x.setup.beanId)].join(' · ')]), s.id)}</select>` : ''}<div class="chips">${QUICK.map(q => `<button type="button" data-quick="${q}">${q}</button>`).join('')}<button type="button" data-act="plan">앞으로의 계획</button>${s && (s.coach || []).length ? '<button type="button" data-act="again-ask">처음부터 다시 분석</button>' : ''}</div>
       <form id="ask-form"><textarea id="ask" rows="1"${on ? '' : ` maxlength="${WORDS}"`} aria-label="피드백" placeholder="${HINT}">${esc(draft)}</textarea>${canTalk() ? `<button class="btn mic" type="button" data-act="mic" aria-label="음성으로 입력" aria-pressed="${!!mic}"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg></button>` : ''}${busy ? '<button class="btn" type="button" data-act="stop-ask">멈추기</button>' : `<button class="btn main" type="submit">${on ? '보내기' : '분석 받기'}</button>`}</form></div>
   </div>`;
-  $('ask').oninput = e => (draft = e.target.value);
+  $('ask').oninput = e => { draft = e.target.value; keepAsk(); };
   $('ask-form').onsubmit = e => { e.preventDefault(); send(draft); };
-  if ($('talk-shot')) $('talk-shot').onchange = e => { talkId = e.target.value; renderCoach(); };
+  if ($('talk-shot')) $('talk-shot').onchange = e => { talkId = e.target.value; keepAsk(); renderCoach(); };
   const m = $('msgs'); m.scrollTop = m.scrollHeight;
 }
+// 쓰다 만 말과 이야기하던 샷은 앱을 닫았다 열어도 남는다
+const keepAsk = () => { db.settings.ask = draft; db.settings.talk = talkId; persistSoon(); };
+const shotOfAdvice = a => by(db.shots, a.shotId || ((db.chat || []).find(m => m.adviceId === a.id) || {}).shotId) || db.shots.find(s => (s.coach || []).some(n => n.text === a.text)) || null;
+function talkOn(id) { talkId = id; keepAsk(); goTo('#coach'); }
 const say = m => { db.chat.push({ at: Date.now(), ...m }); if (db.chat.length > 60) db.chat.splice(0, db.chat.length - 60); };
 function addAnswer(r, s, q) {
   const a = toRecord(uid(), Date.now(), q || '', r, s || { setup: fromShot({ setup: db.setup, recipe: db.setup.recipe }), recipe: db.setup.recipe });
-  if (a) { db.advice = [a, ...(db.advice || [])].slice(0, 40); }
+  if (a) { if (s) a.shotId = s.id; db.advice = [a, ...(db.advice || [])].slice(0, 40); }
   say({ role: 'assistant', text: r.text, change: r.change, shotId: s && s.id, adviceId: a ? a.id : undefined }); noteShots(db);
 }
 function takeAnswer(raw) {
@@ -1004,7 +1040,7 @@ function openCoach(text) {
   if (!coachTab) { const a = document.createElement('a'); a.href = COACH + h; a.target = '_blank'; document.body.append(a); a.click(); a.remove(); }
   while (db.chat.length && db.chat[db.chat.length - 1].role === 'user') db.chat.pop(); // 답을 가져오지 않은 앞 질문은 남기지 않는다
   say({ role: 'user', text, shotId: info.focus.id });
-  draft = ''; chatErr = ''; persist(); if (view === 'coach') renderCoach();
+  draft = ''; keepAsk(); chatErr = ''; persist(); if (view === 'coach') renderCoach();
 }
 async function send(text) {
   stopMic();
@@ -1012,7 +1048,7 @@ async function send(text) {
   if (!embedded()) return openCoach(text);
   const s = talkShot(), data = context(talkInfo());
   const chat = db.chat, ctl = new AbortController(); say({ role: 'user', text, shotId: s && s.id }); const mine = chat[chat.length - 1];
-  draft = ''; chatErr = ''; typed = ''; busy = ctl; renderCoach();
+  draft = ''; keepAsk(); chatErr = ''; typed = ''; busy = ctl; renderCoach();
   try {
     const r = await ask(chat, data, ctl.signal, t => busy === ctl && showTyped(t));
     addAnswer(r, s, text);
@@ -1119,6 +1155,9 @@ const acts = {
   // 한 번 누르면 바로 묻는다
   talk: () => { if (now() - keptAt < 0.6) return; talkId = shotId; // 저장을 두 번 눌렀을 때 바로 분석이 열리지 않게
     if (embedded()) { location.hash = '#coach'; view = 'coach'; } send(ASKS[0]); },
+  // 이 샷에서 하던 이야기로 돌아간다
+  'again-ask': () => send(ASKS[0]), resume: el => talkOn(el.dataset.id),
+  'talk-on': () => { if (now() - keptAt < 0.6) return; talkOn(shotId); }, 'advice-on': el => { const a = by(db.advice || [], el.dataset.id), s = a && shotOfAdvice(a); if (!s) return; $('dlg').close(); talkOn(s.id); },
   connect: () => connect(false), 'connect-any': () => connect(true), sim: () => arm(true), arm: () => { if (!following()) return arm(false); run.follow = true; flow.glass = null; got.cup = null; got.ask = false; flow.tare(flow.load); arm(false); }, cancel, stop,
   start: () => { rec.begin(now(), false); run.blind = !anyLive(); started(); strip(); },
   // 저울이 있으면 저울에 있는 데서 이어 가고, 손으로 넘길 때는 처음부터
@@ -1199,7 +1238,7 @@ document.addEventListener('change', e => {
 });
 
 const VIEWS = ['brew', 'plan', 'go', 'log', 'shot', 'coach', 'gear'], ORDER = ['brew', 'plan', 'go'];
-let logTop = 0; // 샷을 보고 돌아왔을 때 보던 자리로
+let openShot = null; let logTop = 0; // 샷을 보고 돌아왔을 때 보던 자리로
 function route() {
   stopMic(); flush(); const was = view === 'shot' && shotId;
   const [h, id = ''] = location.hash.slice(1).split('/'); let to = VIEWS.includes(h) ? h : 'brew', from = null;
@@ -1207,7 +1246,7 @@ function route() {
   // 추출하는 동안 화면이 뒤로 넘어가도 샷을 잃지 않게 제자리에 둔다. 컵을 올리고 기다리는 중이면 원두와 내리는 법까지는 보고 올 수 있다
   if (to !== 'go' && rec.mode !== 'idle') { if (rec.mode === 'run' || rec.mode === 'settle') { quiet('#go'); to = 'go'; } else if (run.isSim || !BREW.includes(to)) cancel(); }
   if (view === 'log') logTop = $('view-log').scrollTop; const back = view === 'shot' && to === 'log', step = ORDER.indexOf(to) - ORDER.indexOf(view), near = ORDER.includes(to) && ORDER.includes(view);
-  if (view !== to) from = to === 'shot' ? [28, 0] : back ? [-28, 0] : near ? [step > 0 ? 28 : -28, 0] : [0, 8]; view = to; picked = null; document.body.dataset.view = view;
+  if (view !== to) from = to === 'shot' ? [28, 0] : back ? [-28, 0] : near ? [step > 0 ? 28 : -28, 0] : [0, 8]; view = to; if (to === 'shot') openShot = shotId; else if (to === 'log') openShot = null; picked = null; document.body.dataset.view = view;
   for (const v of VIEWS) $('view-' + v).hidden = v !== view;
   const tab = 'nav-' + (BREW.includes(view) ? 'brew' : view === 'shot' ? 'log' : view); for (const n of document.querySelectorAll('nav a')) { if (n.id === tab) n.setAttribute('aria-current', 'page'); else n.removeAttribute('aria-current'); }
   if (view === 'go' && rec.mode === 'idle') free();
@@ -1215,10 +1254,12 @@ function route() {
   ({ brew: renderHome, plan: renderPlan, go: paint, log: renderLog, shot: renderShot, coach: renderCoach, gear: renderGear })[view]();
   if (back) $('view-log').scrollTop = logTop; else if (from) $('view-' + view).scrollTop = 0;
   if (from) glide($('view-' + view), ...from, 240, 0.25);
+  if (view === 'shot' && toast.of === shotId) hush();
   if (was && (view !== 'shot' || shotId !== was)) leaveTaste(was);
 }
 // 보고 있는 탭을 다시 누르면 맨 위로
-document.querySelector('nav').addEventListener('click', e => { const a = e.target.closest('a'); if (a && a.hash === '#' + view) $('view-' + view).scrollTo({ top: 0, behavior: calm.matches ? 'auto' : 'smooth' }); });
+// 다른 탭에 다녀와 기록을 누르면 보던 샷으로 돌아간다. 거기서 한 번 더 누르면 목록이다
+document.querySelector('nav').addEventListener('click', e => { const a = e.target.closest('a'); if (a && a.id === 'nav-log' && !['log', 'shot'].includes(view) && by(db.shots, openShot)) { e.preventDefault(); location.hash = '#shot/' + openShot; return; } if (a && a.hash === '#' + view) $('view-' + view).scrollTo({ top: 0, behavior: calm.matches ? 'auto' : 'smooth' }); });
 addEventListener('hashchange', async () => { if (/^#(a|set|bean|gear)-/.test(location.hash)) { if (!embedded()) await receive(); else return; } route(); });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { keepTrace(); return flush(); }
