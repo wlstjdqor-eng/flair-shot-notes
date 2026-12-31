@@ -32,7 +32,14 @@ module.exports = async () => {
     taste: { notes: [], memo: '', ...taste },
     measured: { beans: 18.2, grounds: 17.9, pf: 520, pfName: '포터필터 1', glass: 160, cup: '흰 데미타세' },
   });
-  const T = (overall, balance, spurt = 0, notes = []) => ({ overall, balance, spurt, notes });
+  const T = (overall, balance, spurt = 0, notes = []) => ({
+    overall,
+    sour: Math.max(1, 1 - balance),
+    sweet: Math.max(0, overall - 2),
+    bitter: Math.max(1, 1 + balance),
+    spurt,
+    notes,
+  });
   d.shots = [
     mk(1, 0.05, 'k1', 'flat', 4.6, 1.02, T(5, 0, 0, ['딸기', '꿀'])),
     mk(2, 0.1, 'k1', 'flat', 4.6, 1, T(4, 0)),
@@ -47,7 +54,7 @@ module.exports = async () => {
     mk(11, 12, 'k4', 'flat', 5.0, 1, T(4, 0, 0, ['초콜릿'])),
     mk(12, 13, 'k4', 'flat', 4.8, 1.1, T(3, 1)),
     mk(13, 30, 'k5', 'flat', 4.6, 1, {}),
-    mk(14, 45, 'k6', 'flat', 4.8, 1, T(3, 0)),
+    mk(14, 45, 'k6', 'flat', 4.8, 1, { overall: 3, balance: -1, body: 0.5, feel: ['단맛'] }), // 신맛과 쓴맛을 한 줄로 적던 예전 기록
   ];
   d.kit = {
     v: 2,
@@ -69,11 +76,11 @@ module.exports = async () => {
       if (kept[b.id][1]) b.left = { g: kept[b.id][1], at: now - 9.5 * day };
     }
   const lv = [
-    [0, { 딸기: 3, 꿀: 2 }, ['단맛', '긴 여운'], 0.5],
-    [1, { 딸기: 2, 자두: 1 }, ['단맛'], 0],
-    [2, { 딸기: 1 }, [], -0.5],
+    [0, { 딸기: 3, 꿀: 2 }, ['깔끔함', '긴 여운'], 1],
+    [1, { 딸기: 2, 자두: 1 }, ['부드러움'], 0],
+    [2, { 딸기: 1 }, [], -1],
     [3, { 딸기: 1 }, ['떫음'], -1],
-    [4, {}, ['풋내', '시면서 씀'], -1.5],
+    [4, {}, ['풋내'], -2],
   ];
   for (const [i, l, feel, body] of lv) Object.assign(d.shots[i].taste, { notes: Object.keys(l), lv: l, feel, body });
   const s = d.shots[2],

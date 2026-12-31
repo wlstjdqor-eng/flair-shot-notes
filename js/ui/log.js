@@ -2,7 +2,7 @@
 import * as how from '../plan.js';
 import { db } from '../store.js';
 import { spark } from '../chart.js';
-import { balWord, SPURT, bucket, BAL, profile, bodyWord, noteWords, sameTaste } from '../taste.js';
+import { balWord, SPURT, bucket, TONES, tones, told, feelOf, profile, bodyWord, noteWords, sameTaste } from '../taste.js';
 import { lose } from '../fresh.js';
 import { S } from './state.js';
 import { esc, persist, toast, $, by, once, dayName, clock, latest, basketOf, n1, opts, grinderOf, beanName, refShot } from './base.js';
@@ -13,9 +13,7 @@ import { dueText } from './gear.js';
 import { route } from './nav.js';
 
 export const tasteWord = T =>
-  !T || (T.overall == null && T.balance == null)
-    ? '평가 전'
-    : [balWord(T), T.spurt ? '물총 ' + SPURT[T.spurt] : ''].filter(Boolean).join(' · ') || '–';
+  !T || (T.overall == null && !told(T)) ? '평가 전' : [balWord(T), T.spurt ? '물총 ' + SPURT[T.spurt] : ''].filter(Boolean).join(' · ') || '–';
 export const refKey = s => s.setup.beanId + '|' + s.setup.basketId;
 export const isRef = s => (refShot(s.setup) || {}).id === s.id;
 export const tags = s =>
@@ -24,7 +22,7 @@ export const tags = s =>
     .join('');
 // 분쇄도마다 맛이 어땠는지 한눈에. 그라인더와 바스켓이 다르면 눈금을 견줄 수 없어 가장 최근 조합만 모은다
 function tasteMap(list) {
-  const rated = list.filter(s => s.taste && s.taste.balance != null && s.taste.overall != null);
+  const rated = list.filter(s => s.taste && told(s.taste) && s.taste.overall != null);
   if (!rated.length) return '';
   const { grinderId, basketId } = rated[0].setup,
     use = rated.filter(s => s.setup.grinderId === grinderId && s.setup.basketId === basketId),
@@ -35,12 +33,21 @@ function tasteMap(list) {
     of = x => use.filter(s => s.setup.grind === x);
   const best = [...cols].sort((a, b) => avg(of(b)) - avg(of(a)) || of(b).length - of(a).length)[0],
     fine = g.finer !== 'up';
-  const cell = (x, y) => {
-    const l = of(x).filter(s => bucket(s.taste.balance) === y);
-    return `<div>${l.length ? `<a href="#shot/${esc(l[0].id)}" class="${avg(l) >= 4 ? 'good' : ''}" aria-label="분쇄도 ${esc(x)}, ${BAL[y + 2]}, ${n1(avg(l))}점, ${l.length}번">${n1(avg(l))}</a>` : ''}</div>`;
+  const cell = x => {
+    const l = of(x);
+    return `<div><a href="#shot/${esc(l[0].id)}" class="${avg(l) >= 4 ? 'good' : ''}" aria-label="분쇄도 ${esc(x)}, ${n1(avg(l))}점, ${l.length}번">${n1(avg(l))}</a></div>`;
   };
+  // 그 분쇄도에서 느낀 세기의 평균. 클수록 셌다
+  const dot = (x, [k, name, words]) => {
+    const l = of(x)
+        .map(s => tones(s.taste)[k])
+        .filter(v => v != null),
+      m = l.reduce((n, v) => n + v, 0) / l.length;
+    return `<div>${l.length ? `<i style="--k:${(m / 3).toFixed(2)}" role="img" aria-label="분쇄도 ${esc(x)}, ${name} ${words[Math.round(m)]}"></i>` : ''}</div>`;
+  };
+  const rows = TONES.slice(0, 3).filter(([k]) => use.some(s => tones(s.taste)[k] != null));
   return `<section class="map"><p><b>분쇄도 ${esc(best)}에서 가장 좋았어요</b><span>${esc(basketOf(basketId).name)}</span></p><div class="grid" style="--n:${cols.length}">
-    ${[-2, -1, 0, 1, 2].map(y => `<div class="r${y === 0 ? ' mid' : ''}"><span>${{ '-2': '신맛', 0: '딱 좋음', 2: '쓴맛' }[y] || ''}</span>${cols.map(x => cell(x, y)).join('')}</div>`).join('')}
+    <div class="r mid"><span>총점</span>${cols.map(cell).join('')}</div>${rows.map(t => `<div class="r"><span>${t[1]}</span>${cols.map(x => dot(x, t)).join('')}</div>`).join('')}
     <div class="r foot"><span></span>${cols.map((x, i) => `<div>${i === 0 ? `<small>${fine ? '곱게' : '굵게'}</small>` : i === cols.length - 1 ? `<small>${fine ? '굵게' : '곱게'}</small>` : ''}<b>${esc(x)}</b></div>`).join('')}</div></div></section>`;
 }
 // 이 원두에서 어떤 향이 얼마나 났는지, 언제 가장 셌는지
@@ -56,7 +63,7 @@ export const maps = l => {
 };
 // 한 줄로 줄인 평가와 피드백. 피드백은 코치에게 받은 것, 없으면 앱이 제안한 다음 한 가지
 const tasteSum = T =>
-  [tasteWord(T), bucket(T.body) ? bodyWord(T) : '', ...(T.feel || []), T.aroma != null && `향 ${T.aroma}점`, noteWords(T).join(', ')]
+  [tasteWord(T), bucket(T.body) ? bodyWord(T) : '', ...feelOf(T), T.aroma != null && `향 ${T.aroma}점`, noteWords(T).join(', ')]
     .filter(x => x && x !== '–')
     .join(' · ') || '–';
 export const advised = n => (n.title ? `${n.title.replace(/ 바꾸기$/, '')} ${n.detail}` : '');

@@ -4,6 +4,7 @@ import { aimed, guideP } from '../coach.js';
 import { groupBeans } from '../beans.js';
 import { hurry, supply, ageAt, fresh as prime, rush } from '../fresh.js';
 import { paint as drawBean } from '../art.js';
+import { told } from '../taste.js';
 import { esc, calm, by, once, real, latest, planOf, n1, opts } from './base.js';
 
 // 다른 원두가 생기면 예시 원두는 목록에서 뺀다
@@ -14,7 +15,7 @@ export const grouped = () => once('beans', () => groupBeans(myBeans(), lastUse, 
 // 남은 원두. 구매한 양을 적은 원두만 센다
 export const stock = b => (b ? once('stock ' + b.id, () => supply(b, db.shots, aimed(planOf(b.id)))) : null);
 export const beanShots = id => once('shots ' + id, () => latest().filter(s => s.setup.beanId === id && !s.demo));
-export const rated = s => !!(s.taste && (s.taste.overall != null || s.taste.balance != null));
+export const rated = s => !!(s.taste && (s.taste.overall != null || told(s.taste)));
 export const score = T => (T && T.overall != null ? `${T.overall}점` : '');
 const whenGood = f =>
   f.state === 'rest'

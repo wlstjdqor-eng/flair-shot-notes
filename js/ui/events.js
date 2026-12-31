@@ -36,7 +36,8 @@ import { stock, arts } from './beaninfo.js';
 import { keepWeight, redraw, touched, bump, choose, useShot, dropChange, openWhy, useFit, setSetup } from './plan.js';
 import { strip, hand } from './go.js';
 import { relearn, refKey, renderLog, dropShots } from './log.js';
-import { keptAt, keepTaste, noteChip, penned, fitMap, drawTaste, tasted, padAt, pen, tapNote, dropTaste, scents, setPad } from './taste.js';
+import { keptAt, keepTaste, noteChip, penned, fitMap, drawTaste, tasted, pen, tapNote, dropTaste, scents } from './taste.js';
+import { setTone, tones } from '../taste.js';
 import { renderShot, saveFix, fixShot } from './shot.js';
 import { pop, bar, DONE, away } from './window.js';
 import { readAdvice, openAdvice } from './advice.js';
@@ -570,7 +571,7 @@ export const acts = {
   'backup-file': saveFile,
 };
 document.addEventListener('click', e => {
-  const el = e.target.closest('[data-quick],[data-act],[data-step],[data-taste],[data-note],[data-feel],[data-size],#pad,.picking a');
+  const el = e.target.closest('[data-quick],[data-act],[data-step],[data-taste],[data-tone],[data-note],[data-feel],[data-size],.picking a');
   if (!el) return;
   const d = el.dataset;
   if (d.quick) return send(d.quick);
@@ -598,13 +599,11 @@ document.addEventListener('click', e => {
   const on = by(db.shots, S.shotId);
   if (!on) return;
   const T = pen(on); // 방금 지운 샷일 수 있다
-  if (el.id === 'pad') {
-    if (S.drag) {
-      S.drag = null;
-      return;
-    }
-    return e.target.closest('.now') ? setPad(T, null, null) : setPad(T, ...padAt(e));
-  } // 점을 다시 누르면 지운다
+  if (d.tone) {
+    const v = +d.v;
+    setTone(T, d.tone, tones(T)[d.tone] === v ? null : v); // 찍은 자리를 다시 누르면 지운다
+    return tasted('map');
+  }
   if (d.taste) {
     const v = +d.v;
     T[d.taste] = T[d.taste] === v ? null : v;
@@ -638,12 +637,7 @@ document.addEventListener('change', e => {
     el.value = '';
     return;
   }
-  if (d.pad) {
-    const s = by(db.shots, S.shotId);
-    if (!s) return;
-    const T = pen(s);
-    setPad(T, d.pad === 'balance' ? +el.value : T.balance || 0, d.pad === 'body' ? +el.value : T.body || 0);
-  } else if (d.set) setSetup(d.set, el);
+  if (d.set) setSetup(d.set, el);
   else if (d.grinder) {
     const g = db.grinders[+d.grinder];
     if (d.k === 'step') {

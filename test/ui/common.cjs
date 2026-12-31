@@ -74,7 +74,9 @@ const boot = async fast => {
       });
     })
     .listen(0);
-  return { srv, url: `http://localhost:${srv.address().port}/`, b: await font(await chromium.launch(), fast), errs: [] };
+  // 윈도우의 브라우저에는 블루투스가 있고 리눅스에는 없다. 어디서나 같게 꺼 두고, 기기가 필요한 시험은 fake로 흉내 낸다
+  const b = await chromium.launch({ args: ['--disable-blink-features=WebBluetooth'] });
+  return { srv, url: `http://localhost:${srv.address().port}/`, b: await font(b, fast), errs: [] };
 };
 // 창을 닫으면 앱이 뒤로 한 칸 간다. 그 일이 끝나기를 기다린다. 닫자마자 주소를 바꾸면 서로 꼬인다
 const closed = p => p.waitForFunction(() => !document.getElementById('dlg').open && !(history.state || {}).win);
@@ -180,24 +182,8 @@ const faint = (least = 3) => {
   all.remove();
   return bad;
 };
-// 맛 지도에서 [신맛-쓴맛, 농도] 자리를 누른다
-const tapPad = (p, x, y = 0) =>
-  p.evaluate(
-    ([x, y]) => {
-      const e = document.getElementById('pad'),
-        r = e.getBoundingClientRect();
-      e.dispatchEvent(
-        new MouseEvent('click', {
-          bubbles: true,
-          clientX: r.left + (r.width * (50 + x * 21)) / 100,
-          clientY: r.top + (r.height * (50 - y * 19)) / 100,
-        }),
-      );
-    },
-    [x, y],
-  );
-// 규격대로 신호를 보내는 가짜 저울과 압력계. lag은 영점 명령에 저울이 반응하기까지 걸리는 시간(ms)
-// late: 신호마다 이만큼(ms)까지 늦게 오고, 4초마다 0.35초씩 막혔다가 한꺼번에 온다
+// 맛의 세기를 한 줄에 찍는다
+const tapTone = (p, key, v) => p.click(`[data-tone=${key}][data-v="${v}"]`);
 const fake = () => {
   const U = n => `0000${n}-0000-1000-8000-00805f9b34fb`,
     sum = a => new Uint8Array([...a, a.reduce((x, y) => x ^ y, 0)]);
@@ -255,7 +241,9 @@ const fake = () => {
     return T.em && new Uint8Array([2, 27, 0, 0, P >> 8, P & 255, 80, 0, 0, 0]);
   });
   const list = [em, sc];
-  Object.defineProperty(navigator, 'bluetooth', { value: { requestDevice: async () => list.shift() } });
+  Object.defineProperty(navigator, 'bluetooth', {
+    value: { requestDevice: async () => list.shift() || Promise.reject(new DOMException('User cancelled', 'NotFoundError')) },
+  }); // 둘을 다 골랐으면 고르기 창을 닫은 것처럼
 };
 // 몇 주 쓴 것처럼 채운 기록으로: 거르기, 더 보기, 고치기, 원두 묶기와 정리, 코치에게 다시 묻기, 백업, 새 버전 알림
 const fill = async p =>
@@ -300,4 +288,4 @@ const done = errs => {
   console.log(errs.length ? '오류:\n' + errs.join('\n') : '화면 오류 없음');
   process.exitCode = errs.length ? 1 : 0;
 };
-module.exports = { chromium, http, fs, path, root, out, mime, font, boot, tapPad, fake, fill, done, hurry, faint, closed, load };
+module.exports = { chromium, http, fs, path, root, out, mime, font, boot, tapTone, fake, fill, done, hurry, faint, closed, load };

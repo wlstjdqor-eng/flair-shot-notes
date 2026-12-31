@@ -1,6 +1,6 @@
 // 추출 양상을 읽는다. 적시기, 압력, 흐름, 마무리를 목표와 견주고, 가장 눈에 띄는 것 하나를 한 문장으로 말한다
 import { analyze, measure } from './coach.js';
-import { feels } from './taste.js';
+import { clash, feels, lean, told } from './taste.js';
 
 const r1 = x => Math.round(x * 10) / 10,
   mean = a => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null),
@@ -95,10 +95,11 @@ export function readShot(s) {
 // 저장한 맛이 추출에서 왔을지. 어디까지나 짐작이라 그렇게 말한다
 function tie(s, { burst, fast, slow, wave, short, even }) {
   const T = s.taste || {},
-    sour = T.balance < 0 || (!T.balance && feels(s, '풋내')),
-    bitter = T.balance > 0 || (!T.balance && feels(s, '떫음', '탄맛'));
-  if (T.balance == null && T.overall == null && !(T.feel || []).length) return '';
-  if (feels(s, '시면서 씀'))
+    off = lean(T),
+    sour = off < 0 || (!off && feels(s, '풋내')),
+    bitter = off > 0 || (!off && feels(s, '떫음', '탄맛'));
+  if (!told(T) && T.overall == null && !(T.feel || []).length) return '';
+  if (clash(T))
     return burst != null || wave
       ? '시면서 쓴 맛은 물이 고르게 지나지 못한 추출과 맞아요.'
       : '곡선은 고른데 시면서 썼다면 퍽 안쪽이 고르지 않았을 수 있어요.';

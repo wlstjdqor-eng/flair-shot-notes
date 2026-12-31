@@ -173,6 +173,35 @@ ok('평가 견주기: 켰다가 끈 것은 적지 않은 것과 같다', () => {
   );
   assert.ok(!ts.sameTaste({ notes: ['딸기'], lv: { 딸기: 2 } }, { notes: ['딸기'], lv: { 딸기: 3 } }));
 });
+ok('신맛, 단맛, 쓴맛은 따로 적고, 한 줄로 적던 예전 기록도 읽는다', () => {
+  const t = T => Object.values(ts.tones(T)).slice(0, 3);
+  assert.deepEqual(
+    [-2, -0.5, 0, 1, 2].map(balance => t({ balance })),
+    [
+      [3, null, null],
+      [2, null, null],
+      [1, null, 1],
+      [null, null, 2],
+      [null, null, 3],
+    ],
+  );
+  assert.deepEqual(t({ balance: -1, feel: ['시면서 씀', '단맛'] }), [2, 2, 2]);
+  assert.deepEqual(t(undefined), [null, null, null]);
+  assert.deepEqual([{}, { sour: 1 }, { sour: 3 }, { bitter: 2 }, { sour: 2, bitter: 1 }].map(ts.lean), [null, 0, -2, 1, -1]);
+  assert.deepEqual([{}, { balance: 0 }, { sour: 2, bitter: 2, sweet: 0 }, { sour: 1, sweet: 3 }].map(ts.balWord), [
+    '',
+    '고른 맛',
+    '시면서 씀 · 단맛 없음',
+    '가득한 단맛',
+  ]);
+  // 고칠 때만 새 모양이 되고, 나머지는 그대로 남는다
+  const T = { overall: 3, balance: -1, body: 0.5, feel: ['단맛', '떫음'] };
+  ts.setTone(T, 'body', 1);
+  assert.equal(T.balance, -1);
+  ts.setTone(T, 'bitter', 1);
+  assert.deepEqual(T, { overall: 3, sour: 2, sweet: 2, bitter: 1, body: 1, feel: ['떫음'] });
+  assert.ok(ts.sameTaste({ balance: -1 }, { sour: 2 }) && ts.blank({ sour: null }) && !ts.blank({ sweet: 0 }));
+});
 ok('도구 주소: 그대로 돌아오고, 이미 있는 것은 이름과 스펙만 바꾼다', () => {
   const L = [
       { kind: 'basket', name: '플레어58 기본 18g', spec: '58mm', like: 'flat' },

@@ -1,17 +1,78 @@
 // 맛을 어떻게 적는지. 화면을 모르는 순수한 계산.
 // 어떤 향이 있는지는 원두가 정하고, 그 향이 얼마나 나오는지는 추출이 정한다. 그래서 향은 원두마다 다른 목록에서 세기로 적고,
-// 시고 쓰고 묽고 진한 것은 지난 샷 옆에 점으로 찍는다.
-// taste: overall 1~5 · balance -2(시다)~2(쓰다) · body -2(묽다)~2(진하다) · notes 느낀 향, lv {향: 1~3} · feel 마신 뒤의 느낌 · spurt 물총 · memo. aroma 1~5는 예전 기록에만 있다
+// 신맛, 단맛, 쓴맛은 서로 반대가 아니라 함께 나기도 하므로 저마다 한 줄씩 세기를 찍는다(SCA 묘사 평가 양식도 따로 잰다).
+// taste: overall 1~5 · sour, sweet, bitter 0(없음)~3(셈) · body -2(묽다)~2(진하다) · notes 느낀 향, lv {향: 1~3} · feel 마신 뒤의 느낌 · spurt 물총 · memo. aroma 1~5는 예전 기록에만 있다
+// balance -2(시다)~2(쓰다)도 예전 기록에만 있다. 고쳐 쓰지 않고, 읽을 때 tones가 신맛과 쓴맛으로 나눈다
 import { guessOrigin } from './beans.js';
 
-export const BAL = ['찌르는 신맛', '살짝 심', '딱 좋음', '살짝 씀', '씀'],
-  BODY = ['묽음', '살짝 묽음', '적당', '살짝 진함', '진함'],
+export const BODY = ['묽음', '살짝 묽음', '알맞음', '살짝 진함', '진함'],
   SPURT = ['없음', '조금', '많음'];
 export const LV = ['', '은은', '또렷', '터짐'];
 // 0.5칸씩 적은 값을 다섯 낱말로 줄인다
 export const bucket = v => (v == null ? null : Math.abs(v) < 0.25 ? 0 : Math.abs(v) <= 1 ? Math.sign(v) : 2 * Math.sign(v));
-export const balWord = T => (T && T.balance != null ? BAL[bucket(T.balance) + 2] : ''),
-  bodyWord = T => (T && T.body != null ? BODY[bucket(T.body) + 2] : '');
+// [열쇠, 이름, 세기마다의 말, 첫 칸의 값]. 신맛과 쓴맛은 1까지가 기분 좋은 정도이고 2부터 거슬린다
+export const TONES = [
+  ['sour', '신맛', ['없음', '산뜻함', '시큼함', '찌름'], 0],
+  ['sweet', '단맛', ['없음', '은은함', '또렷함', '가득함'], 0],
+  ['bitter', '쓴맛', ['없음', '은은함', '씀', '많이 씀'], 0],
+  ['body', '농도', BODY, -2],
+];
+// 예전에는 느낌으로 적었고 지금은 줄에 찍는 것
+const MOVED = ['단맛', '산뜻한 산미', '시면서 씀'];
+export const feelOf = T => ((T && T.feel) || []).filter(x => !MOVED.includes(x));
+// 신맛, 단맛, 쓴맛, 농도의 세기. 적지 않은 것은 null
+export function tones(T) {
+  const t = T || {},
+    b = bucket(t.balance),
+    had = x => (t.feel || []).includes(x),
+    both = had('시면서 씀') ? 2 : null;
+  return {
+    sour: t.sour ?? (b < 0 ? 1 - b : (both ?? (b === 0 || had('산뜻한 산미') ? 1 : null))),
+    sweet: t.sweet ?? (had('단맛') ? 2 : null),
+    bitter: t.bitter ?? (b > 0 ? 1 + b : (both ?? (b === 0 ? 1 : null))),
+    body: bucket(t.body),
+  };
+}
+// 한 줄에 찍는다. 예전 기록이면 이때 새 모양으로 옮긴다
+export function setTone(T, k, v) {
+  if (k !== 'body') {
+    const { sour, sweet, bitter } = tones(T);
+    Object.assign(T, { sour, sweet, bitter });
+    delete T.balance;
+    if (T.feel) T.feel = feelOf(T);
+  }
+  T[k] = v;
+}
+// 신맛, 단맛, 쓴맛 가운데 하나라도 적었는지
+export const told = T => {
+  const t = tones(T);
+  return t.sour != null || t.sweet != null || t.bitter != null;
+};
+// 거슬린 쪽. 시면 0보다 작고 쓰면 0보다 크다. 둘 다 적지 않았으면 null
+export function lean(T) {
+  const { sour, bitter } = tones(T),
+    over = x => Math.max(0, (x ?? 0) - 1);
+  return sour == null && bitter == null ? null : over(bitter) - over(sour);
+}
+// 시면서 쓰다
+export const clash = T => {
+  const t = tones(T);
+  return t.sour >= 2 && t.bitter >= 2;
+};
+// 눈에 띄는 것만 한마디로
+export function balWord(T) {
+  if (!told(T)) return '';
+  const t = tones(T);
+  return (
+    [
+      ...(clash(T) ? ['시면서 씀'] : [['', '', '시큼함', '찌르는 신맛'][t.sour], ['', '', '씀', '많이 씀'][t.bitter]]),
+      ['단맛 없음', '', '또렷한 단맛', '가득한 단맛'][t.sweet],
+    ]
+      .filter(Boolean)
+      .join(' · ') || '고른 맛'
+  );
+}
+export const bodyWord = T => (T && T.body != null ? BODY[bucket(T.body) + 2] : '');
 
 // 향의 갈래. 정확히 무엇인지 모르겠으면 갈래 이름만 골라도 된다. 코치 창 주소에 순서로 실리므로 새 이름은 맨 뒤 갈래의 끝에만 더한다
 export const WHEEL = [
@@ -41,17 +102,18 @@ export const nameIndex = x => {
 };
 
 // 마신 뒤의 느낌. 좋았으면 앞의 것, 아쉬웠으면 뒤의 것부터 보여 준다. 이것도 순서로 실린다
-export const GOOD = ['단맛', '산뜻한 산미', '깔끔함', '긴 여운', '부드러움'],
-  BAD = ['시면서 씀', '떫음', '텁텁함', '풋내', '탄맛', '밋밋함'],
+export const GOOD = ['깔끔함', '긴 여운', '부드러움'],
+  BAD = ['떫음', '텁텁함', '풋내', '탄맛', '밋밋함'],
   FEELS = [...GOOD, ...BAD];
 export const feels = (s, ...names) => !!(s && s.taste && names.some(n => (s.taste.feel || []).includes(n)));
 
 // 두 평가가 같은지. 켰다가 다시 끈 것은 적지 않은 것과 같다. 아무것도 적지 않은 평가면 blank
 const plain = (T = {}) =>
   JSON.stringify([
-    ...['overall', 'balance', 'body', 'aroma', 'spurt'].map(k => T[k] ?? null),
+    ...['overall', 'body', 'aroma', 'spurt'].map(k => T[k] ?? null),
+    ...Object.values(tones(T)),
     (T.notes || []).map(n => [n, (T.lv || {})[n] || 0]).sort(),
-    [...(T.feel || [])].sort(),
+    feelOf(T).sort(),
     (T.memo || '').trim(),
   ]);
 export const sameTaste = (a, b) => plain(a || {}) === plain(b || {}),
@@ -143,11 +205,15 @@ export function profile(shots) {
 export const tasteLine = T =>
   [
     T.overall != null && `총점 ${T.overall}/5`,
-    balWord(T).replace('딱 좋음', '신맛과 쓴맛 균형'),
+    ...TONES.slice(0, 3).map(([k, name, words]) => {
+      const v = tones(T)[k];
+      return v != null && `${name} ${v}/3(${words[v]})`;
+    }),
+    clash(T) && '시면서 씀',
     T.body != null && `농도 ${bodyWord(T)}`,
     T.aroma != null && `향 ${T.aroma}/5`,
     T.bloom && `향 ${LV[T.bloom]}`,
     noteWords(T).length && `느낀 향 ${noteWords(T).join(', ')}`,
-    ...(T.feel || []),
+    ...feelOf(T),
     T.spurt != null && `물총 ${SPURT[T.spurt]}`,
   ].filter(Boolean);

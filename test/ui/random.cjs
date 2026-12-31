@@ -83,7 +83,7 @@ module.exports = async () => {
                 // 보이는 것 하나 누르기
                 const n = await p.evaluate(k => {
                   const dlg = document.querySelector('dialog[open]'),
-                    all = [...(dlg || document).querySelectorAll('a,button,summary,select,input,textarea,label.check,.pad')].filter(e => {
+                    all = [...(dlg || document).querySelectorAll('a,button,summary,select,input,textarea,label.check')].filter(e => {
                       const r = e.getBoundingClientRect();
                       return (
                         !e.disabled &&
@@ -91,7 +91,6 @@ module.exports = async () => {
                         r.height > 1 &&
                         getComputedStyle(e).visibility !== 'hidden' &&
                         e.type !== 'file' &&
-                        !e.dataset.pad &&
                         !e.closest('[hidden]') &&
                         !e.closest('label.pick')
                       );
@@ -112,16 +111,13 @@ module.exports = async () => {
                 if (!n) continue;
                 what = `${n.tag} ${n.name}`;
                 const tap = async () => {
-                  const c = await p.evaluate(
-                    ([u, v]) => {
-                      const e = document.querySelector('[data-monkey]');
-                      if (!e) return null;
-                      e.scrollIntoView({ block: 'center', inline: 'center' });
-                      const r = e.getBoundingClientRect();
-                      return e.matches('.pad') ? [r.left + r.width * u, r.top + r.height * v] : [r.left + r.width / 2, r.top + r.height / 2];
-                    },
-                    [rnd(), rnd()],
-                  );
+                  const c = await p.evaluate(() => {
+                    const e = document.querySelector('[data-monkey]');
+                    if (!e) return null;
+                    e.scrollIntoView({ block: 'center', inline: 'center' });
+                    const r = e.getBoundingClientRect();
+                    return [r.left + r.width / 2, r.top + r.height / 2];
+                  });
                   if (c) await p.mouse.click(c[0], c[1], { delay: rnd() < 0.05 ? 700 : 0 });
                 };
                 if (n.tag === 'SELECT')

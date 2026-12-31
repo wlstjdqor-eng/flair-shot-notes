@@ -1,5 +1,5 @@
 // 창은 바깥을 누르면 닫히고, 다른 탭에 다녀와도 하던 피드백이 이어지고, 저장하면 추출 양상이 함께 나온다
-const { out, boot, tapPad } = require('./common.cjs');
+const { out, boot, tapTone } = require('./common.cjs');
 
 module.exports = async () => {
   const { url, b, errs, srv } = await boot(),
@@ -102,7 +102,7 @@ module.exports = async () => {
   await p.click('.due2 .sc [data-v="2"]');
   await show('shot');
   is('적는 동안', [/빨리 흘렀어요/.test(await p.textContent('.how1')), await p.locator('.flowed').count()], [true, 0]);
-  await tapPad(p, -1);
+  await tapTone(p, 'sour', 2);
   await p.click('#nav-brew');
   is('적던 평가', (await p.textContent('.due2 .btn')).trim(), '이어 적기');
   await p.click('#nav-log');

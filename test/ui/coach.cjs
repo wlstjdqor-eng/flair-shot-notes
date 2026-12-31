@@ -1,5 +1,5 @@
 // 코치: Claude 열기, 답 가져오기, 음성 입력 (claude.ai에는 접속하지 않는다)
-const { out, boot, tapPad, done, closed, load } = require('./common.cjs');
+const { out, boot, tapTone, done, closed, load } = require('./common.cjs');
 
 module.exports = async () => {
   const { url, b, errs, srv } = await boot(2),
@@ -172,7 +172,7 @@ module.exports = async () => {
   await p.waitForSelector('[data-act=talk-on]');
   await p.screenshot({ path: `${out}/r0-shot.png` });
   await p.click('[data-act=edit-taste]');
-  await tapPad(p, -1);
+  await tapTone(p, 'sour', 2);
   await p.click('[data-act=keep-taste]');
   await p.waitForTimeout(700);
   await p.evaluate(() => {
@@ -204,7 +204,8 @@ module.exports = async () => {
   await w.screenshot({ path: `${out}/r4-done.png` });
   if (!(await w.textContent('.plan')).includes('4.8 → 4.6')) errs.push('제안 이상');
   const m0 = await w.evaluate(() => window.__m[0][0].content);
-  if (!m0.includes('살짝 심') || !m0.includes('이전 샷(최신순)') || !m0.includes('다음 샷에서 바꿀 한 가지')) errs.push('코치 창에 기록이 안 넘어감');
+  if (!m0.includes('신맛 2/3(시큼함)') || !m0.includes('이전 샷(최신순)') || !m0.includes('다음 샷에서 바꿀 한 가지'))
+    errs.push('코치 창에 기록이 안 넘어감');
   await w.evaluate(() => {
     window.__fail = true;
     window.__slow = 200;

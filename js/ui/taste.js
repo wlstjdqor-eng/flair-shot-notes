@@ -1,6 +1,6 @@
 // 샷 화면 오른쪽의 맛 평가
 import { db } from '../store.js';
-import { balWord, SPURT, bucket, BAL, bodyWord, sameTaste, blank, LV, palette, GOOD, BAD, WHEEL } from '../taste.js';
+import { SPURT, TONES, tones, feelOf, sameTaste, blank, LV, palette, GOOD, BAD, WHEEL } from '../taste.js';
 import { S } from './state.js';
 import { esc, persist, toast, $, by, dots, persistSoon, historyOf } from './base.js';
 import { now } from './session.js';
@@ -61,11 +61,11 @@ export function tasteCard(s, prev) {
   const T = s.taste,
     l = prev[0],
     was = l && l.taste && l.taste.overall != null ? `지난번 ${l.taste.overall}점` : '',
-    on = T.balance != null || T.body != null,
-    feel = [...(T.feel || []), T.spurt != null && `물총 ${SPURT[T.spurt]}`].filter(Boolean),
+    lines = tonesHtml(T, prev, true),
+    feel = [...feelOf(T), T.spurt != null && `물총 ${SPURT[T.spurt]}`].filter(Boolean),
     memo = (T.memo || '').trim();
   return `<section class="mine"><header><b>${T.overall != null ? `${T.overall}<small>점</small>` : '–'}</b><span>${was}</span><button type="button" class="link" data-act="edit-taste">고치기</button></header>
-    ${on || feel.length ? `<div class="tw"><div>${on ? `<h4>${esc(padWord(T))}</h4>` : ''}${feel.length ? `<p>${esc(dots(feel))}</p>` : ''}</div>${on ? padHtml(T, prev, true) : ''}</div>` : ''}
+    ${lines}${feel.length ? `<p>${esc(dots(feel))}</p>` : ''}
     ${
       (T.notes || []).length
         ? `<div class="chips scent">${[...T.notes]
@@ -76,35 +76,25 @@ export function tasteCard(s, prev) {
     }
     ${memo ? `<p class="memo">${esc(memo)}</p>` : ''}</section>`;
 }
-/* 맛 적기. 총점, 맛 지도, 이 원두의 향, 마신 뒤의 느낌, 물총 순서 */
-const spotX = v => 50 + v * 21,
-  spotY = v => 50 - v * 19; // -2~2를 지도 안의 자리(%)로
-function padHtml(T, prev, still) {
-  const past = prev.filter(x => x.taste && x.taste.balance != null).slice(0, 5),
-    pos = t => `left:${spotX(t.balance)}%;top:${spotY(t.body || 0)}%`,
-    on = T.balance != null || T.body != null,
-    now = { balance: T.balance || 0, body: T.body || 0 },
-    l = past[0];
-  const trail =
-    on && l
-      ? `<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><line x1="${spotX(l.taste.balance)}" y1="${spotY(l.taste.body || 0)}" x2="${spotX(now.balance)}" y2="${spotY(now.body)}"/></svg>`
-      : '';
-  return `<div class="pad${still ? ' still' : ''}"${still ? ` role="img" aria-label="${esc(padWord(T))}"` : ' id="pad"'}><i class="ring"></i><span class="l">시다</span><span class="r">쓰다</span><span class="t">진하다</span><span class="b">묽다</span>${trail}${past
-    .map((x, i) => `<i class="was${i ? '' : ' last'}" style="${pos(x.taste)}"></i>`)
-    .reverse()
-    .join('')}${on ? `<i class="now" style="${pos(now)}"></i>` : ''}</div>${
-    still
-      ? ''
-      : `
-    <div class="hide"><label>신맛과 쓴맛<input type="range" min="-2" max="2" step="0.5" value="${now.balance}" data-pad="balance" aria-valuetext="${esc(balWord(T) || '평가 전')}"></label><label>농도<input type="range" min="-2" max="2" step="0.5" value="${now.body}" data-pad="body" aria-valuetext="${esc(bodyWord(T) || '평가 전')}"></label></div>`
-  }`;
+/* 맛 적기. 총점, 맛의 세기, 이 원두의 향, 마신 뒤의 느낌, 물총 순서 */
+// 신맛, 단맛, 쓴맛, 농도를 한 줄씩. 빈 동그라미는 지난번 자리
+function tonesHtml(T, prev, still) {
+  const t = tones(T),
+    l = prev.map(x => tones(x.taste)).find(x => Object.values(x).some(v => v != null)) || {};
+  const rows = TONES.filter(([k]) => !still || t[k] != null).map(([k, name, words, base]) => {
+    const now = t[k] != null ? words[t[k] - base] : '',
+      dots = words.map((w, i) => {
+        const v = i + base,
+          was = l[k] === v ? ' class="was"' : '',
+          at = `style="--x:${i / (words.length - 1)}"`;
+        return still
+          ? `<i${was} ${at}${t[k] === v ? ' data-on' : ''}></i>`
+          : `<button type="button"${was} ${at} data-tone="${k}" data-v="${v}" aria-pressed="${t[k] === v}" aria-label="${name} ${w}"></button>`;
+      });
+    return `<div ${still ? `role="img" aria-label="${name} ${now}"` : `role="group" aria-label="${name}"`} style="--n:${words.length - 1}"><span>${name}</span><div class="dots">${dots.join('')}</div><b>${now}</b></div>`;
+  });
+  return rows.length ? `<div class="tones${still ? ' still' : ''}">${rows.join('')}</div>` : '';
 }
-const padWord = T =>
-  T.balance == null && T.body == null
-    ? '가까운 곳을 눌러요'
-    : !bucket(T.balance) && !bucket(T.body)
-      ? BAL[2]
-      : [bucket(T.balance) ? balWord(T) : '', bucket(T.body) ? bodyWord(T) : ''].filter(Boolean).join(' · ');
 export const noteChip = (n, T, still) => {
   const on = (T.notes || []).includes(n),
     lv = on ? (T.lv || {})[n] || 0 : 0;
@@ -125,7 +115,7 @@ function notesHtml(s) {
   return `<legend>향 <small>누를수록 세게</small></legend><div class="chips scent">${list.map(n => noteChip(n, T)).join('')}<button type="button" class="add" data-act="scents">다른 향</button></div>`;
 }
 function feelHtml(T) {
-  const mine = T.feel || [],
+  const mine = feelOf(T),
     up = T.overall >= 4,
     a = up ? GOOD : BAD,
     b = up ? BAD : GOOD;
@@ -139,10 +129,9 @@ export function drawTaste(what) {
   const T = penned(s),
     prev = historyOf(s);
   if (!what || what === 'map') {
-    const f = document.activeElement,
-      k = f && f.dataset.pad;
-    $('t-map').innerHTML = `<legend>맛 <small>${esc(padWord(T))}</small></legend>${padHtml(T, prev)}`;
-    if (k) document.querySelector(`[data-pad=${k}]`).focus();
+    const { tone, v } = (document.activeElement || {}).dataset || {};
+    $('t-map').innerHTML = `<legend>맛 <small>오른쪽일수록 세게</small></legend>${tonesHtml(T, prev)}`;
+    if (tone) document.querySelector(`[data-tone=${tone}][data-v="${v}"]`).focus();
   }
   if (!what || what === 'notes') $('t-notes').innerHTML = notesHtml(s);
   if (!what || what === 'feel') {
@@ -152,7 +141,7 @@ export function drawTaste(what) {
   }
   if (what !== 'map') fitMap();
 }
-// 향이 많거나 화면이 낮아 넘치면 맛 지도의 높이를 조금 줄여 한 화면에 담는다. 점수를 누르면 나올 칸의 자리도 미리 셈에 넣어, 누를 때 지도가 움직이지 않는다
+// 향이 많거나 화면이 낮아 넘치면 맛 줄의 높이를 조금 줄여 한 화면에 담는다. 점수를 누르면 나올 칸의 자리도 미리 셈에 넣어, 누를 때 줄이 움직이지 않는다
 export function fitMap() {
   const r = document.querySelector('#view-shot .right'),
     bar = $('t-bar');
@@ -162,7 +151,7 @@ export function fitMap() {
     last = m.hidden ? m.previousElementSibling : m,
     over =
       last.offsetTop + last.offsetHeight - r.firstElementChild.offsetTop + ($('t-feel').hidden ? 140 : 0) + 32 + bar.offsetHeight - r.clientHeight;
-  if (over > 0) r.style.setProperty('--map', Math.max(108, 152 - over) + 'px');
+  if (over > 0) r.style.setProperty('--map', Math.max(124, 160 - over) + 'px');
 }
 // 아무것도 적지 않은 처음으로 돌아왔으면 적는 중이 아니다
 export function tasted(what) {
@@ -173,56 +162,6 @@ export function tasted(what) {
   if (what) drawTaste(what);
   renderBar();
 }
-export function setPad(T, balance, body) {
-  T.balance = balance;
-  T.body = body;
-  tasted('map');
-}
-// 지도에서 누른 곳. 반 칸씩 맞춘다
-export function padAt(e) {
-  const r = $('pad').getBoundingClientRect(),
-    v = (x, k) => Math.max(-2, Math.min(2, Math.round((x / k) * 2) / 2)) || 0;
-  return [v(((e.clientX - r.left) / r.width) * 100 - 50, 21), v(50 - ((e.clientY - r.top) / r.height) * 100, 19)];
-}
-document.addEventListener('pointerdown', e => {
-  if (e.button || !(e.target.closest && e.target.closest('#pad .now'))) return;
-  S.drag = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
-});
-document.addEventListener('pointermove', e => {
-  if (!S.drag || e.pointerId !== S.drag.id || !$('pad')) return;
-  if (!S.drag.moved && Math.hypot(e.clientX - S.drag.x, e.clientY - S.drag.y) < 6) return;
-  S.drag.moved = true;
-  const s = by(db.shots, S.shotId);
-  if (!s) return;
-  const [x, y] = padAt(e);
-  let T = penned(s);
-  if (x === T.balance && y === T.body) return;
-  T = pen(s);
-  T.balance = x;
-  T.body = y;
-  // 손가락이 잡고 있는 점은 새로 그리지 않고 옮긴다. 사파리는 잡은 것이 사라지면 움직임을 더 알려 주지 않는다
-  const dot = document.querySelector('#pad .now'),
-    line = document.querySelector('#pad line');
-  dot.style.left = spotX(x) + '%';
-  dot.style.top = spotY(y) + '%';
-  if (line) {
-    line.setAttribute('x2', spotX(x));
-    line.setAttribute('y2', spotY(y));
-  }
-  document.querySelector('#t-map legend small').textContent = padWord(T);
-});
-for (const ev of ['pointerup', 'pointercancel'])
-  document.addEventListener(ev, e => {
-    if (!S.drag || e.pointerId !== S.drag.id) return;
-    if (S.drag.moved) {
-      tasted();
-      const d = S.drag;
-      setTimeout(() => {
-        if (S.drag === d) S.drag = null;
-        drawTaste('map');
-      }, 50);
-    } else S.drag = null;
-  });
 export function tapNote(T, n) {
   T.notes = T.notes || [];
   T.lv = T.lv || {};

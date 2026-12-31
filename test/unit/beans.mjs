@@ -141,6 +141,9 @@ ok('무엇을 넣어도 제안은 지금과 다른 값이고 말이 되는 범�
     taste: {
       overall: any(null, 1, 2, 3, 4, 5),
       balance: any(null, -2, -1, 0, 1, 2),
+      sour: any(undefined, 0, 1, 2, 3),
+      sweet: any(undefined, 0, 1, 2, 3),
+      bitter: any(undefined, 0, 1, 2, 3),
       spurt: any(null, 0, 1, 2),
       body: any(null, -1, 0, 1),
       aroma: any(null, 1, 5),

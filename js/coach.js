@@ -1,5 +1,5 @@
 // 추출 곡선 분석과 "다음 샷에 한 가지만" 제안
-import { bloom, feels } from './taste.js';
+import { bloom, clash, feels, lean, told, tones } from './taste.js';
 export const RECIPES = [
   { id: 'base', name: '내 기본 (6바 유지)', piP: 2, piT: 8, ramp: 4, holdP: 6, endP: 6, total: 28, yield: 42 },
   { id: 'fruit', name: '과일향 강조 (서서히 감압)', piP: 2, piT: 10, ramp: 4, holdP: 6, endP: 4, total: 33, yield: 45 },
@@ -128,7 +128,7 @@ export const sameCombo = (a, b) =>
   a.setup.beanId === b.setup.beanId && a.setup.basketId === b.setup.basketId && a.setup.grinderId === b.setup.grinderId;
 // 시면서 쓴 것은 물이 한쪽으로만 지나간 표시다. 물총이 안 보였어도 고르지 않게 추출된 것으로 본다
 export const channeled = s =>
-  feels(s, '시면서 씀') ||
+  clash(s.taste) ||
   !!(s.taste && s.taste.spurt === 2) ||
   (s.taste && s.taste.spurt === 1 && analyze(s).flags.length > 0) ||
   (!(s.taste && s.taste.spurt === 0) && analyze(s).flags.length > 1);
@@ -187,15 +187,17 @@ export function advise(shot, history, grinder) {
     fast = a.total < r.total - 3,
     slow = a.total > r.total + 5;
   const G = (to, dir, why) => ({ title: `분쇄도만 한 단계 ${dir}`, detail: `${s.grind} → ${to}`, why, apply: { setup: { grind: to } } });
-  const wait = { wait: true, title: '맛을 기록하면 다음 샷을 제안해요', why: '신맛·쓴맛, 물총, 총점 세 가지만 눌러도 돼요.' };
-  if (T.balance == null && T.overall == null && T.spurt == null && !(T.feel || []).length) return wait;
+  const wait = { wait: true, title: '맛을 기록하면 다음 샷을 제안해요', why: '총점과 거슬린 맛만 눌러도 돼요.' };
+  if (!told(T) && T.overall == null && T.spurt == null && !(T.feel || []).length) return wait;
   // 신맛과 쓴맛을 고르지 않았거나 딱 좋다고 했어도, 떫거나 탄 맛은 많이 녹은 쪽, 풋내는 덜 녹은 쪽으로 본다
-  const lean = T.balance || (feels(shot, '떫음', '탄맛') ? 1 : feels(shot, '풋내') ? -1 : T.balance),
+  const off = lean(T),
+    side = off || (feels(shot, '떫음', '탄맛') ? 1 : feels(shot, '풋내') ? -1 : off),
+    flat = tones(T).sweet === 0,
     thin = T.body || (T.body == null && feels(shot, '밋밋함') ? -1 : T.body);
 
   const prev = history[0],
     pt = prev && prev.taste;
-  if (T.overall >= 4 && T.spurt !== 2 && !feels(shot, '시면서 씀'))
+  if (T.overall >= 4 && T.spurt !== 2 && !clash(T))
     return {
       good: true,
       title: '그대로 한 번 더 내려 보세요',
@@ -210,7 +212,7 @@ export function advise(shot, history, grinder) {
       if (channeled(h)) c++;
       else break;
     }
-    const link = T.balance < 0 ? ' 물이 한쪽 길로만 빠지면 나머지 커피가 덜 추출돼서, 지금 느낀 신맛도 여기서 왔을 수 있어요.' : '';
+    const link = off < 0 ? ' 물이 한쪽 길로만 빠지면 나머지 커피가 덜 추출돼서, 지금 느낀 신맛도 여기서 왔을 수 있어요.' : '';
     if (c === 0)
       return {
         title: '분쇄도는 그대로, 퍽 준비만 바꾸기',
@@ -244,14 +246,14 @@ export function advise(shot, history, grinder) {
     };
 
   // 어떤 맛이었는지 고르지 않았으면 시간이 목표와 크게 다를 때만 제안한다
-  if (lean == null && thin == null)
+  if (side == null && thin == null && !flat)
     return fast
       ? G(finer, '곱게', `${sec}초로 목표(${r.total}초)보다 빨리 끝났어요.`)
       : slow
         ? G(coarser, '굵게', `${sec}초로 목표(${r.total}초)보다 오래 걸렸어요.`)
         : wait;
 
-  if (lean < 0) {
+  if (side < 0) {
     if (fast) return G(finer, '곱게', `${sec}초로 목표(${r.total}초)보다 빨리 끝났어요. 물이 커피 성분을 충분히 녹이지 못해 시게 느껴질 수 있어요.`);
     if (s.water < 98)
       return {
@@ -276,7 +278,7 @@ export function advise(shot, history, grinder) {
       };
     return G(finer, '곱게', '온도와 추출량은 이미 충분해요. 조금 더 곱게 갈아 성분을 더 녹여 보세요.');
   }
-  if (lean > 0) {
+  if (side > 0) {
     if (slow) return G(coarser, '굵게', `${sec}초로 목표(${r.total}초)보다 오래 걸렸어요. 과하게 추출되면 쓰고 떫어져요.`);
     if (r.yield / s.dose > 2.3)
       return {
@@ -303,6 +305,15 @@ export function advise(shot, history, grinder) {
           why: '맛 균형은 좋으니 물만 줄여 진하게 만들어요.',
           apply: { recipe: { yield: r.yield - 4 } },
         };
+  // 시거나 쓰지 않은데 달지 않다. 진하면 단맛이 가려지고 덜 녹으면 나오지 않으니, 더 녹이면서 풀어 준다
+  if (flat && fast) return G(finer, '곱게', `${sec}초로 목표(${r.total}초)보다 빨리 끝났어요. 조금 더 녹이면 단맛이 나올 수 있어요.`);
+  if (flat && r.yield / s.dose < 2.6)
+    return {
+      title: '추출량만 4g 늘리기',
+      detail: `${r.yield}g → ${r.yield + 4}g`,
+      why: '거슬리는 맛은 없는데 달지 않았어요. 조금 더 뽑아 풀어 주면 진한 맛에 가렸던 단맛이 느껴질 수 있어요.',
+      apply: { recipe: { yield: r.yield + 4 } },
+    };
   if (thin > 0)
     return {
       title: '추출량만 4g 늘리기',

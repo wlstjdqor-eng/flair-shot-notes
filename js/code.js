@@ -2,9 +2,10 @@
 // claude.ai는 주소의 # 뒤가 영문·숫자·줄표 128자 안일 때만 페이지에 전해 주고, 넘으면 통째로 버린다. 조금 여유를 둔다.
 import { aimed, analyze, measure } from './coach.js';
 import { at } from './chart.js';
-import { FEELS, NAMES, bloom, cupOf, nameIndex, tasteLine } from './taste.js';
+import { FEELS, NAMES, bloom, cupOf, feelOf, nameIndex, tasteLine, tones } from './taste.js';
 import { ageAt } from './fresh.js';
 const OLD_NOTES = ['딸기', '베리', '시트러스', '복숭아', '꽃', '꿀', '캐러멜', '초콜릿', '견과', '떫음', '풋내', '탄맛']; // 첫 형식에 실리던 맛
+const FEELS2 = ['단맛', '산뜻한 산미', '깔끔함', '긴 여운', '부드러움', '시면서 씀', '떫음', '텁텁함', '풋내', '탄맛', '밋밋함']; // 둘째 형식의 느낌
 const LEVELS = ['약배전', '중약배전', '중배전', '중강배전', '강배전'];
 export const ASKS = [
   '이 샷 기록과 맛을 보고, 다음 샷에서 바꿀 한 가지를 알려 주세요.',
@@ -19,7 +20,7 @@ export const MAX = 124,
 const HEAD = 'a-',
   AL = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz',
   ROOM = Math.floor((MAX - HEAD.length) * Math.log2(62)) - 1;
-const VER = 2,
+const VER = 3,
   GRINDERS = ['domus', 'c40'],
   BASKETS = ['convex', 'flat'];
 
@@ -67,9 +68,18 @@ const TASTE1 = [
     ['aroma', 1, 1, 3],
     ['spurt', 0, 1, 2],
   ],
-  TASTE = [
+  TASTE2 = [
     ['overall', 1, 1, 3],
     ['balance', -2, 0.5, 4],
+    ['body', -2, 0.5, 4],
+    ['bloom', 1, 1, 2],
+    ['spurt', 0, 1, 2],
+  ],
+  TASTE = [
+    ['overall', 1, 1, 3],
+    ['sour', 0, 1, 3],
+    ['sweet', 0, 1, 3],
+    ['bitter', 0, 1, 3],
     ['body', -2, 0.5, 4],
     ['bloom', 1, 1, 2],
     ['spurt', 0, 1, 2],
@@ -180,7 +190,7 @@ const idx = (list, id) => {
   return i < 0 ? 2 : i;
 };
 
-const tasteOf = s => ({ ...s.taste, bloom: bloom(s.taste) });
+const tasteOf = s => ({ ...s.taste, ...tones(s.taste), body: (s.taste || {}).body, bloom: bloom(s.taste) });
 function shotOf(s, bean, grinder) {
   const a = analyze(s),
     d = measure(s) || {},
@@ -237,7 +247,7 @@ export function encode({ focus: s, shots, bean, grinder, last }, q) {
     bin(VER, 2) +
     pick(shotOf(s, bean, grinder), SHOT) +
     pick(tasteOf(s), TASTE) +
-    FEELS.map(n => ((T.feel || []).includes(n) ? '1' : '0')).join('') +
+    FEELS.map(n => (feelOf(T).includes(n) ? '1' : '0')).join('') +
     bin(kind < 0 ? 7 : kind, 3);
   if (kind < 0) b += words(q.trim(), 480);
   const li = last && kind !== 0 ? LAST.indexOf(last[0]) : -1,
@@ -326,12 +336,12 @@ export function decode(hash) {
     if (sum(b) !== parseInt(all.slice(-8), 2)) return null;
     const r = new Reader(b),
       ver = r.int(2);
-    if (ver !== 1 && ver !== VER) return null; // 새로 고치지 않은 앱이 보낸 첫 형식도 읽는다
-    const T = ver === 1 ? TASTE1 : TASTE,
+    if (ver < 1 || ver > VER) return null; // 새로 고치지 않은 앱이 보낸 예전 형식도 읽는다
+    const T = [, TASTE1, TASTE2, TASTE][ver],
       d = { ...r.get(SHOT), taste: r.get(T), past: [] };
     if (ver === 1) d.taste.notes = OLD_NOTES.filter(() => r.int(1));
     else {
-      d.taste.feel = FEELS.filter(() => r.int(1));
+      d.taste.feel = (ver === 2 ? FEELS2 : FEELS).filter(() => r.int(1));
       d.taste.notes = [];
     }
     const kind = r.int(3);

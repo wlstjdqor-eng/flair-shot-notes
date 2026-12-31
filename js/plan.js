@@ -169,6 +169,7 @@ const mark = s => {
     s.finalW,
     ...(T.feel || []),
     ...Object.values(T.lv || {}),
+    ...['sour', 'sweet', 'bitter'].filter(k => T[k] != null).map(k => k + T[k]), // 예전 기록의 표시는 그대로여야 한다
   ].join();
 };
 // 이 샷에서 배운 것. auto: 이 조합의 마지막 샷이라 다음 샷에 저절로 들어간다

@@ -1,4 +1,4 @@
-const { out, boot, tapPad, done } = require('./common.cjs');
+const { out, boot, tapTone, done } = require('./common.cjs');
 
 module.exports = async () => {
   const { url, b, errs, srv } = await boot(2);
@@ -25,7 +25,7 @@ module.exports = async () => {
   await p.waitForFunction(() => location.hash.startsWith('#shot/'), null, { timeout: 60000 });
   await p.waitForTimeout(300);
   await p.click('[data-taste=overall][data-v="3"]');
-  await tapPad(p, -1);
+  await tapTone(p, 'sour', 2);
   await p.click('[data-taste=spurt][data-v="0"]');
   await p.click('[data-note=딸기]');
   await shot('3-shot');

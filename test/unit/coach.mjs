@@ -91,6 +91,12 @@ ok('떫고 풋내 나고 시면서 쓴 맛도 다음 샷에 쓴다', () => {
   assert.deepEqual(t(['떫음'], { balance: 0 }, 40).apply, { setup: { grind: 12.5 } });
   assert.ok(t(['떫음']).apply.recipe || t(['떫음']).apply.setup);
   assert.ok(t(['단맛'], { overall: 5 }).good);
+  // 줄에 따로 적은 맛
+  assert.ok(t([], { sour: 2, bitter: 2 }).apply.note);
+  assert.deepEqual(t([], { sour: 2, sweet: 0 }).apply, t([], { balance: -1 }).apply);
+  assert.deepEqual(t([], { bitter: 3, sour: 1 }).apply, t([], { balance: 2 }).apply);
+  assert.equal(t([], { sour: 1, sweet: 0, bitter: 1 }).apply.recipe.yield, norm.recipe.yield + 4);
+  assert.ok(t([], { sweet: 0 }, 20).apply.setup.grind < norm.setup.grind);
   assert.equal(t([], { balance: 0, notes: ['딸기'], lv: { 딸기: 1 } }).dull, true);
   assert.equal(t([], { balance: 0, notes: ['딸기'], lv: { 딸기: 3 } }).dull, undefined);
   assert.deepEqual(advise({ ...norm, taste: { balance: -0.5, spurt: 0, overall: 3 } }, [], g).apply, { setup: { water: 96 } });

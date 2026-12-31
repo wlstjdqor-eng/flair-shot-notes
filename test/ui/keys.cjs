@@ -24,7 +24,7 @@ module.exports = async () => {
   const one = async ([name, hash, act, field]) => {
     const ctx = await b.newContext({ viewport: { width: 1194, height: 745 }, hasTouch: true }),
       p = await ctx.newPage();
-    p.setDefaultTimeout(6000);
+    p.setDefaultTimeout(20000); // 전체 시험과 함께 돌면 여는 데만 6초가 넘기도 한다
     p.on('pageerror', e => errs.push(e.stack));
     await p.goto(url);
     await p.evaluate(demo);

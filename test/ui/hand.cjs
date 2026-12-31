@@ -1,5 +1,5 @@
 // 기기 없이 손으로 넘기는 순서: 재고, 갈고, 물을 채우고, 시작과 정지. 다시 열면 맛부터 묻고, 맛을 적으면 다음 샷에 바꿀 것이 들어간다
-const { out, boot, tapPad, done } = require('./common.cjs');
+const { out, boot, tapTone, done } = require('./common.cjs');
 
 module.exports = async () => {
   const { url, b, errs, srv } = await boot(2),
@@ -95,10 +95,10 @@ module.exports = async () => {
   await p.click('.due2 [data-v="2"]');
   await p.waitForSelector('#view-shot:not([hidden])');
   is('첫 화면에서 준 점수는 저장해야 남는다', await saved('[d.shots[0].taste.overall ?? null, d.shots[0].draft.overall]'), [null, 2]);
-  await tapPad(p, -2);
+  await tapTone(p, 'sour', 3);
   await p.click('[data-act=keep-taste]');
   await p.waitForTimeout(700);
-  is('저장한 평가', await saved('[d.shots[0].taste.overall, d.shots[0].taste.balance, d.shots[0].draft ?? null]'), [2, -2, null]);
+  is('저장한 평가', await saved('[d.shots[0].taste.overall, d.shots[0].taste.sour, d.shots[0].draft ?? null]'), [2, 3, null]);
   const next = await p.textContent('.next b');
   await p.click('[data-act=apply]');
   await p.waitForSelector('.changed');

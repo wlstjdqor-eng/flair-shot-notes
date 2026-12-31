@@ -124,7 +124,7 @@ document.querySelector('nav').addEventListener('click', e => {
   }
   if (a && a.hash === '#' + S.view) $('view-' + S.view).scrollTo({ top: 0, behavior: calm.matches ? 'auto' : 'smooth' });
 });
-// 샷 화면을 옆으로 넘기면 앞뒤 샷으로 간다. 시간 순서라 지난 샷은 왼쪽에 있다. 그래프와 맛 지도, 적는 중인 평가, 화면을 확대해 보는 동안에는 넘기지 않는다
+// 샷 화면을 옆으로 넘기면 앞뒤 샷으로 간다. 시간 순서라 지난 샷은 왼쪽에 있다. 그래프, 적는 중인 평가, 화면을 확대해 보는 동안에는 넘기지 않는다
 let swipe = null,
   slid = 0;
 $('view-shot').addEventListener(
@@ -139,7 +139,7 @@ $('view-shot').addEventListener(
       zoomed() ||
       t.clientX < 30 ||
       t.clientX > innerWidth - 30 ||
-      el.closest('.plots,.pad,.scroll,input,textarea') ||
+      el.closest('.plots,.scroll,input,textarea') ||
       (writing(s) && el.closest('.right'))
         ? null
         : { x: t.clientX, y: t.clientY, at: e.timeStamp };

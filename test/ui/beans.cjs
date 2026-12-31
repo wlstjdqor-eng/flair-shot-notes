@@ -1,5 +1,5 @@
 // 새로 산 원두: 등록, 남은 양, 먼저 마시기, 오래 쉰 뒤의 분쇄도, 새 봉투. 그리고 맛 적기
-const { out, boot, tapPad, done, closed } = require('./common.cjs');
+const { out, boot, tapTone, done, closed } = require('./common.cjs');
 
 module.exports = async () => {
   const { url, b, errs, srv } = await boot(2),
@@ -77,7 +77,7 @@ module.exports = async () => {
   }, D);
   await p.goto('about:blank');
   await p.goto(url + '#shot/n1');
-  await p.waitForSelector('#t-map .pad');
+  await p.waitForSelector('#t-map .tones');
   await p.waitForTimeout(200);
   // 맛 적기: 지난번 점과 이 원두의 향이 보인다
   const chips = () => p.locator('#t-notes [data-note]').allTextContents(),
@@ -88,49 +88,30 @@ module.exports = async () => {
         return t;
       }),
     acts = () => p.locator('#t-bar .duo .btn').allTextContents(),
-    at = async (x, y) => {
-      const r = await p.locator('#pad').boundingBox();
-      return [r.x + (r.width * (50 + x * 21)) / 100, r.y + (r.height * (50 - y * 19)) / 100];
-    };
+    on = () => p.locator('#t-map [aria-pressed=true]').count(),
+    line = k => p.textContent(`#t-map [role=group][aria-label=${k}] b`);
   is('적기 전의 단추', await acts(), ['한 잔 더', 'Claude 분석 받기']);
   is(
     '적기 전',
-    [
-      await chips(),
-      await p.locator('.pad .was').count(),
-      await p.locator('.pad .now').count(),
-      await p.isVisible('#t-feel'),
-      (await p.textContent('.right legend')).trim(),
-    ],
-    [['딸기', '자두', '홍차'], 1, 0, false, '총점 지난번 3점'],
+    [await chips(), await p.locator('.tones .was').count(), await on(), await p.isVisible('#t-feel'), (await p.textContent('.right legend')).trim()],
+    [['딸기', '자두', '홍차'], 2, 0, false, '총점 지난번 3점'],
   );
-  await p.mouse.click(...(await at(-0.52, 0.94)));
-  is('지도를 눌러 점 찍기', [await T(), await p.textContent('#t-map legend small')], [{ notes: [], balance: -0.5, body: 1 }, '살짝 심 · 살짝 진함']);
-  {
-    const [x, y] = await at(-0.5, 1),
-      [u, v] = await at(1, 0);
-    await p.mouse.move(x, y);
-    await p.mouse.down();
-    await p.evaluate(() => (window.__dot = document.querySelector('.pad .now')));
-    await p.mouse.move((x + u) / 2, (y + v) / 2, { steps: 4 });
-    is(
-      '끄는 동안 같은 점',
-      await p.evaluate(() => window.__dot === document.querySelector('.pad .now') && parseFloat(window.__dot.style.left) > 45),
-      true,
-    );
-    await p.mouse.move(u, v, { steps: 4 });
-    await p.mouse.up();
-    await p.waitForTimeout(80);
-    is('점 끌기', [(await T()).balance, (await T()).body], [1, 0]);
-    await p.mouse.click(u, v);
-    is('점을 다시 누르면 지운다', [(await T()).balance, await p.locator('.pad .now').count()], [null, 0]);
-  }
-  await p.focus('[data-pad=balance]');
-  await p.keyboard.press('ArrowRight');
-  await p.keyboard.press('ArrowRight');
-  is('키보드로도', [(await T()).balance, await p.evaluate(() => document.activeElement.dataset.pad)], [1, 'balance']);
-  await tapPad(p, 0, 0);
-  is('가운데', await p.textContent('#t-map legend small'), '딱 좋음');
+  await tapTone(p, 'sour', 2);
+  await tapTone(p, 'bitter', 2);
+  is('신맛과 쓴맛을 함께 적는다', [(await T()).sour, (await T()).bitter, await line('신맛'), await line('쓴맛')], [2, 2, '시큼함', '씀']);
+  await tapTone(p, 'bitter', 2);
+  is('같은 자리를 다시 누르면 지운다', [(await T()).bitter, await on(), await line('쓴맛')], [null, 1, '']);
+  await p.focus('[data-tone=sweet][data-v="1"]');
+  await p.keyboard.press('Tab');
+  await p.keyboard.press('Enter');
+  is('키보드로도', [(await T()).sweet, await p.evaluate(() => document.activeElement.dataset.tone)], [2, 'sweet']);
+  for (const [k, v] of [
+    ['sour', 1],
+    ['sweet', 1],
+    ['bitter', 1],
+    ['body', 0],
+  ])
+    await tapTone(p, k, v);
   const lv = () => p.getAttribute('#t-notes [data-note=딸기]', 'data-lv'),
     seen = [];
   for (let i = 0; i < 4; i++) {
@@ -152,13 +133,13 @@ module.exports = async () => {
     [await chips(), await T(), await p.isVisible('#dlg')],
     [
       ['딸기', '자두', '홍차', '망고', '꽃', '포도 사탕'],
-      { notes: ['딸기', '망고', '꽃', '포도 사탕'], balance: 0, body: 0, lv: { 딸기: 2, 망고: 2, 꽃: 1, '포도 사탕': 1 } },
+      { notes: ['딸기', '망고', '꽃', '포도 사탕'], sour: 1, sweet: 1, bitter: 1, body: 0, lv: { 딸기: 2, 망고: 2, 꽃: 1, '포도 사탕': 1 } },
       false,
     ],
   );
   await p.click('[data-taste=overall][data-v="4"]');
-  is('점수에 맞는 물음', [await p.textContent('#t-feel legend'), await p.locator('#t-feel [data-feel]').count()], ['무엇이 좋았나요?', 5]);
-  await p.click('[data-feel=단맛]');
+  is('점수에 맞는 물음', [await p.textContent('#t-feel legend'), await p.locator('#t-feel [data-feel]').count()], ['무엇이 좋았나요?', 3]);
+  await p.click('[data-feel=깔끔함]');
   await p.click('[data-act=more-feel]');
   await p.click('[data-feel=떫음]');
   await p.click('[data-taste=overall][data-v="4"]');
@@ -166,7 +147,7 @@ module.exports = async () => {
   is(
     '점수를 바꿔도 고른 느낌은 남는다',
     [await p.textContent('#t-feel legend'), (await T()).feel, await p.locator('#t-feel [aria-pressed=true]').count()],
-    ['무엇이 아쉬웠나요?', ['단맛', '떫음'], 2],
+    ['무엇이 아쉬웠나요?', ['깔끔함', '떫음'], 2],
   );
   await p.click('[data-taste=overall][data-v="5"]');
   await p.click('[data-feel=떫음]');
@@ -177,7 +158,7 @@ module.exports = async () => {
   await p.waitForTimeout(700);
   is('아직 기록이 아니다', await kept(), [null, 5]);
   await p.click('[data-act=drop-taste]');
-  is('취소하면 처음으로', [await kept(), await acts(), await p.locator('.pad .now').count()], [[null, 0], ['한 잔 더', 'Claude 분석 받기'], 0]);
+  is('취소하면 처음으로', [await kept(), await acts(), await on()], [[null, 0], ['한 잔 더', 'Claude 분석 받기'], 0]);
   await p.click('#toast button');
   is(
     '취소를 되돌리기',
@@ -189,7 +170,7 @@ module.exports = async () => {
   );
   await p.goto('about:blank');
   await p.goto(url + '#shot/n1');
-  await p.waitForSelector('#t-map .pad .now');
+  await p.waitForSelector('#t-map [aria-pressed=true]');
   is(
     '앱을 다시 열어도 적던 것이 남는다',
     [(await T()).notes, await acts()],
@@ -208,7 +189,7 @@ module.exports = async () => {
   await p.click('#nav-brew');
   is('첫 화면에서도 이어 적는다', (await p.textContent('.due2 .btn')).trim(), '이어 적기');
   await p.click('.due2 .btn');
-  await p.waitForSelector('#t-map .pad .now');
+  await p.waitForSelector('#t-map [aria-pressed=true]');
   await p.click('[data-act=keep-taste]');
   is(
     '저장하면 기록이 된다',
@@ -217,7 +198,7 @@ module.exports = async () => {
   );
   await p.waitForTimeout(700);
   await pic('kept');
-  await p.click('.mine .pad');
+  await p.click('.mine .tones');
   await p.click('.mine .chips span');
   is('저장한 평가는 눌러도 바뀌지 않는다', await kept(), [5, 0]);
   await p.click('[data-act=edit-taste]');
@@ -237,7 +218,7 @@ module.exports = async () => {
   is(
     '기록의 한 줄',
     (await p.textContent('.shots .sum p')).replace(/\u00a0/g, ' ').trim(),
-    '딱 좋음 · 단맛 · 딸기 또렷, 망고 또렷, 꽃 은은, 포도 사탕 은은',
+    '고른 맛 · 깔끔함 · 딸기 또렷, 망고 또렷, 꽃 은은, 포도 사탕 은은',
   );
   // 남은 양: 저울로 잰 샷은 지워도 줄어든 그대로, 재지 않은 샷은 돌아온다. 되돌리면 원래대로
   const cups = async () => {
@@ -259,7 +240,7 @@ module.exports = async () => {
     await p.evaluate(id => {
       location.hash = '#shot/' + id;
     }, id);
-    await p.waitForSelector('#view-shot:not([hidden]) .pad');
+    await p.waitForSelector('#view-shot:not([hidden]) .tones');
     await p.click('[data-act=del-shot]');
     await p.waitForSelector('#view-shot', { state: 'hidden' });
     if ((await p.evaluate(() => location.hash)) !== '#plan') errs.push('샷을 지운 뒤 온 곳으로 돌아가지 않음');

@@ -53,8 +53,8 @@ module.exports = {
   plan: ['#plan'],
   planmore: ['#plan', MORE],
   planset: ['#plan', '[data-step]'],
-  plansour: ['#plan', taste({ taste: { notes: [], memo: '', overall: 3, balance: -1 }, endT: 22 })],
-  planspurt: ['#plan', taste({ taste: { notes: [], memo: '', overall: 2, balance: 1, spurt: 2 } })],
+  plansour: ['#plan', taste({ taste: { notes: [], memo: '', overall: 3, sour: 2, sweet: 1 }, endT: 22 })],
+  planspurt: ['#plan', taste({ taste: { notes: [], memo: '', overall: 2, bitter: 2, sour: 1, spurt: 2 } })],
   planold: ['#plan', d => (d.beans[0].roast = new Date(Date.now() - 41 * day).toISOString().slice(0, 10))],
   planother: ['#brew', '.shelf [data-act=use-bean] >> nth=1'],
   plannew: ['#brew', d => (d.shots = d.shots.filter(s => s.setup.beanId !== d.beans[0].id))],
@@ -83,6 +83,7 @@ module.exports = {
   logpick: ['#log', '[data-act=pick]', '.shots a >> nth=1'],
   lognone: ['#log', none],
   shot: ['#shot/s1'],
+  shotold: ['#shot/s14'], // 신맛과 쓴맛을 한 줄로 적던 기록
   shotrate: ['#shot/s1', taste({ taste: { notes: [], memo: '' } })],
   shotasked: ['#shot/s1', asked(1000)],
   shotdeep: ['#shot/s3', '#deep>summary'],

@@ -106,8 +106,9 @@ if ((process.argv[1] || '').endsWith('check.mjs')) {
     ...sets.map(x => [x.length > 3 ? `계산 ${x.length}` : `계산(${x.join(' ')})`, ['test/run.mjs', ...x]]),
   ];
   if (!jobs.length) console.log('돌릴 시험이 없어요');
+  // 코어가 많아도 여덟까지만. 브라우저를 한꺼번에 더 띄우면 서로 느려져 시간을 재는 시험이 틀린다
   await Promise.all(
-    Array.from({ length: Math.max(2, Math.round(availableParallelism() * 1.5)) }, async () => {
+    Array.from({ length: Math.min(8, Math.max(2, Math.round(availableParallelism() * 1.5))) }, async () => {
       for (let j; (j = jobs.shift());) {
         const r = await run(j[1], 170);
         (r.ok ? good : bad).push(`${j[0]} ${r.sec}초`);

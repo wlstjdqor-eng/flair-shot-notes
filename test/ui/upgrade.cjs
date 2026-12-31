@@ -59,7 +59,7 @@ module.exports = async () => {
             .waitForFunction(() => location.hash.startsWith('#shot'), null, { timeout: 60000 })
             .catch(async e => errs.push('옛 연습 추출이 끝나지 않음: ' + e.message.slice(0, 120) + ' ' + (await p.evaluate(() => location.hash))));
         }
-        for (const q of ['[data-taste=overall][data-v="4"]', '[data-taste=balance][data-v="-1"]', '[data-act=apply]'])
+        for (const q of ['[data-taste=overall][data-v="4"]', '[data-taste=balance][data-v="-1"]', '[data-tone=sour][data-v="2"]', '[data-act=apply]'])
           await p
             .locator(q)
             .first()

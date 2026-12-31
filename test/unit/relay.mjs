@@ -19,10 +19,13 @@ ok('샷 기록을 짧은 주소에 담기', () => {
       setup: { ...store.db.shots[i % 3].setup, grind: Math.round((4.2 + i / 10) * 100) / 100 },
       taste: {
         ...store.db.shots[2].taste,
-        balance: -1.5,
+        sour: 3,
+        sweet: 0,
+        bitter: 2,
+        body: 0.5,
         notes: ['꿀', '우리집 향', '딸기잼'],
         lv: { 꿀: 1, 딸기잼: 3 },
-        feel: ['풋내', '단맛'],
+        feel: ['풋내', '깔끔함'],
         memo: '끝이 시고 & 향이 100% 좋았어요. 다음에는 조금 더 곱게 갈아 봐야겠다 '.repeat(4),
       },
       measured: { beans: 18.3, grounds: 18.1 },
@@ -51,8 +54,8 @@ ok('샷 기록을 짧은 주소에 담기', () => {
       assert.equal(d.water, focus.setup.water);
       assert.equal(d.out, focus.finalW);
       assert.deepEqual(
-        [d.beans, d.grounds, d.tHoldP, d.taste.balance, d.taste.notes, d.taste.lv, d.taste.feel],
-        [18.3, 18.1, 6, -1.5, ['딸기', '꿀'], { 딸기: 3, 꿀: 1 }, ['단맛', '풋내']],
+        [d.beans, d.grounds, d.tHoldP, d.taste.sour, d.taste.sweet, d.taste.bitter, d.taste.body, d.taste.notes, d.taste.lv, d.taste.feel],
+        [18.3, 18.1, 6, 3, 0, 2, 0.5, ['딸기', '꿀'], { 딸기: 3, 꿀: 1 }, ['깔끔함', '풋내']],
       );
       assert.ok(!/undefined|NaN|null/.test(cd.tell(d)), cd.tell(d));
     }
@@ -60,7 +63,7 @@ ok('샷 기록을 짧은 주소에 담기', () => {
   assert.equal(d.p.length, 20);
   assert.ok(d.past.length >= 2 && d.past[0].grind === 4.3 && d.taste.memo.startsWith('끝이 시고'));
   assert.deepEqual(d.cup, ['딸기', '홍차']);
-  assert.match(cd.tell(d), /컵노트 딸기, 홍차[^]*느낀 향 딸기 터짐, 꿀 은은, 단맛, 풋내/);
+  assert.match(cd.tell(d), /컵노트 딸기, 홍차[^]*느낀 향 딸기 터짐, 꿀 은은, 깔끔함, 풋내/);
   // 첫 형식으로 보낸 것도 읽는다. 앱과 코치 창이 함께 바뀌지 않아도 된다
   const v1 = cd.decode('#a-2JqSaAOOYMScKtfRelgHhKARYPnmqaYJLX5TPAJoRaSKcSbeFzk1GJ5NjWy7MlDeTK2ijK1HRxWNdEww8vJ4bGiGoa9ZZVzfqrUf4AzmyNb');
   assert.deepEqual(
@@ -77,6 +80,13 @@ ok('샷 기록을 짧은 주소에 담기', () => {
     ],
     [3, -1, 1, 4, ['딸기', '떫음'], '끝이 시다', 1, 4, '콜롬비아'],
   );
+  // 신맛과 쓴맛을 한 줄로 적던 둘째 형식
+  const v2 = cd.decode('#a-KA9l2bzd9OmO3WE5jRGqltz3ct5tYt356dKMtVPBE8NF12tdHIJgqHdIljKuC1UoCZG2PkoGR1CCduyiuwqUfaaMZMybJpi9uKZKkqJ2');
+  assert.deepEqual(
+    [v2.taste.overall, v2.taste.balance, v2.taste.body, v2.taste.feel, v2.taste.lv, v2.taste.memo, v2.past[0].taste.overall, v2.bean],
+    [3, -1.5, 0.5, ['단맛', '풋내'], { 꿀: 1 }, '끝이 시다', 4, '케냐'],
+  );
+  assert.match(cd.tell(v2), /신맛 3\/3\(찌름\), 단맛 2\/3/);
   // 아무것도 재지 않은 샷, 망가진 주소
   const bare = { ...many[0], data: { t: [0, 1], p: [null, null], f: [null, null], w: [null, null] }, finalW: null, taste: {}, measured: undefined },
     e = cd.decode(cd.encode({ focus: bare, shots: [bare] }, cd.ASKS[1]));
