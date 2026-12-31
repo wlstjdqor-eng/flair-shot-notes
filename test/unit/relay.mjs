@@ -86,7 +86,7 @@ ok('샷 기록을 짧은 주소에 담기', () => {
     [v2.taste.overall, v2.taste.balance, v2.taste.body, v2.taste.feel, v2.taste.lv, v2.taste.memo, v2.past[0].taste.overall, v2.bean],
     [3, -1.5, 0.5, ['단맛', '풋내'], { 꿀: 1 }, '끝이 시다', 4, '케냐'],
   );
-  assert.match(cd.tell(v2), /신맛 3\/3\(찌름\), 단맛 2\/3/);
+  assert.match(cd.tell(v2), /신맛 3\/3\(너무 강함\), 단맛 2\/3/);
   // 아무것도 재지 않은 샷, 망가진 주소
   const bare = { ...many[0], data: { t: [0, 1], p: [null, null], f: [null, null], w: [null, null] }, finalW: null, taste: {}, measured: undefined },
     e = cd.decode(cd.encode({ focus: bare, shots: [bare] }, cd.ASKS[1]));

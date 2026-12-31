@@ -204,7 +204,7 @@ module.exports = async () => {
   await w.screenshot({ path: `${out}/r4-done.png` });
   if (!(await w.textContent('.plan')).includes('4.8 → 4.6')) errs.push('제안 이상');
   const m0 = await w.evaluate(() => window.__m[0][0].content);
-  if (!m0.includes('신맛 2/3(시큼함)') || !m0.includes('이전 샷(최신순)') || !m0.includes('다음 샷에서 바꿀 한 가지'))
+  if (!m0.includes('신맛 2/3(조금 강함)') || !m0.includes('이전 샷(최신순)') || !m0.includes('다음 샷에서 바꿀 한 가지'))
     errs.push('코치 창에 기록이 안 넘어감');
   await w.evaluate(() => {
     window.__fail = true;

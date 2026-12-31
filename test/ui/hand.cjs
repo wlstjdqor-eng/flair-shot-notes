@@ -106,7 +106,7 @@ module.exports = async () => {
   console.log('다음 샷:', word);
   is(
     '지난번 맛과 이번에 바꿀 것',
-    [word.includes('찌르는 신맛 · 2점'), word.includes(next), (await p.locator('.cl.on').count()) > 0],
+    [word.includes('신맛 너무 강함 · 2점'), word.includes(next), (await p.locator('.cl.on').count()) > 0],
     [true, true, true],
   );
   await p.screenshot({ path: `${out}/m5-plan.png` });

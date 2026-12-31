@@ -98,7 +98,7 @@ module.exports = async () => {
   );
   await tapTone(p, 'sour', 2);
   await tapTone(p, 'bitter', 2);
-  is('신맛과 쓴맛을 함께 적는다', [(await T()).sour, (await T()).bitter, await line('신맛'), await line('쓴맛')], [2, 2, '시큼함', '씀']);
+  is('신맛과 쓴맛을 함께 적는다', [(await T()).sour, (await T()).bitter, await line('신맛'), await line('쓴맛')], [2, 2, '조금 강함', '조금 강함']);
   await tapTone(p, 'bitter', 2);
   is('같은 자리를 다시 누르면 지운다', [(await T()).bitter, await on(), await line('쓴맛')], [null, 1, '']);
   await p.focus('[data-tone=sweet][data-v="1"]');
