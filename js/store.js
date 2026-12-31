@@ -2,6 +2,7 @@
 import { RECIPES, simShot } from './coach.js';
 import { toRecord } from './ai.js';
 import { ASKS } from './code.js';
+import { freshStart } from './drip.js';
 const KEY = 'flair-shot-notes-1',
   RAW = 'flair-shot-notes-raw';
 const day = 864e5;
@@ -13,7 +14,7 @@ export const localDate = (ms = Date.now()) => {
 function seed() {
   const s = {
     v: 1,
-    scale: 6,
+    scale: 7,
     settings: { beep: true, look: 'auto', auto: true, drip: 1.6, ghost: true },
     grinders: [
       { id: 'domus', name: 'WPM 도무스', step: 0.2, finer: 'down' },
@@ -105,6 +106,10 @@ export function migrate(x) {
   if (x.scale < 4) toAdviceList(x);
   if (x.scale < 5) toShotNotes(x);
   if (x.scale < 6) toFeels(x);
+  if (x.scale < 7) {
+    freshStart(x);
+    x.scale = 7;
+  }
   return x;
 }
 // 코치의 답을 그 샷에도 적어 둔다(s.coach, 최신순). 대화를 지우거나 오래된 말이 밀려나도 기록에서 볼 수 있다. 여러 번 불러도 같은 답은 한 번만 적는다

@@ -45,7 +45,7 @@ import { finishBean, leaveBean, priced, billed, typedWon, grams, offered, newBag
 import { shotOfAdvice, PLAN, busy, send, renderCoach, waitingTab, talkOn } from './coach.js';
 import { toggleMic } from './mic.js';
 import { dripActs } from './dripgo.js';
-import { likeLast, likeStart } from './drip.js';
+import { likeLast, likeStart, setIce } from './drip.js';
 import { renderGear, knownText, connect, onScale, LEAST, copy, report, bring, saveFile } from './gear.js';
 import { quiet, route, goTo, home, cameFrom, tops } from './nav.js';
 
@@ -164,6 +164,7 @@ export const acts = {
   ...dripActs,
   'drip-last': likeLast,
   'drip-fit': likeStart,
+  'drip-ice': b => setIce(b.dataset.ice === '1'),
   why: openWhy,
   'to-fit': useFit,
   'read-advice': el => readAdvice(el.dataset.id),

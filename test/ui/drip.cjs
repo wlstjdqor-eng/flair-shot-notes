@@ -50,14 +50,16 @@ module.exports = async () => {
     await p.tap('#view-drip .hero');
     await show(p, 'dripplan');
     await p.tap('[data-cl=dose] [data-step="-0.5"]');
-    is('원두를 바꾸면 물도', [await val(p, 'dose'), await val(p, 'pour'), await val(p, 'ratio')], ['19.5', '295', '15.1']);
+    is('원두를 바꾸면 물도', [await val(p, 'dose'), await val(p, 'pour'), await val(p, 'ratio')], ['15.5', '290', '18.7']);
     await p.tap('[data-cl=dose] [data-step="0.5"]');
     await p.selectOption('#d-ratio', '16');
-    is('비율', await val(p, 'pour'), '320');
+    is('비율', await val(p, 'pour'), '256');
     await p.selectOption('#d-way', 'five');
     is('붓는 순서', await p.locator('#d-course .a').count(), 5);
+    await p.selectOption('#d-grinderId', 'domus');
+    is('그라인더마다 눈금', await val(p, 'grind'), '22.5');
     await p.selectOption('#d-grinderId', 'c40');
-    is('그라인더마다 눈금', await val(p, 'grind'), '25');
+    is('그라인더를 되돌리면', await val(p, 'grind'), '25');
     await p.fill('#d-grind', '26');
     await p.keyboard.press('Enter');
     await p.tap('#d-more>summary');
@@ -72,6 +74,16 @@ module.exports = async () => {
     is('시작값대로', [await val(p, 'grind'), await val(p, 'pour')], ['25', '300']);
     await p.tap('#toast button');
     is('되돌리기', await val(p, 'grind'), '26');
+    // 핫과 아이스
+    await p.tap('.ph [data-ice="1"]');
+    is('아이스', [await val(p, 'dose'), await val(p, 'pour'), await val(p, 'grind')], ['18', '200', '23']);
+    await p.tap('#view-dripplan .back >> nth=0');
+    await show(p, 'drip');
+    is('카드에도 아이스', (await p.textContent('#view-drip .hero .cv')).includes('아이스'), true);
+    await p.tap('#view-drip .hero');
+    await show(p, 'dripplan');
+    await p.tap('.ph [data-ice="0"]');
+    is('핫은 고친 그대로', await val(p, 'grind'), '26');
     // 원두 창은 핸드드립에서 열어도 핸드드립에 머문다
     await p.tap('#view-dripplan [data-act=bean-menu] >> nth=-1');
     await p.tap('#dlg [data-act=pin-bean]');
@@ -90,7 +102,7 @@ module.exports = async () => {
     await p.tap('[data-act=drip-alone]');
     await say(p, '원두를 재');
     await p.tap('#d-plus');
-    is('그 자리에서 고치기', await p.textContent('#d-num'), '20.5g');
+    is('그 자리에서 고치기', await p.textContent('#d-num'), '16.5g');
     await p.tap('[data-act=drip-next]');
     await say(p, '갈아서');
     await p.tap('[data-act=drip-next]');
@@ -126,6 +138,7 @@ module.exports = async () => {
     const p = await page(true);
     await p.evaluate(async () => {
       const { db, save } = await import('./js/store.js');
+      db.drip.setup.dose = 20;
       db.drip.setup.way = { id: '', name: '짧게', soak: 2.5, wait: 15, n: 1, gap: 20, end: 60 };
       db.drip.setup.pour = 150;
       save();
@@ -156,12 +169,23 @@ module.exports = async () => {
     await wait(2);
     await put(20, 3);
     await show(p, 'dripgo'); // 원두를 담으면 추출 화면으로 따라간다
-    await say(p, '갈아서');
+    await say(p, '갈고,');
     is('원두 무게', (await p.textContent('#d-num')).slice(0, 2), '20');
     await put(-110);
-    await say(p, '갈아서 드리퍼에');
+    await say(p, '갈고,');
     await wait(1.5);
     await put(640);
+    await say(p, '필터를 적셔');
+    await wait(1);
+    await put(90, 12);
+    await say(p, '물을 비우고');
+    await p.screenshot({ path: `${out}/drip-wet.png` });
+    await put(-730);
+    await wait(5);
+    await put(648);
+    await say(p, '커피를 담고');
+    await wait(1);
+    await put(20, 0.6);
     await say(p, '물을 부으면');
     await wait(1);
     await put(50, 9);
@@ -192,7 +216,7 @@ module.exports = async () => {
     await p.tap('[data-act=drip-go]');
     await show(p, 'dripgo');
     await say(p, '저울을 비워');
-    await put(-490);
+    await put(-518);
     await say(p, '올려 주세요');
     // 에스프레소로 돌아가면 하던 순서대로 저울을 따라간다
     await p.evaluate(() => (location.hash = '#brew'));

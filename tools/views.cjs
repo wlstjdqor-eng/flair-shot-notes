@@ -100,6 +100,8 @@ module.exports = {
   dripplan: ['#dripplan'],
   dripmore: ['#dripplan', '#d-more>summary'],
   dripset: ['#dripplan', dripped],
+  dripice: ['#dripplan', '.ph [data-ice="1"]'],
+  dripicepick: ['#dripplan', '.ph [data-ice="1"]', '#view-dripplan .back >> nth=0'],
   dripgo: ['#dripgo'],
   driphand1: ['#dripgo', '[data-act=drip-alone]'],
   driphand2: ['#dripgo', '[data-act=drip-alone]', '[data-act=drip-next]'],

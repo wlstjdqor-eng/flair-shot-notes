@@ -2,7 +2,7 @@
 import { db, uid } from '../store.js';
 import { supported } from '../ble.js';
 import { embedded } from '../ai.js';
-import { clockOf, drips, endOf, ratioOf, stagesOf } from '../drip.js';
+import { clockOf, endOf, ratioOf, stagesOf } from '../drip.js';
 import { Pot, hand } from '../pot.js';
 import { draw } from '../pours.js';
 import { S } from './state.js';
@@ -35,13 +35,13 @@ export function potFeed(t, L, still) {
 function took(ev) {
   if (!ev) return;
   me.seen = now();
-  if (['beans', 'put'].includes(ev)) beep(ev === 'beans' ? 880 : 660);
+  if (['beans', 'put', 'rinse'].includes(ev)) beep(ev === 'beans' ? 880 : 660);
   if (ev === 'start') started();
   if (ev === 'due') beep(880, 2);
   if (ev === 'fill') beep(1175);
   if (ev === 'drop') S.dripping = false;
   if (ev === 'done') return finish();
-  if (S.view === 'dripplan' && ['beans', 'start'].includes(ev)) goTo('#dripgo');
+  if (S.view === 'dripplan' && ['beans', 'rinse', 'start'].includes(ev)) goTo('#dripgo');
 }
 function started() {
   S.dripping = true;
@@ -81,6 +81,11 @@ export const dripActs = {
   },
   'drip-start': () => {
     pot.begin(now(), plan().stages, solo());
+    started();
+    paintDrip();
+  },
+  'drip-brew': () => {
+    pot.brew();
     started();
     paintDrip();
   },
@@ -146,6 +151,7 @@ export const forget = () => pot.reset(pot.full);
 // 추출 화면을 떠났다. 끝난 것은 치우고, 재 둔 원두는 이어 간다
 export function leave() {
   S.dripping = false;
+  if (pot.step === 'wet') pot.drop();
   if (me.sim || me.shot || pot.step === 'done' || pot.step === 'run') {
     const { sim } = me;
     me.sim = me.shot = me.setup = null;
@@ -170,7 +176,7 @@ function prep() {
       say: seek ? '저울을 다시 찾는 중' : can ? '저울을 연결해 주세요' : '여기서는 기기를 연결할 수 없어요',
       sub: can || embedded() ? '' : 'Safari 확장 프로그램 beacio를 켜 주세요',
       acts:
-        (drips(db, su.beanId).length || (db.drips || []).length ? '' : btn('drip-sim', '연습')) +
+        ((db.drips || []).length ? '' : btn('drip-sim', '연습')) +
         btn('drip-alone', '연결 없이 내리기', !can) +
         (can ? btn('connect', '저울 연결', true) : ''),
     };
@@ -179,30 +185,41 @@ function prep() {
   if (solo())
     return [
       { on: 0, say: '원두를 재 주세요', sub: bean, one: dose, acts: btn('drip-next', '다음', true) },
-      { on: 1, say: '갈아서 드리퍼에 담아 주세요', sub: '', one: grind, acts: re + btn('drip-next', '다음', true) },
+      { on: 1, say: '갈아서 드리퍼에 담아 주세요', sub: '필터를 먼저 적셔 주세요', one: grind, acts: re + btn('drip-next', '다음', true) },
       { on: 2, say: '물을 부으면서 시작을 누르세요', sub: '', one: water, acts: re + btn('drip-start', '시작', true) },
     ][Math.min(2, me.step)];
   if (!gear.live('scale')) return { on: 0, say: '저울을 다시 찾는 중', sub: '', one: dose, acts: btn('connect', '저울 연결') };
   const skip = btn('drip-next', '건너뛰기');
   if (pot.full)
     return { on: 0, say: '저울을 비워 주세요', sub: '', one: { name: '저울에 남은 무게', v: Math.max(0, flow.load).toFixed(1), u: 'g' }, acts: skip };
+  if (pot.step === 'wet')
+    return {
+      on: 2,
+      say: '물을 비우고 다시 올려 주세요',
+      sub: '',
+      one: { name: '필터를 적신 물', v: Math.round(pot.w), u: 'g' },
+      acts: btn('drip-brew', '바로 추출'),
+    };
+  if (pot.step === 'ready' && !pot.rinsed && !pot.loaded)
+    return { on: 2, say: '필터를 적셔 주세요', sub: '적셨으면 커피를 담아 주세요', one: water, acts: re + btn('drip-start', '시작') };
   if (pot.step === 'ready')
     return {
       on: 3,
-      say: '물을 부으면 시작해요',
+      say: pot.loaded ? '물을 부으면 시작해요' : '커피를 담고 물을 부으면 시작해요',
       sub: pot.net >= 1 ? `저울 ${pot.net.toFixed(1)}g` : '',
       one: water,
       acts: re + btn('drip-start', '시작'),
     };
+  if (pot.step === 'off' && pot.rinsed) return { on: 2, say: '물을 비우고 다시 올려 주세요', sub: '', one: water, acts: re };
   if (pot.step === 'off' && (pot.beans != null || pot.skipped))
-    return { on: 1, say: '갈아서 드리퍼에 담아 올려 주세요', sub: '', one: grind, acts: re + btn('drip-start', '시작') };
+    return { on: 1, say: '갈고, 드리퍼를 올려 주세요', sub: `물 ${su.water}℃ 준비`, one: grind, acts: re + btn('drip-start', '시작') };
   if (pot.step === 'off') return { on: 0, say: '도징 컵이나 드리퍼를 올려 주세요', sub: bean, one: dose, acts: skip };
   const g = pot.net,
     d = r1(su.dose - r1(g)),
     done = pot.beans != null && Math.abs(pot.beans - g) < 0.5;
   return {
     on: 0,
-    say: done ? '갈아서 드리퍼에 담아 올려 주세요' : '원두를 담아 주세요',
+    say: done ? '갈고, 드리퍼를 올려 주세요' : '원두를 담아 주세요',
     sub: bean,
     one: {
       name: '원두',
