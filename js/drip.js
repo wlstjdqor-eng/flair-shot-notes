@@ -148,8 +148,9 @@ export const flowed = s =>
       });
 // 사진으로 잰 입자의 평균 크기(um, μm). 같은 원두로 먼저 내린 잔과, 가장 맛있던 잔에 견준다. gap: 0이면 거의 같다(재는 방법의 오차라 3%까지는 같은 것으로 본다)
 export function grainOf(db, s) {
-  if (!s.um) return [];
-  const l = drips(db, s.setup.beanId, s.setup.ice).filter(x => x !== s && x.um),
+  const now = x => x.um && x.um !== x.oldUm; // oldUm: 예전 방식으로 잰 크기
+  if (!now(s)) return [];
+  const l = drips(db, s.setup.beanId, s.setup.ice).filter(x => x !== s && now(x)),
     last = l.find(x => x.at < s.at),
     best = l.filter(x => x.taste && x.taste.overall >= 4).sort((a, b) => b.taste.overall - a.taste.overall || b.at - a.at)[0],
     gap = x => (Math.abs(s.um - x.um) <= x.um * 0.03 ? 0 : s.um - x.um);
@@ -161,7 +162,12 @@ export function grains(db) {
   const m = new Map();
   const real = l => (l || []).filter(x => !x.example),
     shots = new Set(real(db.grinds).map(x => x.shotId)); // 분쇄도 탭에서 재어 그 잔에도 적은 것은 한 번만 센다
-  for (const { um, setup } of [...real(db.drips).filter(s => !shots.has(s.id)), ...real(db.grinds).map(x => ({ um: x.um, setup: x }))]) {
+  for (const { um, setup } of [
+    ...real(db.drips).filter(s => !shots.has(s.id) && s.um !== s.oldUm),
+    ...real(db.grinds)
+      .filter(x => !x.old)
+      .map(x => ({ um: x.um, setup: x })),
+  ]) {
     if (!um) continue;
     const k = setup.grinderId + '|' + setup.grind,
       o = m.get(k) || { grinderId: setup.grinderId, grind: setup.grind, sum: 0, n: 0 };

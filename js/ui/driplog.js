@@ -130,7 +130,7 @@ function askGrain() {
     list = grains(db);
   pop(
     'um',
-    `${bar('입자 크기', '분쇄도 탭에서 사진으로 재면 저절로 적혀요. 다른 곳에서 잰 값과는 견주기 어려워요.')}<label>평균 크기 (μm)<input id="x-um" type="number" inputmode="decimal" step="any" min="50" max="3000" value="${esc(s.um ?? '')}"></label>${
+    `${bar('입자 크기', '분쇄도 탭에서 사진으로 재면 저절로 적혀요. 한 알씩의 평균이에요.')}<label>평균 크기 (μm)<input id="x-um" type="number" inputmode="decimal" step="any" min="50" max="3000" value="${esc(s.um ?? '')}"></label>${
       list.length
         ? `<dl class="grains">${list.map(x => `<div><dt>${esc(grinderOf(x.grinderId).name)} <b>${esc(x.grind)}</b></dt><dd>${x.um}μm</dd></div>`).join('')}</dl>`
         : ''

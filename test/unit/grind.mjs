@@ -1,9 +1,9 @@
 // 사진으로 입자 크기 재기: 답을 아는 지어낸 사진을 재고, 잰 기록을 견주고 잇기
 import assert from 'node:assert/strict';
-import { measure } from '../../js/speck.js';
+import { average, measure } from '../../js/speck.js';
 import { sample } from '../../js/sample.js';
-import { PHOTO, before, examples, keep, measured, shotFor, toss, twin } from '../../js/grind.js';
-import { allDrips, drips, grains } from '../../js/drip.js';
+import { PHOTO, before, examples, keep, measured, oldSizes, shotFor, toss, twin } from '../../js/grind.js';
+import { allDrips, drips, grainOf, grains } from '../../js/drip.js';
 import { ok } from './common.mjs';
 
 const off = (r, p) => Math.abs(r.um / p.um - 1);
@@ -17,6 +17,14 @@ ok('동전을 자로 삼아 크기를 5% 안으로 잰다: 곱게, 굵게, 그�
     assert.ok(r.lo < r.um && r.um < r.hi);
     assert.equal(Math.max(...r.curve), 100);
   }
+});
+ok('평균은 한 알씩의 평균이고, 먼지는 세지 않는다', () => {
+  assert.equal(average([800, 1000, 1200]).um, 1000);
+  assert.equal(average([...Array(500).fill(60), 800, 1000, 1200]).um, 1000);
+});
+ok('같은 가루는 멀리서 찍어도, 흐려도 비슷하게 나온다', () => {
+  const l = [{ scale: 26, w: 2700, h: 2000 }, { scale: 13, w: 1400, h: 1050 }, { blur: 4 }].map(o => measure(sample({ ...close, um: 1300, n: 300, ...o })).um); // prettier-ignore
+  assert.ok(Math.max(...l) / Math.min(...l) < 1.08, l.join());
 });
 ok('더 굵게 갈면 더 크게 나온다', () => {
   const l = [600, 700, 800, 900].map(um => measure(sample({ ...close, um, seed: 5 })).um);
@@ -68,6 +76,24 @@ ok('지난번과 견주고, 다른 그라인더의 비슷한 눈금을 찾는다
   assert.equal(before(d, a), null);
   assert.equal(twin(d, a).grind, 22);
   assert.equal(twin(d, c), null);
+});
+ok('예전 방식으로 잰 것은 남겨 두되 새로 잰 것과 견주지 않는다', () => {
+  const su = { grinderId: 'c40', grind: 24, beanId: 'k' },
+    d = {
+      grinds: [{ ...x('a', 1, 'c40', 24, 1500), shotId: 's' }],
+      drips: [{ id: 's', at: 1, setup: su, um: 1500, data: { t: [], w: [] } }, { id: 't', at: 2, setup: su, um: 980, data: { t: [], w: [] } }], // prettier-ignore
+    };
+  oldSizes(d);
+  const b = x('b', 3, 'c40', 24, 1000);
+  d.grinds.push(b);
+  assert.deepEqual(d.grinds.map(o => [o.id, o.um, !!o.old]), [['a', 1500, true], ['b', 1000, false]]); // prettier-ignore
+  assert.equal(before(d, b), null);
+  assert.deepEqual(grainOf(d, d.drips[1]), []);
+  assert.deepEqual(grains(d).map(o => [o.um, o.n]), [[990, 2]]); // prettier-ignore
+  const e = examples({});
+  e.grinds[0].um = 764;
+  oldSizes(e);
+  assert.equal(e.grinds[0].um, 1096);
 });
 ok('방금 내린 잔의 가루면 그 기록에도 적고, 지우면 함께 지운다', () => {
   const s = { id: 's', at: 1000, setup: { grinderId: 'c40', grind: 26, beanId: 'k' } },

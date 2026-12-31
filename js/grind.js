@@ -1,5 +1,5 @@
 // 가루 크기를 잰 기록(db.grinds)과 예시. 화면을 모른다
-// 하나의 모양: { id, at, grinderId, grind, um, lo, hi, n, curve, shotId?, example? }. shotId는 그 가루로 내린 핸드드립이다
+// 하나의 모양: { id, at, grinderId, grind, um, lo, hi, n, curve, shotId?, example?, old? }. shotId는 그 가루로 내린 핸드드립이다
 import { grains, startOf } from './drip.js';
 
 export const EX = 'ex-bean'; // 예시 기록의 원두
@@ -8,8 +8,8 @@ export const PHOTO = {
   w: 1600,
   h: 1200,
   scale: 15,
-  um: 760,
-  n: 520,
+  um: 1400,
+  n: 420,
   seed: 3,
   coins: [
     [0.13, 0.2],
@@ -28,11 +28,11 @@ export function examples(x, now = Date.now()) {
         example: true,
         grinderId: 'c40',
         grind: 26,
-        um: 764,
-        lo: 492,
-        hi: 1202,
-        n: 513,
-        curve: [0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 3, 5, 11, 21, 35, 50, 65, 80, 93, 100, 95, 78, 52, 35, 25, 18, 13, 6, 1, 0, 0, 0, 0],
+        um: 1096,
+        lo: 694,
+        hi: 1609,
+        n: 408,
+        curve: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 9, 20, 33, 48, 71, 93, 100, 97, 87, 66, 46, 33, 23, 15, 9, 3, 1, 0],
         shotId: 'ex-drip',
       },
     ];
@@ -48,7 +48,7 @@ export function examples(x, now = Date.now()) {
         starts: [0, 42, 88],
         endT: 158,
         w: 301,
-        um: 764,
+        um: 1096,
         taste: {
           overall: 4,
           sour: 2,
@@ -65,6 +65,17 @@ export function examples(x, now = Date.now()) {
     ];
   return x;
 }
+// 처음에는 무게로 가운데인 크기를 평균이라 했다. 한 알씩의 평균보다 훨씬 커서 새로 잰 것과 견줄 수 없다. 기록은 두고 견줄 때만 뺀다
+export function oldSizes(x) {
+  x.grinds = (x.grinds || []).filter(o => !o.example);
+  x.drips = (x.drips || []).filter(s => !s.example);
+  for (const o of x.grinds) {
+    o.old = true;
+    const s = x.drips.find(s => s.id === o.shotId);
+    if (s && s.um === o.um) s.oldUm = s.um;
+  }
+  examples(x);
+}
 // 잰 것, 최신순. 실제로 잰 것이 있으면 예시는 뺀다
 export const measured = db => {
   const l = [...(db.grinds || [])].sort((a, b) => b.at - a.at),
@@ -72,10 +83,11 @@ export const measured = db => {
   return mine.length ? mine : l;
 };
 // 같은 그라인더로 지난번에 잰 것
-export const before = (db, x) => measured(db).find(o => !o.example && o.id !== x.id && o.grinderId === x.grinderId && o.at < x.at) || null;
+export const before = (db, x) =>
+  measured(db).find(o => !x.old && !o.old && !o.example && o.id !== x.id && o.grinderId === x.grinderId && o.at < x.at) || null;
 // 다른 그라인더에서 크기가 가장 비슷한 눈금. 4%까지만 비슷하다고 본다
 export const twin = (db, x) =>
-  grains(db)
+  (x.old ? [] : grains(db))
     .filter(o => o.grinderId !== x.grinderId && Math.abs(o.um / x.um - 1) <= 0.04)
     .sort((a, b) => Math.abs(a.um - x.um) - Math.abs(b.um - x.um))[0] || null;
 // 방금 내린 핸드드립의 가루를 잰 것인지. 같은 그라인더와 눈금으로 12시간 안에 내렸고 아직 크기를 적지 않은 마지막 잔

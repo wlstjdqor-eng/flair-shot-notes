@@ -1,5 +1,5 @@
 // 지어낸 가루 사진. 예시 기록과 시험에 쓴다. 찍는 법을 보여 주는 본보기이기도 하다. 답을 알고 그리므로 재는 것이 맞는지 견줄 수 있다
-import { COIN } from './speck.js';
+import { COIN, average } from './speck.js';
 
 const dice = s => () => {
   s = (s + 0x6d2b79f5) | 0;
@@ -157,9 +157,5 @@ export function sample({
     for (let c = 0; c < 3; c++) data[i * 4 + c] = px[c][i] + e;
     data[i * 4 + 3] = 255;
   }
-  sizes.sort((a, b) => a - b);
-  const all = sizes.reduce((s, d) => s + d ** 3, 0);
-  let s = 0;
-  const mid = sizes.find(d => (s += d ** 3) >= all / 2);
-  return { w, h, data, um: Math.round(mid * 1000), coins: set };
+  return { w, h, data, um: average(sizes.map(d => d * 1000)).um, coins: set };
 }

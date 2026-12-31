@@ -61,9 +61,10 @@ const says = x => {
     t = twin(db, x);
   return [o && `지난번 ${gap(x, o)}`, t && `${grinderOf(t.grinderId).name} ${t.grind}와 비슷해요`].filter(Boolean);
 };
+const tag = x => (x.example || x.old ? `<span class="tag">${x.old ? '예전 방식' : '예시'}</span>` : '');
 // 왼쪽에 사진이 있을 때만 분포를 여기에 그린다. 사진이 없으면 왼쪽에 크게 있다
 const numbers = (x, pic) =>
-  `<div class="size"><small>${x === me.draft ? '평균 크기' : esc(`${grinderOf(x.grinderId).name} ${x.grind}`)}${x.example ? '<span class="tag">예시</span>' : ''}</small><b>${x.um}<small>μm</small></b>${says(
+  `<div class="size"><small>${x === me.draft ? '평균 크기' : esc(`${grinderOf(x.grinderId).name} ${x.grind}`)}${tag(x)}</small><b>${x.um}<small>μm</small></b>${says(
     x,
   )
     .map(t => `<p>${esc(t)}</p>`)
@@ -78,7 +79,7 @@ const list = on =>
   `<ul class="sizes">${measured(db)
     .map(
       x =>
-        `<li><button type="button" data-act="grind-see" data-id="${esc(x.id)}" aria-pressed="${x === on}"><span><b>${esc(grinderOf(x.grinderId).name)} ${esc(x.grind)}</b>${x.example ? '<span class="tag">예시</span>' : ''}<small>${when(x.at)}</small></span><em>${x.um}<small>μm</small></em></button></li>`,
+        `<li><button type="button" data-act="grind-see" data-id="${esc(x.id)}" aria-pressed="${x === on}"><span><b>${esc(grinderOf(x.grinderId).name)} ${esc(x.grind)}</b>${tag(x)}<small>${when(x.at)}</small></span><em>${x.um}<small>μm</small></em></button></li>`,
     )
     .join('')}</ul>`;
 const HOW = `<ol class="how"><li>밝고 무늬 없는 곳에 가루를 한 꼬집 뿌리고, 서로 닿지 않게 톡톡 폅니다.</li><li>100원 동전 두세 개를 가루 둘레에 놓고 바로 위에서 찍습니다. 플래시는 끕니다.</li><li>아이폰에서 사진을 복사하고, 여기서 사진 붙여넣기를 눌러 빈 칸에 붙여넣습니다.</li></ol>`;

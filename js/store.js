@@ -3,7 +3,7 @@ import { RECIPES, simShot } from './coach.js';
 import { toRecord } from './ai.js';
 import { ASKS } from './code.js';
 import { freshStart } from './drip.js';
-import { examples } from './grind.js';
+import { examples, oldSizes } from './grind.js';
 const KEY = 'flair-shot-notes-1',
   RAW = 'flair-shot-notes-raw';
 const day = 864e5;
@@ -15,7 +15,7 @@ export const localDate = (ms = Date.now()) => {
 function seed() {
   const s = {
     v: 1,
-    scale: 9,
+    scale: 10,
     settings: { beep: true, look: 'auto', auto: true, drip: 1.6, ghost: true },
     grinders: [
       { id: 'domus', name: 'WPM 도무스', step: 0.2, finer: 'down' },
@@ -114,6 +114,10 @@ export function migrate(x) {
   if (x.scale < 9) {
     examples(x);
     x.scale = 9;
+  }
+  if (x.scale < 10) {
+    oldSizes(x);
+    x.scale = 10;
   }
   return x;
 }

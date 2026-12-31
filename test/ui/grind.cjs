@@ -71,7 +71,7 @@ module.exports = async () => {
     const p = await open('#brew');
     await p.tap('#nav-grind');
     await p.waitForSelector('#view-grind canvas');
-    is('예시', [await text(p, '.size .tag'), await text(p, '.size>b')], ['예시', '764μm']);
+    is('예시', [await text(p, '.size .tag'), await text(p, '.size>b')], ['예시', '1096μm']);
     is('예시는 지울 수 없다', await p.locator('[data-act=grind-del]').count(), 0);
     await p.tap('#nav-log');
     await p.tap('#view-log .ways a >> nth=1');

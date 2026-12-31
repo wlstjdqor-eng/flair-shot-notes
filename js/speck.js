@@ -48,7 +48,7 @@ function spread(g, w, h, r, f) {
 // 작게 줄인 사진에서 같은 크기의 동그라미를 찾는다. 가장자리마다 안팎으로 r만큼 떨어진 곳에 표를 주면 가운데에 표가 모인다
 function circles(img, near) {
   const { w, h } = img,
-    g = spread(spread(img.g, w, h, 3, Math.max), w, h, 3, Math.min), // 가루를 지운다
+    g = spread(spread(img.g, w, h, 1, Math.max), w, h, 1, Math.min), // 잔가루를 지운다. 더 크게 지우면 밝은 동전의 얇은 테두리도 사라진다
     gx = new Float32Array(w * h),
     gy = new Float32Array(w * h),
     m = new Float32Array(w * h);
@@ -125,105 +125,94 @@ function circles(img, near) {
       if (best.q > (near ? 0.4 : 0.55)) found.push(best);
     }
   }
-  // 겹치는 것은 가장 뚜렷한 하나만
-  const own = [];
-  for (const c of found.sort((a, b) => b.q - a.q || b.r - a.r))
-    if (!own.some(o => Math.hypot(o.x - c.x, o.y - c.y) < Math.max(o.r, c.r) * 1.2)) own.push(c);
+  // 겹치는 것은 가장 뚜렷한 하나만. 다만 동전 안의 숫자 0도 뚜렷한 동그라미라, 그것을 품은 큰 동그라미가 있으면 큰 쪽이 동전이다
+  const own = [],
+    holds = (a, b) => a.r > b.r * 1.5 && Math.hypot(a.x - b.x, a.y - b.y) + b.r < a.r * 1.08;
+  for (const c of found.sort((a, b) => b.q - a.q || b.r - a.r)) {
+    const hit = own.filter(o => Math.hypot(o.x - c.x, o.y - c.y) < Math.max(o.r, c.r) * 1.2);
+    if (hit.length && !(c.q > 0.6 && hit.every(o => holds(c, o)))) continue;
+    for (const o of hit) own.splice(own.indexOf(o), 1);
+    own.push(c);
+  }
   return own;
 }
 
-// 원래 크기의 사진에서 동전의 가장자리를 다시 짚는다. 동전에는 테두리의 안쪽 선이, 한쪽에는 그림자의 선이 더 있다.
-// 가운데를 맞춘 뒤, 같은 거리로 길게 이어지는 선 가운데 가장 바깥 것이 동전의 가장자리다. 그림자의 선은 거리가 들쭉날쭉해 걸러진다
+// 동전의 가장자리를 다시 짚는다. 동전에는 테두리의 안쪽 선과 구슬 무늬가, 한쪽에는 두께와 그림자의 선이 더 있다.
+// 가운데와 크기를 조금씩 옮기며 둘레의 선이 얼마나 또렷하게 이어지는지 재고, 가장 또렷한 것에 버금가는 원 가운데 바깥 것을 고른다
 function rim(g, w, h, c) {
-  let { x, y, r } = c;
-  const N = 240,
-    at = (u, v) => {
-      const a = Math.floor(u),
-        b = Math.floor(v);
-      if (a < 0 || b < 0 || a >= w - 1 || b >= h - 1) return NaN;
-      const p = u - a,
-        q = v - b,
-        i = b * w + a;
-      return (g[i] * (1 - p) + g[i + 1] * p) * (1 - q) + (g[i + w] * (1 - p) + g[i + w + 1] * p) * q;
+  const k = Math.max(1, c.r / 110),
+    R = c.r / k,
+    half = Math.ceil(R * 1.4),
+    W = 2 * half + 1,
+    p = new Float32Array(W * W).fill(NaN),
+    n = Math.max(1, Math.round(k));
+  for (let y = 0; y < W; y++)
+    for (let x = 0; x < W; x++) {
+      const u = Math.round(c.x + (x - half) * k),
+        v = Math.round(c.y + (y - half) * k);
+      if (u < 0 || v < 0 || u + n > w || v + n > h) continue;
+      let t = 0;
+      for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) t += g[(v + j) * w + u + i];
+      p[y * W + x] = t / n / n;
+    }
+  const gx = new Float32Array(W * W),
+    gy = new Float32Array(W * W);
+  for (let y = 1; y < W - 1; y++)
+    for (let x = 1; x < W - 1; x++) {
+      const i = y * W + x,
+        a = p[i - W + 1] + 2 * p[i + 1] + p[i + W + 1] - p[i - W - 1] - 2 * p[i - 1] - p[i + W - 1],
+        b = p[i + W - 1] + 2 * p[i + W] + p[i + W + 1] - p[i - W - 1] - 2 * p[i - W] - p[i - W + 1];
+      if (a === a && b === b) ((gx[i] = a), (gy[i] = b));
+    }
+  const N = 90,
+    dirs = Array.from({ length: N }, (_, i) => [Math.cos((i * 2 * Math.PI) / N), Math.sin((i * 2 * Math.PI) / N)]),
+    clear = (x, y, r) => {
+      let s = 0;
+      for (const [co, si] of dirs) {
+        let m = 0;
+        for (let d = -1; d <= 1; d++) {
+          const u = Math.round(x + co * (r + d)),
+            v = Math.round(y + si * (r + d));
+          if (u < 0 || v < 0 || u >= W || v >= W) continue;
+          const i = v * W + u;
+          m = Math.max(m, Math.abs(gx[i] * co + gy[i] * si));
+        }
+        s += Math.min(1, m / 100);
+      }
+      return s / N;
     },
-    // 가운데에서 바깥으로 나가며 밝기가 크게 바뀌는 곳들. [방향, 거리, 바뀐 크기]
-    rays = (lo, hi) => {
-      const step = Math.max(0.5, r / 260),
-        half = Math.max(1, Math.round((r * 0.007) / step)),
-        n = Math.round(((hi - lo) * r) / step),
-        out = [];
-      for (let k = 0; k < N; k++) {
-        const t = (k * 2 * Math.PI) / N,
-          co = Math.cos(t),
-          si = Math.sin(t),
-          line = Array.from({ length: n + 1 }, (_, i) => at(x + co * (r * lo + i * step), y + si * (r * lo + i * step))),
-          d = line.map((_, i) => {
-            let a = 0;
-            for (let j = 1; j <= half; j++) a += line[i + j] - line[i - j];
-            return Math.abs(a) / half;
-          });
-        const l = [];
-        for (let i = 1; i < n; i++) if (d[i] > 6 && d[i] >= d[i + 1] && d[i] > d[i - 1]) l.push([t, r * lo + i * step, d[i]]);
-        if (l.length) out.push(l);
-      }
-      return out;
-    };
-  let k = null;
-  for (let turn = 0; turn < 3; turn++) {
-    const l = rays(turn ? 0.93 : 0.89, turn ? 1.07 : 1.11);
-    if (l.length < N * 0.5) return null;
-    k = wave(l.map(o => o.find(p => p[2] > 0.5 * Math.max(...o.map(v => v[2])))));
-    if (!k) return null;
-    x += k[1];
-    y += k[2];
-    r = k[0];
-  }
-  const tall = t => k[3] * Math.cos(2 * t) + k[4] * Math.sin(2 * t);
-  const all = rays(0.9, 1.12),
-    weak = med(all.map(o => Math.max(...o.map(p => p[2])))) * 0.33,
-    far = all.flatMap(o => o.filter(p => p[2] > weak).map(p => ({ t: p[0], q: p[1] / (r + tall(p[0])) }))),
-    on = q => far.filter(p => Math.abs(p.q - q) < 0.009);
-  // 그늘진 쪽에서는 동전과 그림자가 이어져 보이므로 둘레의 40%만 이어져도 된다
-  let q = 1.1;
-  while (q > 0.94 && new Set(on(q).map(p => p.t)).size < N * 0.4) q -= 0.003;
-  if (q > 0.94) {
-    for (let turn = 0; turn < 3; turn++) q = med(on(q).map(p => p.q));
-    r *= q;
-  }
-  return Math.abs(r / c.r - 1) < 0.2 ? { x, y, r } : null;
-}
-// r(θ) = a + b·cosθ + c·sinθ + d·cos2θ + e·sin2θ. 벗어난 점은 덜어 내며 맞춘다
-function wave(pts) {
-  let use = pts,
-    k = null;
-  const row = t => [1, Math.cos(t), Math.sin(t), Math.cos(2 * t), Math.sin(2 * t)];
-  for (let turn = 0; turn < 6; turn++) {
-    const A = Array.from({ length: 5 }, () => new Float64Array(6));
-    for (const [t, v] of use) {
-      const f = row(t);
-      for (let i = 0; i < 5; i++) {
-        for (let j = 0; j < 5; j++) A[i][j] += f[i] * f[j];
-        A[i][5] += f[i] * v;
-      }
+    far = Math.ceil(R * 0.1),
+    rings = [];
+  for (let r = R * 0.84; r < R * 1.17; r += 1) {
+    let best = { x: half, y: half, r, q: 0 };
+    for (const step of [3, 1]) {
+      const { x, y } = best,
+        m = step === 3 ? far : 2;
+      for (let dy = -m; dy <= m; dy += step)
+        for (let dx = -m; dx <= m; dx += step) {
+          const q = clear(x + dx, y + dy, r);
+          if (q > best.q) best = { x: x + dx, y: y + dy, r, q };
+        }
     }
-    for (let i = 0; i < 5; i++) {
-      let p = i;
-      for (let j = i + 1; j < 5; j++) if (Math.abs(A[j][i]) > Math.abs(A[p][i])) p = j;
-      [A[i], A[p]] = [A[p], A[i]];
-      if (Math.abs(A[i][i]) < 1e-9) return null;
-      for (let j = 0; j < 5; j++) {
-        if (j === i) continue;
-        const f = A[j][i] / A[i][i];
-        for (let q = i; q < 6; q++) A[j][q] -= f * A[i][q];
-      }
-    }
-    k = A.map((a, i) => a[5] / a[i]);
-    const off = pts.map(([t, v]) => Math.abs(v - row(t).reduce((s, f, i) => s + f * k[i], 0))),
-      lim = Math.max(k[0] * 0.004, med(off) * 2.5);
-    use = pts.filter((_, i) => off[i] <= lim);
-    if (use.length < 20) return null;
+    rings.push(best);
   }
-  return k;
+  const top = Math.max(...rings.map(o => o.q)),
+    out = rings.findLast((o, i) => o.q >= top * 0.94 && o.q >= (rings[i - 1]?.q || 0) && o.q >= (rings[i + 1]?.q || 0));
+  if (!out || top < 0.45) return null;
+  // 가루가 둥글게 모인 자리는 동전이 아니다. 동전의 안은 밝기가 고르다
+  let sum = 0,
+    sq = 0,
+    m = 0;
+  for (let y = 0; y < W; y++)
+    for (let x = 0; x < W; x++) {
+      const v = p[y * W + x];
+      if (v !== v || Math.hypot(x - out.x, y - out.y) > out.r * 0.88) continue;
+      sum += v;
+      sq += v * v;
+      m++;
+    }
+  if (Math.sqrt(Math.max(0, sq / m - (sum / m) ** 2)) > (sum / m) * 0.24) return null;
+  return { x: c.x + (out.x - half) * k, y: c.y + (out.y - half) * k, r: out.r * k };
 }
 
 // 바탕의 밝기. 그늘이 져도 되게 칸마다 재고, 동전이나 가루로 덮인 칸은 옆 칸에서 메운다
@@ -313,7 +302,7 @@ function split(px, w, box) {
       if (own[i + s] < 0) continue;
       const o = root(own[i + s]);
       if (to < 0 || to === o) to = o;
-      else if (d[i] > Math.min(peak[to], peak[o]) * 0.72) {
+      else if (d[i] > Math.min(peak[to], peak[o]) * 0.8) {
         const [a, b] = peak[to] >= peak[o] ? [to, o] : [o, to];
         up[b] = a;
         size[a] += size[b];
@@ -350,20 +339,31 @@ function hull(rows, y0) {
   return Math.abs(k.reduce((s, a, i) => s + a[0] * k[(i + 1) % k.length][1] - a[1] * k[(i + 1) % k.length][0], 0)) / 2;
 }
 
-// 크기마다의 양. 넓은 쪽에 무게를 둔다. STEPS는 μm를 배율로 나눈 칸이다
+// 크기마다 알갱이가 몇 개인지. STEPS는 μm를 배율로 나눈 칸이다
 export const STEPS = Array.from({ length: 33 }, (_, i) => Math.round(100 * 2 ** (i / 6.4)));
-const bell = grains => {
-  const o = STEPS.map(s => grains.reduce((n, [d, v]) => n + v * Math.exp(-0.5 * (Math.log(d / s) / 0.11) ** 2), 0)),
+const bell = l => {
+  const o = STEPS.map(s => l.reduce((n, d) => n + Math.exp(-0.5 * (Math.log(d / s) / 0.11) ** 2), 0)),
     top = Math.max(...o);
   return o.map(v => Math.round((v / top) * 100));
 };
-// 부피로 줄을 세워 q만큼 온 자리의 크기. 가운데(0.5)가 평균 크기다
-const share = (l, q) => {
-  const all = l.reduce((s, x) => s + x[1], 0);
+// 평균 크기: 한 알씩 센 지름의 평균. 언스페셜티처럼 사진으로 재는 곳의 숫자와 견줄 수 있다(무게로 내면 큰 알에 끌려 1.3배쯤 크다).
+// 아주 작은 먼지는 사진이 얼마나 또렷한지에 따라 세기도 하고 못 세기도 하므로, 무게로 가운데인 크기의 35%보다 작은 것은 늘 뺀다
+export function average(sizes, least = 0) {
+  const l = [...sizes].sort((a, b) => a - b),
+    all = l.reduce((s, d) => s + d ** 3, 0);
   let s = 0;
-  for (const [d, v] of l) if ((s += v) >= all * q) return d;
-  return l.at(-1)[0];
-};
+  const mid = l.find(d => (s += d ** 3) >= all / 2) || 0,
+    use = l.filter(d => d >= Math.max(mid * 0.35, least)),
+    at = q => Math.round(use[Math.min(use.length - 1, Math.floor(use.length * q))]);
+  return {
+    um: Math.round(use.reduce((s, d) => s + d, 0) / use.length),
+    lo: at(0.1),
+    hi: at(0.9),
+    n: use.length,
+    floor: mid * 0.35,
+    curve: bell(use),
+  };
+}
 
 // taps: 사람이 짚어 준 자리(사진의 칸). 동전이 있는 곳을 누르면 넣고, 이미 찾은 동전을 누르면 뺀다
 // 답: { um, lo, hi, n, curve, coins, spots, warn } 또는 { err }. err와 warn은 coin 동전 없음, dark 바탕이 어두움, few 가루가 적음, clump 뭉침, far 너무 멂, tilt 비스듬함
@@ -430,6 +430,7 @@ export function measure(img, taps = []) {
   while (dark < 255 && (c += bars[dark]) < all / 2) dark++;
   if (bg.mid < 70) return { ...base, err: 'dark' };
   const cut = 200 - (200 - Math.min(dark, 110)) * 0.56, // 알갱이 둘레의 옅은 그림자를 빼려고 한가운데보다 조금 어둡게
+    pale = dark + (cut - dark) * 0.8,
     size = mm(w / 2, h / 2),
     least = Math.max(3.5, size * 0.12),
     seenAt = away,
@@ -475,15 +476,22 @@ export function measure(img, taps = []) {
     }
     const px = Array.from(stack.subarray(0, n)),
       rows = Array.from({ length: box.y1 - box.y0 + 1 }, () => [w, 0]);
+    let tone = 0;
     for (const p of px) {
       const r = rows[((p / w) | 0) - box.y0],
         x = p % w;
+      tone += f[p];
       if (x < r[0]) r[0] = x;
       if (x > r[1]) r[1] = x;
     }
     const solid = n / hull(rows, box.y0),
-      parts = solid < 0.9 && n > 60 ? split(px, w, box) : [n];
-    if (solid < 0.35) continue; // 실, 금, 나뭇결
+      parts = solid < 0.9 && n > 40 ? split(px, w, box) : [n];
+    if (solid < 0.35 || tone / n > pale) continue; // 실, 금, 나뭇결, 은피
+    // 여럿이 엉긴 덩이는 나눠도 크기를 믿을 수 없다. 세지 않는다
+    if (parts.length > 3 || solid < (parts.length > 1 ? 0.62 : 0.72)) {
+      lumps += n;
+      continue;
+    }
     for (const a of parts) {
       const d = (2 * Math.sqrt(a / Math.PI)) / m;
       if (d * m < least) continue;
@@ -492,20 +500,19 @@ export function measure(img, taps = []) {
         continue;
       }
       fine += a;
-      grains.push([d * 1000, d ** 3]);
+      grains.push(d * 1000);
     }
     spots.push([cx, cy, Math.sqrt(n / Math.PI)]);
   }
-  grains.sort((a, b) => a[0] - b[0]);
   if (lumps > fine) return { ...base, err: 'clump' };
   if (grains.length < 40) return { ...base, err: dark > 105 && all > w * h * 0.02 ? 'dark' : 'few' };
-  const um = Math.round(share(grains, 0.5)),
+  const r = average(grains, (least / size) * 1000),
     rs = coins.map(c => c.r),
     warn = [
-      (um / 1000) * size < 8 && 'far',
+      (r.floor / 1000) * size < least && 'far',
       lumps > fine * 0.3 && 'clump',
       grains.length < 150 && 'few',
       Math.max(...rs) / Math.min(...rs) > 1.07 && 'tilt',
     ].filter(Boolean);
-  return { ...base, um, lo: Math.round(share(grains, 0.1)), hi: Math.round(share(grains, 0.9)), n: grains.length, curve: bell(grains), spots, warn };
+  return { ...base, um: r.um, lo: r.lo, hi: r.hi, n: r.n, curve: r.curve, spots, warn };
 }
