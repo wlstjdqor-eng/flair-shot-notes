@@ -107,6 +107,7 @@ export function renderLog() {
     papers = many('paper');
   const chip = (id, name, on) => `<button type="button" data-act="f-log" data-id="${esc(id)}" aria-pressed="${on}">${esc(name)}</button>`;
   // 날짜와 원두로 묶는다. 원두를 하나만 쓰거나 골라 볼 때는 이름을 되풀이하지 않는다
+  // 제목은 띠로 깔아 아래 샷들의 것으로 읽히게 하고, 묶음을 지나는 동안 화면 위에 붙어 있다
   let html = '',
     day = null,
     bean = null;
@@ -115,7 +116,7 @@ export function renderLog() {
       b = s.setup.beanId,
       name = used.length > 1 && !S.filter.bean ? beanName(b) : '';
     if (d !== day || (name && b !== bean)) {
-      html += `${html ? '</ul>' : ''}<h3 class="day">${d !== day ? `<b>${d}</b>` : ''}${name ? `<span>${esc(name)}</span>` : ''}</h3><ul class="shots${S.picked ? ' picking' : ''}">`;
+      html += `${html ? '</ul></section>' : ''}<section class="lot"><h3>${name ? `<b>${esc(name)}</b><span>${d}</span>` : `<b>${d}</b>`}</h3><ul class="shots${S.picked ? ' picking' : ''}">`;
       day = d;
       bean = b;
     }
@@ -144,7 +145,7 @@ export function renderLog() {
             : ''
         }${dueText()}${S.filter.bean || used.length === 1 ? maps(logBean()) : ''}`
   }
-  ${html ? `${html}</ul>` : `<div class="empty"><h3>${pool.length ? '맞는 샷이 없어요' : '아직 기록이 없어요'}</h3>${pool.length ? '' : '<a class="btn main" href="#brew">추출하러 가기</a>'}</div>`}
+  ${html ? `${html}</ul></section>` : `<div class="empty"><h3>${pool.length ? '맞는 샷이 없어요' : '아직 기록이 없어요'}</h3>${pool.length ? '' : '<a class="btn main" href="#brew">추출하러 가기</a>'}</div>`}
   ${list.length > page.length ? '<button class="btn more" data-act="more-log">이전 샷 더 보기</button>' : ''}`;
 }
 // 지난 샷이 바뀌었으면 다음 샷에 넣어 둔 것도 다시 정한다

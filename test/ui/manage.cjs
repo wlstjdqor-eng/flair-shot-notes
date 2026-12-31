@@ -46,6 +46,19 @@ module.exports = async () => {
   await p.evaluate(() => {
     document.getElementById('view-log').scrollTop = 1500;
   });
+  is(
+    '보고 있는 샷의 원두 이름이 위에 붙어 있다',
+    await p.evaluate(() => {
+      const lot = [...document.querySelectorAll('#view-log .lot')].find(x => x.getBoundingClientRect().bottom > 60),
+        h = lot.querySelector('h3').getBoundingClientRect(),
+        d = JSON.parse(localStorage.getItem('flair-shot-notes-1')),
+        names = new Set(
+          [...lot.querySelectorAll('a')].map(a => d.beans.find(b => b.id === d.shots.find(s => s.id === a.dataset.id).setup.beanId).name),
+        );
+      return [Math.round(h.top - Math.max(0, lot.getBoundingClientRect().top)), names.size, names.has(lot.querySelector('h3 b').textContent)];
+    }),
+    [0, 1, true],
+  );
   const pick = await p.evaluate(() => [...document.querySelectorAll('#view-log .shots a')].find(a => a.getBoundingClientRect().top > 100).dataset.id);
   await p.click(`#view-log .shots a[data-id=${pick}]`);
   await p.waitForSelector('#detail svg');
