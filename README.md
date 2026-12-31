@@ -114,12 +114,15 @@ claude.ai는 주소의 # 뒤를 128자까지만 페이지에 전해 주므로, �
 
 ## 개발
 
-빌드 과정이 없습니다. 폴더를 정적 웹 서버로 열면 됩니다.
+빌드 과정이 없습니다. 폴더를 정적 웹 서버로 열면 됩니다. 어디에 무엇이 있는지, 어떤 순서로 고치는지는 [CLAUDE.md](CLAUDE.md)에 있습니다.
 
-    node tools/stamp.mjs                  # js나 css를 고친 뒤 올리기 전에. index.html에 파일마다 새 이름표를 붙입니다
-    npm test                              # 통신 규격, 추출 감지, 분석, 저장 데이터 테스트. 제각각으로 올리고 내리는 사람도 흉내 냅니다(test/steps.mjs)
-    node test/ui.cjs <캡처 폴더> flow     # 화면 테스트 (flow, layout, device, coach, backup, cups, manage, hand, safe, beans, bag, kit, rules, resume, purge), Playwright 필요
+    node tools/check.mjs                  # 고친 파일과 관련된 시험만 한꺼번에 (all을 붙이면 전부)
+    node tools/look.mjs plan log          # 화면 사진 찍어 보기
+    node tools/ship.mjs <커밋 글 파일>    # 이름표, 전체 시험, 커밋, 올리기, 실제 주소 확인
     node tools/replay.mjs <백업 파일>     # 마지막 몇 번의 저울·압력계 신호를 지금 코드에 다시 흘려 봅니다
+
+- 계산 시험(`test/unit`): 통신 규격, 추출 감지, 분석, 저장 데이터. 제각각으로 올리고 내리는 사람도 흉내 냅니다(`test/steps.mjs`).
+- 화면 시험(`test/ui`): 실제 브라우저에서 눌러 봅니다. 아무 단추나 마구 누르기(`random`)와 옛 기록 그대로 열기(`upgrade`)도 있습니다. Playwright가 필요합니다.
 
 이름표(`?v=`)는 새 화면과 옛 코드가 섞여 열리지 않게 합니다. 앱을 켜 둔 채 새 버전이 올라오면, 기기를 쓰지 않을 때 "새 버전이 있어요"라고 알려 줍니다.
 

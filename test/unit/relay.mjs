@@ -1,0 +1,152 @@
+// 앱과 코치 창 사이의 주소
+import assert from 'node:assert/strict';
+import * as store from '../../js/store.js';
+import * as cd from '../../js/code.js';
+import * as rl from '../../js/relay.js';
+import { ok, mem } from './common.mjs';
+
+// 예시 기록에서 시작한다
+mem.box = null;
+store.load();
+
+ok('샷 기록을 짧은 주소에 담기', () => {
+  const day = 864e5,
+    many = Array.from({ length: 6 }, (_, i) => ({
+      ...store.db.shots[i % 3],
+      id: 'm' + i,
+      example: false,
+      at: 1.79e12 - i * day,
+      setup: { ...store.db.shots[i % 3].setup, grind: Math.round((4.2 + i / 10) * 100) / 100 },
+      taste: {
+        ...store.db.shots[2].taste,
+        balance: -1.5,
+        notes: ['꿀', '우리집 향', '딸기잼'],
+        lv: { 꿀: 1, 딸기잼: 3 },
+        feel: ['풋내', '단맛'],
+        memo: '끝이 시고 & 향이 100% 좋았어요. 다음에는 조금 더 곱게 갈아 봐야겠다 '.repeat(4),
+      },
+      measured: { beans: 18.3, grounds: 18.1 },
+    }));
+  const bean = { name: '에티오피아 예가체프 첼베사 내추럴 🍓', level: '중약배전', roast: '2026-09-01', cup: '딸기잼, 홍차, 우리집 향' },
+    info = { focus: many[0], shots: many, bean, grinder: store.db.grinders[0] };
+  for (const q of [...cd.ASKS, '끝맛이 떫고 신데 & 향은 100% 좋았어요', '가'.repeat(80), '🍓 ok?'])
+    for (const focus of [many[0], many[2], many[5]]) {
+      const h = cd.encode({ ...info, focus }, q),
+        d = cd.decode(h);
+      assert.match(h, /^#[A-Za-z][A-Za-z0-9-]*$/);
+      assert.ok(h.length - 1 <= 124, String(h.length));
+      assert.ok(d, q);
+      assert.equal(
+        d.q,
+        cd.ASKS.includes(q)
+          ? q
+          : [...q]
+              .filter(c => c !== '🍓')
+              .join('')
+              .trim()
+              .slice(0, 30)
+              .trim(),
+      );
+      assert.equal(d.grind, focus.setup.grind);
+      assert.equal(d.water, focus.setup.water);
+      assert.equal(d.out, focus.finalW);
+      assert.deepEqual(
+        [d.beans, d.grounds, d.tHoldP, d.taste.balance, d.taste.notes, d.taste.lv, d.taste.feel],
+        [18.3, 18.1, 6, -1.5, ['딸기', '꿀'], { 딸기: 3, 꿀: 1 }, ['단맛', '풋내']],
+      );
+      assert.ok(!/undefined|NaN|null/.test(cd.tell(d)), cd.tell(d));
+    }
+  const d = cd.decode(cd.encode(info, cd.ASKS[0]));
+  assert.equal(d.p.length, 20);
+  assert.ok(d.past.length >= 2 && d.past[0].grind === 4.3 && d.taste.memo.startsWith('끝이 시고'));
+  assert.deepEqual(d.cup, ['딸기', '홍차']);
+  assert.match(cd.tell(d), /컵노트 딸기, 홍차[^]*느낀 향 딸기 터짐, 꿀 은은, 단맛, 풋내/);
+  // 첫 형식으로 보낸 것도 읽는다. 앱과 코치 창이 함께 바뀌지 않아도 된다
+  const v1 = cd.decode('#a-2JqSaAOOYMScKtfRelgHhKARYPnmqaYJLX5TPAJoRaSKcSbeFzk1GJ5NjWy7MlDeTK2ijK1HRxWNdEww8vJ4bGiGoa9ZZVzfqrUf4AzmyNb');
+  assert.deepEqual(
+    [
+      v1.taste.overall,
+      v1.taste.balance,
+      v1.taste.body,
+      v1.taste.aroma,
+      v1.taste.notes,
+      v1.taste.memo,
+      v1.past.length,
+      v1.past[0].taste.overall,
+      v1.bean,
+    ],
+    [3, -1, 1, 4, ['딸기', '떫음'], '끝이 시다', 1, 4, '콜롬비아'],
+  );
+  // 아무것도 재지 않은 샷, 망가진 주소
+  const bare = { ...many[0], data: { t: [0, 1], p: [null, null], f: [null, null], w: [null, null] }, finalW: null, taste: {}, measured: undefined },
+    e = cd.decode(cd.encode({ focus: bare, shots: [bare] }, cd.ASKS[1]));
+  assert.ok(e && e.out === null && e.past.length === 0 && !e.p);
+  assert.ok(!/undefined|NaN/.test(cd.tell(e)));
+  const h = cd.encode(info, cd.ASKS[0]);
+  for (const x of ['', '#coach', '#a-', '#a-zzz', h.slice(0, -1), h.replace(/.$/, c => (c === 'A' ? 'B' : 'A'))]) assert.equal(cd.decode(x), null, x);
+  assert.equal(cd.encode({ focus: null, shots: [] }, 'x'), null);
+  console.log('   주소 길이', h.length - 1, '· 이전 샷', d.past.length);
+});
+ok('답을 주소에 담아 돌려주기', () => {
+  const raw = '물을 1% 낮춰요 & 천천히.\n\n[적용] 물 온도=96',
+    h = rl.answerHash(raw);
+  assert.match(h, /^#[A-Za-z0-9-]+$/);
+  assert.equal(rl.readAnswer(h), raw);
+  assert.equal(rl.readAnswer('#coach'), null);
+  assert.equal(rl.readAnswer('#set-p-A-A'), '');
+});
+ok('대화 속 제안을 코치 내역으로 옮긴다', () => {
+  const o = JSON.parse(store.dump());
+  o.scale = 3;
+  delete o.advice;
+  o.chat = [
+    { role: 'user', text: '시어요', shotId: 'ex-2' },
+    { role: 'assistant', text: '올려요', shotId: 'ex-2', change: { field: 'water', value: 96 } },
+    { role: 'assistant', text: '없음', shotId: 'ex-2', change: null },
+    { role: 'assistant', text: 'x', shotId: '지운샷', change: { field: 'water', value: 96 } },
+  ];
+  const d = store.migrate(o);
+  assert.equal(d.advice.length, 1);
+  assert.deepEqual(
+    [d.advice[0].q, d.advice[0].apply, d.advice[0].base.recipe.holdP, d.chat[1].adviceId],
+    ['시어요', { setup: { water: 96 } }, 6, d.advice[0].id],
+  );
+});
+ok('코치의 답을 샷에도 적어 둔다', () => {
+  const o = JSON.parse(store.dump()),
+    PLAN = cd.ASKS[5],
+    base = id => {
+      const s = o.shots.find(s => s.id === id);
+      return { setup: { ...s.setup }, recipe: { ...s.recipe } };
+    },
+    now = Date.now();
+  o.scale = 4;
+  o.shots.forEach(s => delete s.coach);
+  o.advice = [
+    { id: 'A', at: now, q: '시어요', text: '물을 올려요', title: '물 온도 바꾸기', detail: '90℃ → 94℃', apply: {}, base: base('ex-2') },
+    { id: 'B', at: now, q: '', text: '대화를 지운 답', title: '분쇄도 바꾸기', detail: '5.2 → 5', apply: {}, base: base('ex-3') },
+  ];
+  o.chat = [
+    { role: 'user', text: '시어요', shotId: 'ex-2' },
+    { role: 'assistant', text: '물을 올려요', shotId: 'ex-2', adviceId: 'A' },
+    { role: 'user', text: '왜요?', shotId: 'ex-2' },
+    { role: 'assistant', text: '그대로 좋아요', shotId: 'ex-2', at: now + 5 },
+    { role: 'user', text: PLAN, shotId: 'ex-1' },
+    { role: 'assistant', text: '긴 계획', shotId: 'ex-1' },
+    { role: 'assistant', text: 'x', shotId: '지운샷' },
+  ];
+  const d = store.migrate(o),
+    of = id => (d.shots.find(s => s.id === id).coach || []).map(n => [n.text, n.title, n.detail]);
+  assert.equal(d.scale, 6);
+  assert.deepEqual(of('ex-2'), [
+    ['그대로 좋아요', undefined, undefined],
+    ['물을 올려요', '물 온도 바꾸기', '90℃ → 94℃'],
+  ]);
+  assert.deepEqual(of('ex-3'), [['대화를 지운 답', '분쇄도 바꾸기', '5.2 → 5']]);
+  assert.deepEqual(of('ex-1'), []);
+  const was = JSON.stringify(d.shots);
+  store.noteShots(d);
+  d.chat = [];
+  store.noteShots(d);
+  assert.equal(JSON.stringify(d.shots), was); // 다시 불러도, 대화를 지워도 그대로
+});
