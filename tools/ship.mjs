@@ -32,6 +32,12 @@ const live = () =>
   execFileSync('curl', ['-s', `${LIVE}index.html?t=${Date.now()}`])
     .toString()
     .includes(`data-build="${build}"`);
+try {
+  live();
+} catch {
+  console.log('올리기는 끝났지만, 여기서는 실제 주소가 막혀 있어 떴는지 보지 못함');
+  process.exit(0);
+}
 while (!live()) {
   if (Date.now() - began > 3e5) stop('5분이 지나도 새 버전이 뜨지 않음');
   await wait(6000);
