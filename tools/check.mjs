@@ -8,6 +8,7 @@ import { availableParallelism, tmpdir } from 'node:os';
 import { join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { font } from './font.mjs';
+import { plain } from './stamp.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 // 오래 걸리는 것부터 시작해야 전체가 빨리 끝난다
@@ -85,9 +86,15 @@ if ((process.argv[1] || '').endsWith('check.mjs')) {
     dir = mkdtempSync(join(tmpdir(), 'flair-')),
     bad = [],
     good = [];
+  // 이름표는 여기서 붙인다. 이름표만 달라진 index.html은 고친 것으로 치지 않는다
+  execFileSync('node', ['tools/stamp.mjs'], { cwd: root });
+  const page = () =>
+    plain(readFileSync(join(root, 'index.html'), 'utf8')) !== plain(execFileSync('git', ['show', 'HEAD:index.html'], { cwd: root }).toString());
   process.env.FONT = font();
   const all = args[0] === 'all',
-    files = args.length ? [] : [...git('diff', '--name-only', 'HEAD'), ...git('ls-files', '-o', '--exclude-standard')];
+    files = args.length
+      ? []
+      : [...git('diff', '--name-only', 'HEAD'), ...git('ls-files', '-o', '--exclude-standard')].filter(f => f !== 'index.html' || page());
   const screens = all ? ALL : args.length ? ALL.filter(x => args.includes(x)) : pick(files),
     sums = all ? UNITS : args.length ? UNITS.filter(x => args.includes(x)) : units(files);
   // 계산 시험에서 오래 걸리는 것은 저울 순서 하나뿐이라 따로 돌린다
