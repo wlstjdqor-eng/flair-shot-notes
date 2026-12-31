@@ -6,7 +6,7 @@ module.exports = async () => {
     p = await b.newPage({ viewport: { width: 1194, height: 760 } });
   p.on('pageerror', e => errs.push(e.stack));
   await p.addInitScript(fake);
-  await p.addInitScript(() => (window.__shot.late = 100));
+  await p.addInitScript(() => Object.assign(window.__shot, { late: 100, off: 99 }));
   await p.goto(url);
   await p.click('[data-act=connect]');
   await p.waitForTimeout(400);
@@ -92,11 +92,11 @@ module.exports = async () => {
   await say('레버를');
   if (!(await p.textContent('#sub')).startsWith('흰 잔')) errs.push('컵 못 알아봄');
   const w0 = await p.textContent('#n-w'),
-    road = () =>
-      p.evaluate(() => [
-        ['a-t', 'a-p'].map(i => document.getElementById(i).textContent),
-        [...document.querySelectorAll('#live .panel.p svg :is(.tag,.goal)')].map(x => x.textContent),
-      ]);
+    aims = () => [
+      ['a-t', 'a-p'].map(i => document.getElementById(i).textContent),
+      [...document.querySelectorAll('#live .panel.p svg :is(.tag,.goal)')].map(x => x.textContent),
+    ],
+    road = () => p.evaluate(aims);
   const plan = JSON.stringify(await road());
   if (plan !== '[["28초 안팎","6바 안팎"],["적시기 8초","6바","42g"]]') errs.push('깔아 둔 목표 ' + plan);
   await p.screenshot({ path: `${out}/9-ready.png` });
@@ -123,13 +123,19 @@ module.exports = async () => {
         errs.push(`추출하는 동안의 목표 ${say} ${t} ${a} ${tags}`);
     })
     .catch(e => errs.push('추출하는 동안의 목표 ' + e.message));
-  p.waitForSelector('.strip.now', { timeout: 45000 })
-    .then(async () => {
+  // 손은 알림을 보고 레버를 푼다. 알림이 뜬 그 순간의 목표를 함께 읽는다
+  p.waitForFunction(
+    `document.querySelector('.strip.now') && ((__shot.off = (performance.now() - __shot.on) / 1000), [__shot.off, ...(${aims})()])`,
+    null,
+    { timeout: 45000 },
+  )
+    .then(async h => {
+      const [at, ...l] = await h.jsonValue();
+      console.log('레버 풀기 알림', at.toFixed(1));
       p.screenshot({ path: `${out}/s6-now.png` }).catch(() => {});
-      const l = JSON.stringify(await road());
-      if (l !== '[["",""],[]]') errs.push('레버를 풀 때는 목표를 지운다 ' + l);
+      if (JSON.stringify(l) !== '[["",""],[]]') errs.push('레버를 풀 때는 목표를 지운다 ' + JSON.stringify(l));
     })
-    .catch(() => errs.push('레버 풀기 알림 없음'));
+    .catch(e => errs.push('레버 풀기 알림 없음 ' + e.message.split('\n')[0]));
   await p.waitForFunction(() => location.hash.startsWith('#shot/'), null, { timeout: 45000 });
   const s = await p.evaluate(() => {
     const d = JSON.parse(localStorage.getItem('flair-shot-notes-1')),
@@ -155,7 +161,7 @@ module.exports = async () => {
   const ph = await p.evaluate(() => document.querySelector('#detail').clientHeight);
   if (ph < 400) errs.push('그래프 높이 ' + ph);
   await p.screenshot({ path: `${out}/s4-shot.png` });
-  if (s.demo || Math.abs(s.w - 42) > 1.5 || Math.abs(s.end - 28.9) > 0.5) errs.push('측정값 이상');
+  if (s.demo || Math.abs(s.w - 42) > 1.5 || Math.abs(s.end - 29.2) > 0.5) errs.push('측정값 이상');
   // 남겨 둔 신호를 다시 흘리면 같은 순서와 같은 기록이 나온다
   const { replay } = await load('tools/replay.mjs'),
     raw = await p.evaluate(() => JSON.parse(localStorage.getItem('flair-shot-notes-raw'))),

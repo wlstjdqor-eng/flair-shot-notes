@@ -201,7 +201,7 @@ const tapPad = (p, x, y = 0) =>
 const fake = () => {
   const U = n => `0000${n}-0000-1000-8000-00805f9b34fb`,
     sum = a => new Uint8Array([...a, a.reduce((x, y) => x ^ y, 0)]);
-  const T = (window.__shot = { base: 0, zero: 0, on: 0, w: 0, f: 0, p: 0, em: false, lag: 0, late: 0, shut: 0, drop: {} });
+  const T = (window.__shot = { base: 0, zero: 0, on: 0, w: 0, f: 0, p: 0, em: false, lag: 0, late: 0, shut: 0, off: 28, drop: {} }); // off: 손이 레버를 풀기 시작하는 때(초)
   setInterval(() => {
     if (T.late) T.shut = performance.now() + 350;
   }, 4000);
@@ -240,7 +240,7 @@ const fake = () => {
   setInterval(() => {
     if (!T.on) return;
     const e = (performance.now() - T.on) / 1000;
-    T.p = e < 8 ? Math.min(2, e * 0.4) : e < 12 ? 2 + (e - 8) : e < 28 ? 6 : Math.max(0, 6 - (e - 28) * 6);
+    T.p = e < 8 ? Math.min(2, e * 0.4) : e < 12 ? 2 + (e - 8) : e < T.off ? 6 : Math.max(0, 6 - (e - T.off) * 6);
     T.f = e < 9 || e > 29.5 ? 0 : 2.05;
     T.w += T.f * 0.05;
   }, 50);
