@@ -7,6 +7,7 @@ import { S } from './state.js';
 import { $, by, esc, grinderOf, persist, r2, toast, when } from './base.js';
 import { mine } from './drip.js';
 import { MINUS, PLUS } from './plan.js';
+import { atWin, bar, pop } from './window.js';
 import { goTo } from './nav.js';
 
 // photo: 보고 있는 사진(그린 canvas), res: 잰 결과, taps: 짚어 준 동전, draft: 저장하기 전의 기록, id: 고른 기록
@@ -80,7 +81,7 @@ const list = on =>
         `<li><button type="button" data-act="grind-see" data-id="${esc(x.id)}" aria-pressed="${x === on}"><span><b>${esc(grinderOf(x.grinderId).name)} ${esc(x.grind)}</b>${x.example ? '<span class="tag">예시</span>' : ''}<small>${when(x.at)}</small></span><em>${x.um}<small>μm</small></em></button></li>`,
     )
     .join('')}</ul>`;
-const HOW = `<ol class="how"><li>밝고 무늬 없는 곳에 가루를 한 꼬집 뿌리고, 서로 닿지 않게 톡톡 폅니다.</li><li>100원 동전 두세 개를 가루 둘레에 놓고 바로 위에서 찍습니다. 플래시는 끕니다.</li><li>아이폰에서 사진을 복사하고, 여기서 붙여넣기를 누릅니다.</li></ol>`;
+const HOW = `<ol class="how"><li>밝고 무늬 없는 곳에 가루를 한 꼬집 뿌리고, 서로 닿지 않게 톡톡 폅니다.</li><li>100원 동전 두세 개를 가루 둘레에 놓고 바로 위에서 찍습니다. 플래시는 끕니다.</li><li>아이폰에서 사진을 복사하고, 여기서 사진 붙여넣기를 눌러 빈 칸에 붙여넣습니다.</li></ol>`;
 
 export function renderGrind() {
   const v = $('view-grind'),
@@ -193,22 +194,31 @@ async function read(file) {
 let full = null; // 재는 데 쓰는 원래 크기의 사진. 저장하거나 닫으면 버린다
 export async function take(file) {
   const n = ++turn;
-  let i;
+  const shut = $('dlg').open;
+  if (shut) $('dlg').close();
+  me.busy = true; // 큰 사진은 여는 데도 시간이 걸린다
+  if (S.view === 'grind') renderGrind();
+  await breath();
+  for (let i = 0; shut && i < 15 && atWin(); i++) await breath(); // 창이 있던 자리를 다 비운 뒤에 잰다. 재는 동안에는 화면이 멈춘다
   try {
-    i = await read(file);
+    const i = await read(file);
+    if (n !== turn) return;
+    const w = i.naturalWidth || i.width,
+      h = i.naturalHeight || i.height,
+      k = Math.min(1, Math.sqrt(MOST / (w * h))),
+      c = canvas(w * k, h * k),
+      g = c.getContext('2d', { willReadFrequently: true });
+    g.drawImage(i, 0, 0, c.width, c.height);
+    const data = g.getImageData(0, 0, c.width, c.height).data;
+    full = { w: c.width, h: c.height, data };
+    c.width = c.height = 0; // 사파리는 이렇게 해야 바로 비운다
+    show(i, w, h);
   } catch {
-    return toast('사진을 읽지 못했어요.');
+    if (n !== turn) return;
+    me.busy = false;
+    if (S.view === 'grind') renderGrind();
+    return toast(`사진을 열지 못했어요${file.type ? ` (${file.type.replace('image/', '')})` : ''}. 사진 고르기로 넣어 주세요.`);
   }
-  if (n !== turn) return;
-  const w = i.naturalWidth || i.width,
-    h = i.naturalHeight || i.height,
-    k = Math.min(1, Math.sqrt(MOST / (w * h))),
-    c = canvas(w * k, h * k),
-    g = c.getContext('2d', { willReadFrequently: true });
-  g.drawImage(i, 0, 0, c.width, c.height);
-  show(i, w, h);
-  full = { w: c.width, h: c.height, data: g.getImageData(0, 0, c.width, c.height).data };
-  c.width = c.height = 0; // 사파리는 이렇게 해야 바로 비운다
   me.taps = [];
   me.draft = null;
   me.of = 'new';
@@ -255,14 +265,49 @@ function clear() {
   full = null;
   Object.assign(me, { photo: null, res: null, taps: [], draft: null, busy: false, shotId: null, of: null });
 }
-const picture = items => [...(items || [])].find(x => x.type.startsWith('image/'));
+// 붙여넣은 것에서 사진을 꺼낸다. 사파리는 파일로 줄 때도 있고 낱개(items)로만 줄 때도 있다
+const picture = d =>
+  [...((d && d.files) || []), ...[...((d && d.items) || [])].filter(x => x.kind === 'file').map(x => x.getAsFile())].find(
+    f => f && (f.type.startsWith('image/') || /\.(jpe?g|png|heic|heif|webp)$/i.test(f.name)),
+  );
+const boxed = () => $('dlg').open && $('dlg-form').dataset.kind === 'paste';
+let came = ''; // 붙여넣은 것이 사진이 아니었을 때 무엇이 왔는지 알려 준다
 document.addEventListener('paste', e => {
-  if (S.view !== 'grind' || $('dlg').open) return;
-  const f = picture((e.clipboardData || {}).files);
-  if (!f) return;
-  e.preventDefault();
-  take(f);
+  if (S.view !== 'grind' || ($('dlg').open && !boxed())) return;
+  const d = e.clipboardData,
+    f = picture(d);
+  if (f) {
+    e.preventDefault();
+    return take(f);
+  }
+  came = [...((d && d.types) || [])].join(', ');
+  if (boxed()) setTimeout(dropped, 60); // 파일로 오지 않으면 칸 안에 그림으로 들어온다. 그것을 꺼낸다
 });
+async function dropped() {
+  const box = $('g-box'),
+    i = box && box.querySelector('img'),
+    src = i && i.src;
+  if (!box) return;
+  box.replaceChildren();
+  try {
+    if (/^(blob|data):/.test(src)) return take(await (await fetch(src)).blob());
+  } catch {
+    /* 아래에서 알린다 */
+  }
+  $('g-none').textContent = `사진이 들어오지 않았어요${came ? ` (${came})` : ''}. 아이폰에서 다시 복사하거나, 아래에서 골라 주세요.`;
+}
+// 메모장처럼 빈 칸을 눌러 붙여넣는다. 아이폰에서 복사한 사진은 단추로는 건네받지 못하고 이렇게 해야 들어온다
+function askPaste() {
+  pop(
+    'paste',
+    `${bar('사진 붙여넣기')}<div id="g-box" class="box" contenteditable="true" inputmode="none" role="textbox" aria-label="사진을 붙여넣을 칸" data-hint="여기를 길게 누르고 붙여넣기"></div><p class="mute" id="g-none">아이폰에서 막 복사했으면 몇 초 걸릴 수 있어요.</p><div class="acts2"><button type="button" class="btn" data-act="grind-pick">사진 앱에서 고르기</button></div>`,
+  );
+  const box = $('g-box');
+  // 글자를 적는 칸이 아니다
+  box.addEventListener('beforeinput', e => /^insert(Text|Paragraph|LineBreak|CompositionText)$/.test(e.inputType) && e.preventDefault());
+  box.focus();
+}
+const APPLE = navigator.maxTouchPoints > 1 && /Mac|iPad|iPhone/.test(navigator.userAgent);
 $('view-grind').addEventListener('change', e => {
   if (e.target.id === 'g-file') {
     const f = e.target.files[0];
@@ -280,29 +325,20 @@ export const grindOf = id => {
   if (me.draft) Object.assign(me.draft, (({ grinderId, grind }) => ({ grinderId, grind }))(by(db.drips, id).setup));
   goTo('#grind');
 };
-const NONE = '복사한 사진이 없어요. 사진 앱에서 사진을 복사한 뒤 다시 눌러 주세요.';
 export const grindActs = {
   'grind-pick': () => $('g-file').click(),
-  // 사파리는 누른 자리에 작은 "붙여넣기"를 띄우고, 그것까지 눌러야 사진을 건네준다
   'grind-paste': async () => {
     const c = navigator.clipboard;
-    if (!c || !c.read) return $('g-file').click();
-    let l;
+    if (APPLE || !c || !c.read) return askPaste();
     try {
-      l = await c.read();
-    } catch (e) {
-      return toast(e.name === 'NotAllowedError' ? '손가락 옆에 뜨는 "붙여넣기"를 눌러 주세요.' : NONE);
+      for (const x of await c.read()) {
+        const t = x.types.find(t => t.startsWith('image/'));
+        if (t) return take(await x.getType(t));
+      }
+    } catch {
+      /* 창에서 붙여넣는다 */
     }
-    for (const x of l) {
-      const t = x.types.find(t => t.startsWith('image/'));
-      if (t)
-        try {
-          return take(await x.getType(t));
-        } catch {
-          break;
-        }
-    }
-    toast(NONE);
+    askPaste();
   },
   'grind-by': el => {
     const x = me.draft,

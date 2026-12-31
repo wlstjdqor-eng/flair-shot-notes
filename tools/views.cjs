@@ -194,6 +194,7 @@ module.exports = {
   grind: ['#grind', 2],
   grindnone: ['#grind', d => (d.grinds = [])],
   grindlist: ['#grind', ground],
+  grindpaste: ['#grind', 2, '[data-act=grind-paste]'],
   dripshot: ['#dripshot/d1', drank],
   driptaste: ['#dripshot/d1', d => (drank(d), (d.drips[0].draft = { notes: ['딸기'], lv: { 딸기: 1 }, memo: '메모', overall: 4, sour: 3, dry: 1 }))],
   driprated: ['#dripshot/d2', drank],

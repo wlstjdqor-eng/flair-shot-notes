@@ -1,15 +1,21 @@
 // 분쇄도: 예시, 사진 붙여넣기와 고르기, 저장, 떠났다 오기, 지우기, 핸드드립 기록과 잇기
-const { boot, fill, done, faint } = require('./common.cjs');
+const { boot, closed, fill, done, faint } = require('./common.cjs');
 
 module.exports = async () => {
   const { url, b, errs, srv } = await boot(),
     is = (n, a, w) => {
       if (JSON.stringify(a) !== JSON.stringify(w)) errs.push(`${n}: ${JSON.stringify(a)} ≠ ${JSON.stringify(w)}`);
     },
-    open = async (hash, full) => {
-      const c = await b.newContext({ viewport: { width: 1194, height: 745 }, hasTouch: true, permissions: ['clipboard-read', 'clipboard-write'] }),
+    open = async (hash, full, userAgent) => {
+      const c = await b.newContext({
+          viewport: { width: 1194, height: 745 },
+          hasTouch: true,
+          userAgent,
+          permissions: ['clipboard-read', 'clipboard-write'],
+        }),
         p = await c.newPage();
       p.on('pageerror', e => errs.push(e.stack));
+      if (userAgent) await p.addInitScript(() => Object.defineProperty(navigator, 'maxTouchPoints', { get: () => 5 })); // 아이패드의 사파리로 보이게
       p.setDefaultTimeout(8000);
       await p.goto(url);
       if (full) await fill(p);
@@ -18,6 +24,10 @@ module.exports = async () => {
       return p;
     },
     db = (p, f) => p.evaluate(f => new Function('d', 'return ' + f)(JSON.parse(localStorage.getItem('flair-shot-notes-1'))), f),
+    shut = async p => {
+      await p.tap('#dlg [data-act=close]');
+      await closed(p);
+    },
     show = (p, v) => p.waitForSelector(`#view-${v}:not([hidden])`),
     text = (p, q) => p.textContent('#view-grind ' + q),
     // 지어낸 사진을 붙여넣거나 클립보드에 담거나 파일로 고른다
@@ -33,7 +43,13 @@ module.exports = async () => {
           else {
             const t = new DataTransfer();
             t.items.add(new File([blob], 'a.png', { type: 'image/png' }));
-            if (how === 'paste') document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: t, bubbles: true }));
+            if (how === 'inside') {
+              const box = document.getElementById('g-box'),
+                i = new Image();
+              i.src = URL.createObjectURL(blob);
+              box.append(i);
+              box.dispatchEvent(new ClipboardEvent('paste', { clipboardData: new DataTransfer(), bubbles: true }));
+            } else if (how === 'paste') document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: t, bubbles: true }));
             else {
               const i = document.getElementById('g-file');
               i.files = t.files;
@@ -151,10 +167,72 @@ module.exports = async () => {
     is('취소하면 남지 않는다', await db(p, 'd.grinds.length'), 1);
     await p.evaluate(() => navigator.clipboard.writeText('글자'));
     await p.tap('[data-act=grind-paste]');
-    await p.waitForFunction(() => /복사한 사진이 없어요/.test(document.getElementById('toast').textContent));
+    await p.waitForSelector('#g-box');
+    await shut(p);
     await p.close();
   };
-  await Promise.all([first(), linked(), wrong()].map(x => x.catch(e => errs.push(e.stack))));
+  // 아이패드의 사파리처럼: 단추를 누르면 빈 칸이 열리고, 거기에 붙여넣는다
+  const boxed = async () => {
+    const p = await open(
+      '#grind',
+      true,
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15',
+    );
+    await p.waitForSelector('#view-grind canvas');
+    await p.tap('[data-act=grind-paste]');
+    await p.waitForSelector('#g-box:focus');
+    await p.keyboard.type('가a');
+    is('글자는 적히지 않는다', await p.textContent('#g-box'), '');
+    // 사진이 아닌 것
+    await p.evaluate(() => {
+      const t = new DataTransfer();
+      t.setData('text/plain', '글자');
+      document.getElementById('g-box').dispatchEvent(new ClipboardEvent('paste', { clipboardData: t, bubbles: true, cancelable: true }));
+    });
+    await p.waitForFunction(() => /들어오지 않았어요 \(text\/plain\)/.test(document.getElementById('g-none').textContent));
+    is('창은 그대로', await p.evaluate(() => document.getElementById('dlg').open), true);
+    // 파일로 오는 경우
+    let um = await give(p, 'paste', { um: 720, seed: 12, w: 1600, h: 1200, scale: 15 });
+    await near(p, '칸에 파일로', um);
+    await closed(p);
+    // 칸 안에 그림으로 들어오는 경우
+    await p.tap('[data-act=grind-paste]');
+    await p.waitForSelector('#g-box');
+    um = await give(p, 'inside', { um: 900, seed: 13, w: 1600, h: 1200, scale: 15 });
+    await closed(p);
+    await p.waitForFunction(v => Math.abs(parseInt((document.querySelector('#view-grind .size>b') || {}).textContent) / v - 1) < 0.07, um);
+    // 열 수 없는 사진
+    await p.evaluate(() => {
+      const t = new DataTransfer();
+      t.items.add(new File(['x'], 'a.heic', { type: 'image/heic' }));
+      document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: t, bubbles: true }));
+    });
+    await p.waitForFunction(() => /열지 못했어요 \(heic\)/.test(document.getElementById('toast').textContent));
+    is('앞의 결과는 남는다', await p.locator('[data-act=grind-keep]').count(), 1);
+    // 바깥을 눌러 닫기
+    await p.tap('[data-act=grind-paste]');
+    await p
+      .waitForSelector('#dlg[open] #g-box')
+      .catch(async () =>
+        errs.push(
+          '다시 열리지 않음: ' +
+            (await p.evaluate(() =>
+              JSON.stringify([
+                document.querySelector('[data-act=grind-paste]').disabled,
+                history.state,
+                location.hash,
+                document.getElementById('toast').textContent,
+              ]),
+            )),
+        ),
+      );
+    await p.touchscreen.tap(20, 300);
+    await closed(p);
+    await show(p, 'grind');
+    await p.close();
+  };
+  // 클립보드는 모든 화면이 함께 쓰므로 그것을 쓰는 둘은 차례로
+  await Promise.all([first().then(wrong), linked(), boxed()].map(x => x.catch(e => errs.push(e.stack))));
   await b.close();
   srv.close();
   done(errs);
