@@ -77,6 +77,18 @@ ok('지난번과 견주고, 다른 그라인더의 비슷한 눈금을 찾는다
   assert.equal(twin(d, a).grind, 22);
   assert.equal(twin(d, c), null);
 });
+ok('한 잔의 가루를 여러 장 찍으면 그 평균을 적고, 함께 찍은 것끼리는 지난번으로 치지 않는다', () => {
+  const d = { drips: [{ id: 's', at: 1, setup: { grinderId: 'c40', grind: 24, beanId: 'k' } }], grinds: [x('z', 1, 'c40', 25, 1100)] },
+    l = [1000, 1040, 1080].map((um, i) => ({ ...x('n' + i, 100 - i, 'c40', 24, um), shotId: 's', lot: 'n0' }));
+  l.forEach(o => keep(d, o));
+  assert.equal(d.drips[0].um, 1040);
+  assert.equal(before(d, l[0]).id, 'z');
+  toss(d, l[2]);
+  assert.equal(d.drips[0].um, 1020);
+  d.drips[0].um = 990; // 손으로 고침
+  toss(d, l[1]);
+  assert.equal(d.drips[0].um, 990);
+});
 ok('예전 방식으로 잰 것은 남겨 두되 새로 잰 것과 견주지 않는다', () => {
   const su = { grinderId: 'c40', grind: 24, beanId: 'k' },
     d = {

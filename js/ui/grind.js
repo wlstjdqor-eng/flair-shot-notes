@@ -11,12 +11,14 @@ import { atWin, bar, pop } from './window.js';
 import { goTo } from './nav.js';
 
 // photo: 보고 있는 사진(그린 canvas), res: 잰 결과, taps: 짚어 준 동전, draft: 저장하기 전의 기록, id: 고른 기록
-const me = { photo: null, res: null, taps: [], draft: null, id: null, busy: false, shotId: null, of: null };
+// 여러 장을 고르면 batch: 한 장마다 { file, res, taps, draft, own }, now: 그 가운데 보고 있는 것(위의 값들은 now의 것이다), run: 몇 번째를 재는 중인지
+const me = { photo: null, res: null, taps: [], draft: null, id: null, busy: false, shotId: null, of: null, batch: null, now: null, run: 0 };
 const MOST = 125e5; // 아이패드 사파리의 canvas가 감당하는 크기
 const WHY = {
     coin: ['동전을 찾지 못했어요', '사진에서 100원 동전을 눌러 주세요. 그래도 안 되면 동전 전체가 보이게 다시 찍어 주세요.'],
     dark: ['바탕이 어두워요', '흰 접시나 냅킨처럼 밝고 무늬 없는 곳에 뿌려 주세요.'],
     few: ['가루가 잘 보이지 않아요', '밝고 무늬 없는 곳에 한 꼬집 뿌리고, 가까이에서 찍어 주세요.'],
+    open: ['사진을 열지 못했어요', '아이폰에서 다시 찍거나, 다른 사진을 골라 주세요.'],
     clump: ['가루가 뭉쳐 있어요', '양을 줄이고 톡톡 쳐서 서로 닿지 않게 펴 주세요.'],
   },
   WARN = {
@@ -25,6 +27,7 @@ const WHY = {
     clump: '뭉친 가루는 빼고 쟀어요. 더 넓게 펴면 정확해요.',
     few: '가루가 적어 덜 정확해요.',
   };
+const SHORT = { coin: '동전 없음', dark: '어두움', few: '가루 적음', clump: '뭉침', open: '열 수 없음', far: '멂', tilt: '비스듬함' };
 const shownOf = () => {
   const l = measured(db);
   return me.draft || by(l, me.id) || l[0] || null;
@@ -64,7 +67,7 @@ const says = x => {
 const tag = x => (x.example || x.old ? `<span class="tag">${x.old ? '예전 방식' : '예시'}</span>` : '');
 // 왼쪽에 사진이 있을 때만 분포를 여기에 그린다. 사진이 없으면 왼쪽에 크게 있다
 const numbers = (x, pic) =>
-  `<div class="size"><small>${x === me.draft ? '평균 크기' : esc(`${grinderOf(x.grinderId).name} ${x.grind}`)}${tag(x)}</small><b>${x.um}<small>μm</small></b>${says(
+  `<div class="size"><small>${x === me.draft ? (me.batch ? `사진 ${me.batch.indexOf(me.now) + 1}` : '평균 크기') : esc(`${grinderOf(x.grinderId).name} ${x.grind}`)}${tag(x)}</small><b>${x.um}<small>μm</small></b>${says(
     x,
   )
     .map(t => `<p>${esc(t)}</p>`)
@@ -82,7 +85,49 @@ const list = on =>
         `<li><button type="button" data-act="grind-see" data-id="${esc(x.id)}" aria-pressed="${x === on}"><span><b>${esc(grinderOf(x.grinderId).name)} ${esc(x.grind)}</b>${tag(x)}<small>${when(x.at)}</small></span><em>${x.um}<small>μm</small></em></button></li>`,
     )
     .join('')}</ul>`;
-const HOW = `<ol class="how"><li>밝고 무늬 없는 곳에 가루를 한 꼬집 뿌리고, 서로 닿지 않게 톡톡 폅니다.</li><li>100원 동전 두세 개를 가루 둘레에 놓고 바로 위에서 찍습니다. 플래시는 끕니다.</li><li>아이폰에서 사진을 복사하고, 여기서 사진 붙여넣기를 눌러 빈 칸에 붙여넣습니다.</li></ol>`;
+// 여러 장을 쟀을 때. 한 장마다 따로 저장되고, 눈금이 같은 것끼리는 평균도 보여 준다
+const ready = () => me.batch.filter(o => o.draft);
+const lot = () => {
+  const m = new Map();
+  for (const { draft: x } of ready()) {
+    const k = `${grinderOf(x.grinderId).name} ${x.grind}`;
+    m.set(k, [...(m.get(k) || []), x.um]);
+  }
+  return `${[...m]
+    .filter(([, l]) => l.length > 1)
+    .map(
+      ([k, l]) =>
+        `<p class="mean"><span>${esc(k)} · ${l.length}장 평균</span><b>${Math.round(l.reduce((s, v) => s + v, 0) / l.length)}<small>μm</small></b></p>`,
+    )
+    .join('')}<ul class="sizes">${me.batch
+    .map((o, i) => {
+      const x = o.draft,
+        note = [x && `${grinderOf(x.grinderId).name} ${x.grind}`, ...((x && o.res.warn) || []).map(w => SHORT[w])].filter(Boolean).join(' · ');
+      return `<li><button type="button" data-act="grind-item" data-i="${i}" aria-pressed="${o === me.now}"><span><b>사진 ${i + 1}</b>${note ? `<small>${esc(note)}</small>` : ''}</span><em>${x ? `${x.um}<small>μm</small>` : SHORT[o.res.err]}</em></button></li>`;
+    })
+    .join('')}</ul>`;
+};
+// 눈금을 바꾸면 뒤의 사진에도 같이 적용한다. 따로 정해 준 사진을 만나면 거기서 멈춘다
+const after = () => {
+  const l = me.batch ? me.batch.slice(me.batch.indexOf(me.now) + 1) : [],
+    end = l.findIndex(o => o.own);
+  return (end < 0 ? l : l.slice(0, end)).filter(o => o.draft);
+};
+const spread = () => {
+  if (!me.batch) return;
+  const { grinderId, grind } = me.draft;
+  for (const o of after()) Object.assign(o.draft, { grinderId, grind });
+  me.now.own = true;
+};
+const many = err => {
+  const n = ready().length,
+    top = err
+      ? `<div class="oops"><h3>${err[0]}</h3><p class="mute">${err[1]} 이 사진은 저장하지 않아요.</p></div>`
+      : `${numbers(me.draft, false)}${me.res.warn.map(w => `<p class="warn">${WARN[w]}</p>`).join('')}${form(me.draft)}`,
+    also = !err && after().length ? '뒤의 사진에도 같이 적용돼요.' : '';
+  return `${top}<div class="also"><span class="mute">${also}</span><button type="button" class="link" data-act="grind-out">이 사진 빼기</button></div>${lot()}<div class="ask-now"><div class="duo"><button type="button" class="btn" data-act="grind-drop">취소</button><button type="button" class="btn main" data-act="grind-keep"${n ? '' : ' disabled'}>${n}장 저장</button></div></div>`;
+};
+const HOW = `<ol class="how"><li>밝고 무늬 없는 곳에 가루를 한 꼬집 뿌리고, 서로 닿지 않게 톡톡 폅니다.</li><li>100원 동전 두세 개를 가루 둘레에 놓고 바로 위에서 찍습니다. 플래시는 끕니다.</li><li>아이폰에서 사진을 복사하고, 여기서 사진 붙여넣기를 눌러 빈 칸에 붙여넣습니다. 사진 고르기로는 여러 장을 한 번에 잴 수 있습니다.</li></ol>`;
 
 export function renderGrind() {
   const v = $('view-grind'),
@@ -93,20 +138,22 @@ export function renderGrind() {
     keepTop = (v.querySelector('.right') || {}).scrollTop || 0;
   if (!me.busy && !me.of && x && x.example) return showExample(x);
   const right = me.busy
-    ? '<h3>재고 있어요</h3>'
-    : err
-      ? `<div class="oops"><h3>${err[0]}</h3><p class="mute">${err[1]}</p></div>${HOW}<div class="ask-now"><button type="button" class="btn" data-act="grind-drop">닫기</button></div>`
-      : me.draft
-        ? `${numbers(me.draft, true)}${r.warn.map(w => `<p class="warn">${WARN[w]}</p>`).join('')}${form(me.draft)}<div class="ask-now"><div class="duo"><button type="button" class="btn" data-act="grind-drop">취소</button><button type="button" class="btn main" data-act="grind-keep">저장</button></div></div>`
-        : `${x ? numbers(x, fresh) : ''}${x && !x.example ? `<div class="acts2"><button type="button" class="link" data-act="grind-del">이 기록 삭제</button></div>` : ''}${x && x.example ? '' : list(x)}${HOW}`;
-  v.innerHTML = `<div class="left"><div class="top"><h2>분쇄도</h2><button type="button" class="btn" data-act="grind-pick"${me.busy ? ' disabled' : ''}>사진 고르기</button><button type="button" class="btn main" data-act="grind-paste"${me.busy ? ' disabled' : ''}>사진 붙여넣기</button><input type="file" id="g-file" accept="image/*" hidden></div>
+    ? `<h3>재고 있어요${me.run ? ` ${me.run} / ${me.batch.length}` : ''}</h3>${me.run ? '<div class="ask-now"><button type="button" class="btn" data-act="grind-drop">취소</button></div>' : ''}`
+    : me.batch
+      ? many(err)
+      : err
+        ? `<div class="oops"><h3>${err[0]}</h3><p class="mute">${err[1]}</p></div>${HOW}<div class="ask-now"><button type="button" class="btn" data-act="grind-drop">닫기</button></div>`
+        : me.draft
+          ? `${numbers(me.draft, true)}${r.warn.map(w => `<p class="warn">${WARN[w]}</p>`).join('')}${form(me.draft)}<div class="ask-now"><div class="duo"><button type="button" class="btn" data-act="grind-drop">취소</button><button type="button" class="btn main" data-act="grind-keep">저장</button></div></div>`
+          : `${x ? numbers(x, fresh) : ''}${x && !x.example ? `<div class="acts2"><button type="button" class="link" data-act="grind-del">이 기록 삭제</button></div>` : ''}${x && x.example ? '' : list(x)}${HOW}`;
+  v.innerHTML = `<div class="left"><div class="top"><h2>분쇄도</h2><button type="button" class="btn" data-act="grind-pick"${me.busy ? ' disabled' : ''}>사진 고르기</button><button type="button" class="btn main" data-act="grind-paste"${me.busy ? ' disabled' : ''}>사진 붙여넣기</button><input type="file" id="g-file" accept="image/*" multiple hidden></div>
     <div class="photo">${
       me.busy || fresh
         ? ''
         : x
           ? `${curve(x, before(db, x), 720, 380)}<p class="mute">사진은 저장하지 않아요.</p>`
           : '<p class="mute">사진을 붙여넣으면 여기에 보여요.</p>'
-    }</div>${fresh && r && !me.busy ? `<p class="mute">${r.coins.length ? `동그라미 친 것이 100원 동전 ${r.coins.length}개예요.${me.of === 'new' ? ' 틀렸으면 눌러서 빼거나 더해 주세요.' : x && x.example ? ' 이 사진은 그려서 만든 예시예요.' : ''}` : '사진에서 100원 동전을 눌러 주세요.'}</p>` : ''}</div>
+    }</div>${fresh && r && me.photo && !me.busy ? `<p class="mute">${r.coins.length ? `동그라미 친 것이 100원 동전 ${r.coins.length}개예요.${me.of === 'new' ? ' 틀렸으면 눌러서 빼거나 더해 주세요.' : x && x.example ? ' 이 사진은 그려서 만든 예시예요.' : ''}` : '사진에서 100원 동전을 눌러 주세요.'}</p>` : ''}</div>
     <div class="right">${right}</div>`;
   if (me.photo && (fresh || me.busy)) {
     v.querySelector('.photo').append(me.photo);
@@ -193,8 +240,25 @@ async function read(file) {
   }
 }
 let full = null; // 재는 데 쓰는 원래 크기의 사진. 저장하거나 닫으면 버린다
+// 사진을 열어 재는 데 쓸 것(full)과 보여 줄 것(photo)을 만든다. 그사이 다른 일을 시작했으면 버린다
+async function openUp(file, n) {
+  const i = await read(file);
+  if (n !== turn) return false;
+  const w = i.naturalWidth || i.width,
+    h = i.naturalHeight || i.height,
+    k = Math.min(1, Math.sqrt(MOST / (w * h))),
+    c = canvas(w * k, h * k),
+    g = c.getContext('2d', { willReadFrequently: true });
+  g.drawImage(i, 0, 0, c.width, c.height);
+  const data = g.getImageData(0, 0, c.width, c.height).data;
+  full = { w: c.width, h: c.height, data };
+  c.width = c.height = 0; // 사파리는 이렇게 해야 바로 비운다
+  show(i, w, h);
+  return true;
+}
 export async function take(file) {
   const n = ++turn;
+  if (me.run) Object.assign(me, { run: 0, batch: null, now: null, draft: null, res: null, of: null }); // 여러 장을 재던 중이면 그만둔다
   const shut = $('dlg').open;
   if (shut) $('dlg').close();
   me.busy = true; // 큰 사진은 여는 데도 시간이 걸린다
@@ -202,28 +266,55 @@ export async function take(file) {
   await breath();
   for (let i = 0; shut && i < 15 && atWin(); i++) await breath(); // 창이 있던 자리를 다 비운 뒤에 잰다. 재는 동안에는 화면이 멈춘다
   try {
-    const i = await read(file);
-    if (n !== turn) return;
-    const w = i.naturalWidth || i.width,
-      h = i.naturalHeight || i.height,
-      k = Math.min(1, Math.sqrt(MOST / (w * h))),
-      c = canvas(w * k, h * k),
-      g = c.getContext('2d', { willReadFrequently: true });
-    g.drawImage(i, 0, 0, c.width, c.height);
-    const data = g.getImageData(0, 0, c.width, c.height).data;
-    full = { w: c.width, h: c.height, data };
-    c.width = c.height = 0; // 사파리는 이렇게 해야 바로 비운다
-    show(i, w, h);
+    if (!(await openUp(file, n))) return;
   } catch {
     if (n !== turn) return;
     me.busy = false;
     if (S.view === 'grind') renderGrind();
     return toast(`사진을 열지 못했어요${file.type ? ` (${file.type.replace('image/', '')})` : ''}. 사진 고르기로 넣어 주세요.`);
   }
-  me.taps = [];
-  me.draft = null;
-  me.of = 'new';
+  Object.assign(me, { taps: [], draft: null, of: 'new', batch: null, now: null });
   await weigh(n);
+}
+// 여러 장. 큰 사진을 모두 쥐고 있으면 아이패드가 버티지 못하므로 숫자만 남기고, 다시 볼 때 파일을 새로 연다
+async function takeAll(files) {
+  const n = ++turn;
+  if ($('dlg').open) $('dlg').close();
+  Object.assign(me, {
+    batch: files.map(file => ({ file, res: null, taps: [], draft: null })),
+    of: 'new',
+    draft: null,
+    res: null,
+    photo: null,
+    busy: true,
+  });
+  for (const o of me.batch) {
+    me.run = me.batch.indexOf(o) + 1;
+    Object.assign(me, { now: o, taps: o.taps, draft: null });
+    if (S.view === 'grind') renderGrind();
+    await breath();
+    try {
+      if (!(await openUp(o.file, n))) return;
+    } catch {
+      if (n !== turn) return;
+      o.res = { w: 1, h: 1, coins: [], spots: [], err: 'open' };
+      continue;
+    }
+    await weigh(n);
+    if (n !== turn) return;
+  }
+  me.run = 0;
+  await see(me.batch.find(o => o.draft) || me.batch[0], n);
+}
+async function see(o, n = ++turn) {
+  try {
+    if (!(await openUp(o.file, n))) return;
+  } catch {
+    if (n !== turn) return;
+    full = me.photo = null;
+  }
+  Object.assign(me, { now: o, res: o.res, taps: o.taps, draft: o.draft, busy: false });
+  if (S.view === 'grind') renderGrind();
 }
 async function weigh(n) {
   me.busy = true;
@@ -237,15 +328,17 @@ async function weigh(n) {
   } catch {
     r = { w: full.w, h: full.h, coins: [], spots: [], err: 'few' };
   }
-  me.busy = false;
+  me.busy = me.run > 0;
   me.res = r;
   if (r.err) me.draft = null;
   else {
     const { um, lo, hi, n, curve } = r,
       s = by(db.drips || [], me.shotId),
-      su = me.draft || (s ? s.setup : mine());
+      prev = me.now && me.batch.slice(0, me.batch.indexOf(me.now)).findLast(o => o.draft),
+      su = me.draft || (prev && prev.draft) || (s ? s.setup : mine());
     me.draft = { id: me.draft ? me.draft.id : uid(), at: Date.now(), grinderId: su.grinderId, grind: su.grind, um, lo, hi, n, curve };
   }
+  if (me.now) Object.assign(me.now, { res: r, draft: me.draft });
   if (S.view === 'grind') renderGrind();
 }
 // 동전을 눌러 넣거나 뺀다
@@ -264,7 +357,7 @@ function tap(e) {
 function clear() {
   turn++;
   full = null;
-  Object.assign(me, { photo: null, res: null, taps: [], draft: null, busy: false, shotId: null, of: null });
+  Object.assign(me, { photo: null, res: null, taps: [], draft: null, busy: false, shotId: null, of: null, batch: null, now: null, run: 0 });
 }
 // 붙여넣은 것에서 사진을 꺼낸다. 사파리는 파일로 줄 때도 있고 낱개(items)로만 줄 때도 있다
 const picture = d =>
@@ -311,19 +404,25 @@ function askPaste() {
 const APPLE = navigator.maxTouchPoints > 1 && /Mac|iPad|iPhone/.test(navigator.userAgent);
 $('view-grind').addEventListener('change', e => {
   if (e.target.id === 'g-file') {
-    const f = e.target.files[0];
+    const l = [...e.target.files];
     e.target.value = '';
-    if (f) take(f);
+    if (l.length > 1) takeAll(l);
+    else if (l.length) take(l[0]);
   } else if (e.target.id === 'g-dial' && me.draft) {
     const v = parseFloat(e.target.value);
     if (v >= 0 && v <= 200) me.draft.grind = r2(v);
+    spread();
     renderGrind();
   }
 });
 // 핸드드립 기록에서 왔으면 그 잔의 가루를 재는 것이다
 export const grindOf = id => {
   me.shotId = id;
-  if (me.draft) Object.assign(me.draft, (({ grinderId, grind }) => ({ grinderId, grind }))(by(db.drips, id).setup));
+  if (me.draft) {
+    const { grinderId, grind } = by(db.drips, id).setup;
+    Object.assign(me.draft, { grinderId, grind });
+    spread();
+  }
   goTo('#grind');
 };
 export const grindActs = {
@@ -351,29 +450,52 @@ export const grindActs = {
       .filter(s => s.setup.grinderId === x.grinderId)
       .sort((a, b) => b.at - a.at)[0];
     x.grind = own.grinderId === x.grinderId ? own.grind : last ? last.setup.grind : x.grinderId === 'domus' ? 22 : 26;
+    spread();
     renderGrind();
   },
   'grind-dial': el => {
     const x = me.draft;
     if (!x) return;
     x.grind = Math.max(0, r2(x.grind + el.dataset.d * (grinderOf(x.grinderId).step || 1)));
+    spread();
     renderGrind();
   },
   'grind-keep': () => {
-    const x = me.draft,
-      s = by(db.drips || [], me.shotId) || shotFor(db, x);
-    if (!x) return;
-    if (s) x.shotId = s.id;
-    keep(db, x);
+    const l = me.batch ? ready().map(o => o.draft) : [me.draft].filter(Boolean),
+      from = by(db.drips || [], me.shotId),
+      // 여러 장이면 그 잔과 눈금이 같은 것만 잇는다
+      to = l.map(x =>
+        from && (l.length === 1 || (x.grinderId === from.setup.grinderId && x.grind === from.setup.grind)) ? from : from ? null : shotFor(db, x),
+      ),
+      s = to.find(Boolean),
+      x = l.includes(me.draft) ? me.draft : l[0];
+    if (!x || me.busy) return;
+    l.forEach((o, i) => {
+      if (to[i]) o.shotId = to[i].id;
+      if (l.length > 1) Object.assign(o, { at: Date.now() - i, lot: l[0].id }); // 목록에서 고른 차례대로 보이게
+    });
+    l.forEach(o => keep(db, o));
     persist();
-    me.draft = null;
-    me.of = me.id = x.id;
-    me.shotId = null;
+    if (x !== me.draft) me.photo = null;
+    Object.assign(me, { draft: null, id: x.id, of: me.photo ? x.id : null, shotId: null, batch: null, now: null });
     full = null;
     renderGrind();
-    toast(s ? '저장하고 핸드드립 기록에도 적었어요.' : '저장했어요.', s ? () => goTo('#dripshot/' + s.id) : null, '기록 보기');
+    const many = l.length > 1 ? `${l.length}장을 ` : '';
+    toast(s ? `${many}저장하고 핸드드립 기록에도 적었어요.` : `${many}저장했어요.`, s ? () => goTo('#dripshot/' + s.id) : null, '기록 보기');
   },
   'grind-drop': () => {
+    clear();
+    renderGrind();
+  },
+  'grind-item': el => {
+    const o = me.batch && me.batch[el.dataset.i];
+    if (o && o !== me.now) see(o);
+  },
+  'grind-out': () => {
+    const l = me.batch,
+      i = l.indexOf(me.now);
+    l.splice(i, 1);
+    if (l.length) return see(l[Math.min(i, l.length - 1)]);
     clear();
     renderGrind();
   },

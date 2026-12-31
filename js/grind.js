@@ -1,5 +1,5 @@
 // 가루 크기를 잰 기록(db.grinds)과 예시. 화면을 모른다
-// 하나의 모양: { id, at, grinderId, grind, um, lo, hi, n, curve, shotId?, example?, old? }. shotId는 그 가루로 내린 핸드드립이다
+// 하나의 모양: { id, at, grinderId, grind, um, lo, hi, n, curve, shotId?, example?, old?, lot? }. lot는 한꺼번에 고른 사진들의 표시이고, shotId는 그 가루로 내린 핸드드립이다
 import { grains, startOf } from './drip.js';
 
 export const EX = 'ex-bean'; // 예시 기록의 원두
@@ -84,7 +84,9 @@ export const measured = db => {
 };
 // 같은 그라인더로 지난번에 잰 것
 export const before = (db, x) =>
-  measured(db).find(o => !x.old && !o.old && !o.example && o.id !== x.id && o.grinderId === x.grinderId && o.at < x.at) || null;
+  measured(db).find(
+    o => !x.old && !o.old && !o.example && o.id !== x.id && !(x.lot && x.lot === o.lot) && o.grinderId === x.grinderId && o.at < x.at,
+  ) || null;
 // 다른 그라인더에서 크기가 가장 비슷한 눈금. 4%까지만 비슷하다고 본다
 export const twin = (db, x) =>
   (x.old ? [] : grains(db))
@@ -95,13 +97,21 @@ export const shotFor = (db, x) => {
   const s = (db.drips || []).filter(s => !s.example).sort((a, b) => b.at - a.at)[0];
   return s && !s.um && s.setup.grinderId === x.grinderId && s.setup.grind === x.grind && Math.abs(x.at - s.at) < 432e5 ? s : null;
 };
+// 한 잔의 가루를 여러 장 찍었으면 그 평균을 그 잔에 적는다
+const mean = (db, id) => {
+  const l = db.grinds.filter(o => o.shotId === id && !o.old);
+  return l.length ? Math.round(l.reduce((s, o) => s + o.um, 0) / l.length) : undefined;
+};
 export function keep(db, x) {
   db.grinds = [x, ...(db.grinds || []).filter(o => o.id !== x.id)];
   const s = (db.drips || []).find(s => s.id === x.shotId);
-  if (s) s.um = x.um;
+  if (s) s.um = x.old ? x.um : mean(db, s.id);
 }
 export function toss(db, x) {
+  const s = (db.drips || []).find(s => s.id === x.shotId),
+    same = s && s.um === (x.old ? x.um : mean(db, s.id)); // 손으로 고쳐 적었으면 그대로 둔다
   db.grinds = db.grinds.filter(o => o !== x);
-  const s = (db.drips || []).find(s => s.id === x.shotId);
-  if (s && s.um === x.um) delete s.um;
+  if (!same) return;
+  s.um = mean(db, s.id);
+  if (!s.um) delete s.um;
 }

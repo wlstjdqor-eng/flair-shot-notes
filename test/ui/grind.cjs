@@ -231,8 +231,81 @@ module.exports = async () => {
     await show(p, 'grind');
     await p.close();
   };
+  // 여러 장을 한꺼번에: 한 장마다 따로 저장된다
+  const several = async () => {
+    const p = await open('#grind', true);
+    await p.waitForSelector('#view-grind canvas');
+    const pick = l =>
+        p.evaluate(async l => {
+          const { sample } = await import('./js/sample.js'),
+            t = new DataTransfer(),
+            ums = [];
+          for (const o of l) {
+            if (o === 'bad') {
+              t.items.add(new File(['x'], 'a.heic', { type: 'image/heic' }));
+              continue;
+            }
+            const s = sample({ w: 1600, h: 1200, scale: 15, ...o }),
+              c = Object.assign(document.createElement('canvas'), { width: s.w, height: s.h });
+            c.getContext('2d').putImageData(new ImageData(s.data, s.w, s.h), 0, 0);
+            t.items.add(new File([await new Promise(r => c.toBlob(r, 'image/png'))], 'a.png', { type: 'image/png' }));
+            if (s.coins.length) ums.push(s.um);
+          }
+          const i = document.getElementById('g-file');
+          i.files = t.files;
+          i.dispatchEvent(new Event('change', { bubbles: true }));
+          return ums;
+        }, l),
+      rows = () => p.$$eval('#view-grind .sizes li', l => l.map(x => x.innerText.replace(/\s+/g, ' ')));
+    const ums = await pick([{ um: 1200, seed: 31 }, { coins: [] }, 'bad', { um: 1200, seed: 32 }, { um: 1600, seed: 33 }]);
+    await p.waitForFunction(() => /재고 있어요 \d \/ 5/.test(document.querySelector('#view-grind h3').textContent));
+    await p.waitForSelector('[data-act=grind-item]');
+    is('다섯 장', await p.locator('[data-act=grind-item]').count(), 5);
+    is('못 잰 것은 까닭을', (await rows()).slice(1, 3), ['사진 2 동전 없음', '사진 3 열 수 없음']);
+    is('저장할 것만 센다', await text(p, '[data-act=grind-keep]'), '3장 저장');
+    // 눈금은 뒤의 사진에도 같이, 따로 정하면 그것만
+    await p.fill('#g-dial', '24');
+    await p.press('#g-dial', 'Enter');
+    await p.tap('[data-act=grind-item][data-i="4"]');
+    await p.waitForSelector('[data-i="4"][aria-pressed=true]');
+    is('뒤에도 같이', await p.inputValue('#g-dial'), '24');
+    await p.fill('#g-dial', '28');
+    await p.press('#g-dial', 'Enter');
+    await p.tap('[data-act=grind-item][data-i="0"]');
+    await p.waitForSelector('[data-i="0"][aria-pressed=true]');
+    await p.tap('[data-act=grind-dial][data-d="-1"]');
+    is('따로 정한 것은 그대로', (await rows()).filter(t => /코만|도무스/.test(t)).map(t => /(\d+(\.\d+)?)( ·.*)? \d+ ?μm/.exec(t)[1])[2], '28');
+    is('평균', await p.locator('#view-grind .mean').count(), 1);
+    // 떠났다 와도 그대로, 못 잰 사진과 열 수 없는 사진도 눌러 볼 수 있다
+    await p.tap('#nav-gear');
+    await show(p, 'gear');
+    await p.tap('#nav-grind');
+    is('떠났다 와도 다섯 장', await p.locator('[data-act=grind-item]').count(), 5);
+    await p.tap('[data-act=grind-item][data-i="1"]');
+    await p.waitForSelector('.oops');
+    await p.tap('[data-act=grind-item][data-i="2"]');
+    await p.waitForFunction(() => /열지 못했어요/.test(document.querySelector('.oops h3').textContent));
+    const dim = await p.evaluate(faint);
+    if (dim.length) errs.push('여러 장, 안 보이는 글자: ' + JSON.stringify(dim));
+    await p.tap('[data-act=grind-out]');
+    await p.waitForFunction(() => document.querySelectorAll('[data-act=grind-item]').length === 4);
+    await p.tap('[data-act=grind-keep]');
+    await p.waitForFunction(() => /3장을 저장/.test(document.getElementById('toast').textContent));
+    const got = await db(p, 'd.grinds.filter(x=>!x.example).sort((a,b)=>b.at-a.at).map(x=>x.um)');
+    is('한 장마다 하나씩', [got.length, got.every((v, i) => Math.abs(v / ums[i] - 1) < 0.07)], [3, true]);
+    await p.waitForSelector('.sizes [data-act=grind-see]');
+    is('목록에도 셋', await p.locator('[data-act=grind-see]').count(), 3);
+    // 재는 중에 그만두기
+    await pick([{ seed: 1 }, { seed: 2 }, { seed: 3 }]);
+    await p.waitForFunction(() => /재고 있어요 \d/.test((document.querySelector('#view-grind h3') || {}).textContent));
+    await p.tap('[data-act=grind-drop]');
+    await p.waitForSelector('[data-act=grind-see]');
+    await p.waitForTimeout(400);
+    is('그만두면 그대로', [await p.locator('[data-act=grind-see]').count(), await p.locator('[data-act=grind-item]').count()], [3, 0]);
+    await p.close();
+  };
   // 클립보드는 모든 화면이 함께 쓰므로 그것을 쓰는 둘은 차례로
-  await Promise.all([first().then(wrong), linked(), boxed()].map(x => x.catch(e => errs.push(e.stack))));
+  await Promise.all([first().then(wrong), linked(), boxed(), several()].map(x => x.catch(e => errs.push(e.stack))));
   await b.close();
   srv.close();
   done(errs);
