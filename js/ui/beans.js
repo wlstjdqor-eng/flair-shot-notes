@@ -17,7 +17,7 @@ import { put } from './go.js';
 import { relearn } from './log.js';
 import { pop, bar, DONE } from './window.js';
 import { renderGear, openRows } from './gear.js';
-import { route, goTo } from './nav.js';
+import { route, goTo, home } from './nav.js';
 
 // 왼쪽에 원두 그림이 있는 창
 function pictured(kind, b, html) {
@@ -226,7 +226,7 @@ export function saveBag(b, first) {
     if (was.done) {
       leaveBean(b.id);
       persist();
-      goTo('#brew');
+      goTo(home());
     } else {
       relearn();
       persist();

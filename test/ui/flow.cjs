@@ -10,7 +10,7 @@ module.exports = async () => {
   await p.waitForTimeout(500);
   await shot('1-idle');
   // 처음 여는 사람: 원두를 누르고, 내리는 법을 보고, 추출 시작
-  if ((await p.textContent('#view-brew h1')) !== '원두 선택') errs.push('첫 화면 제목');
+  if ((await p.textContent('#view-brew h1 [aria-current]')) !== '에스프레소') errs.push('첫 화면 제목');
   await p.click('.hero');
   await p.waitForSelector('#view-plan:not([hidden])');
   await p.waitForTimeout(300);

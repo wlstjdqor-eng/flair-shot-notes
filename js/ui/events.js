@@ -44,8 +44,10 @@ import { readAdvice, openAdvice } from './advice.js';
 import { finishBean, leaveBean, priced, billed, typedWon, grams, offered, newBag, editBean, takeKit, saveBag, nameCup, beanMenu } from './beans.js';
 import { shotOfAdvice, PLAN, busy, send, renderCoach, waitingTab, talkOn } from './coach.js';
 import { toggleMic } from './mic.js';
+import { dripActs } from './dripgo.js';
+import { likeLast, likeStart } from './drip.js';
 import { renderGear, knownText, connect, onScale, LEAST, copy, report, bring, saveFile } from './gear.js';
-import { quiet, route, goTo, cameFrom, tops } from './nav.js';
+import { quiet, route, goTo, home, cameFrom, tops } from './nav.js';
 
 $('dlg-form').addEventListener('submit', e => {
   e.preventDefault();
@@ -74,7 +76,7 @@ $('dlg-form').addEventListener('submit', e => {
       n.wait = true;
       persist();
       $('dlg').close();
-      goTo('#brew');
+      goTo(home());
       return toast('원두가 오면 눌러서 무게를 재 주세요.'); // 링크로 등록한 원두는 아직 오는 중이다
     }
     // 이미 있던 원두는 구매한 양을 적으면 그때부터 관리한다. 남은 양은 고쳐 적었을 때만 바꾼다
@@ -159,6 +161,9 @@ export const acts = {
     useShot(a.base, a);
     toast('코치 제안대로 맞췄어요.');
   },
+  ...dripActs,
+  'drip-last': likeLast,
+  'drip-fit': likeStart,
   why: openWhy,
   'to-fit': useFit,
   'read-advice': el => readAdvice(el.dataset.id),
@@ -492,7 +497,7 @@ export const acts = {
   'done-bean': el => {
     finishBean(el.dataset.id);
     $('dlg').close();
-    goTo('#brew');
+    goTo(home());
   },
   'new-bag': el => newBag(el.dataset.id, false, $('dlg-form').dataset.kind === 'again' ? offered : null),
   'bean-price': el => {
@@ -537,7 +542,7 @@ export const acts = {
     db.plans = rest;
     persist();
     $('dlg').close();
-    goTo('#brew');
+    goTo(home());
     toast('원두를 삭제했어요. 샷 기록은 남아 있어요.', () => {
       db.beans.splice(i, 0, b);
       Object.assign(db, was);

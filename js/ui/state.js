@@ -1,7 +1,7 @@
 // 여러 화면이 함께 보고 고치는 값. 화면 하나만 쓰는 값은 그 화면의 파일에 둔다
 export const S = {
   // 보고 있는 것
-  view: 'brew', // 지금 화면. brew 원두 고르기, plan 내리는 법, go 추출, log 기록, shot 샷 하나, coach 코치, gear 설정
+  view: 'brew', // 지금 화면. brew 원두 고르기, plan 내리는 법, go 추출, drip과 dripplan과 dripgo는 핸드드립의 같은 세 화면, log 기록, shot 샷 하나, coach 코치, gear 설정
   shotId: null, // 보고 있는 샷
   cursor: null, // 샷 그래프에서 짚은 시각(초)
   detail: null, // 샷 화면에 그려 둔 그래프
@@ -12,6 +12,7 @@ export const S = {
   seenRank: 0, // 어디까지 온 것을 보고 화면을 넘겼는지
   seenPour: 0, // 원두 무게 재기에서 같은 것
   held: false, // -, + 단추를 길게 누르고 있는지
+  dripping: false, // 핸드드립으로 물을 붓는 중인지
   // 기록
   filter: { bean: '', good: false }, // 거르기
   picked: null, // 편집 중이면 고른 샷들

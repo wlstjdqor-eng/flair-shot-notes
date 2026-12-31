@@ -17,6 +17,8 @@ import { strip, drawLive } from './go.js';
 import { finishBean, pouring } from './beans.js';
 import { renderGear, BUILD, liveGear } from './gear.js';
 import { quiet, route, goTo } from './nav.js';
+import { DRIP } from './drip.js';
+import { dripTick, potFeed } from './dripgo.js';
 
 export const gear = new Gear(() => {
   if (gear.scale.status === 'on') run.alone = false;
@@ -30,7 +32,7 @@ export const BREW = ['brew', 'plan', 'go'],
     if (S.view === 'go') {
       strip();
       drawLive();
-    } else if (S.view === 'brew') lamps();
+    } else if (['brew', 'drip'].includes(S.view)) lamps();
   };
 export const live = mount($('live'));
 export const rec = new Recorder(); // 추출 한 번을 적는 계산. 지금 상태는 rec.mode
@@ -248,7 +250,7 @@ function onFlow(ev) {
 let lock = null,
   used = -1e9;
 export async function stayOn() {
-  const want = !document.hidden && (rec.mode !== 'idle' || (anyLive() && now() - used < 600));
+  const want = !document.hidden && (rec.mode !== 'idle' || S.dripping || (anyLive() && now() - used < 600));
   if (!want) {
     const l = lock;
     lock = null;
@@ -417,6 +419,12 @@ function weigh(t, x) {
     flow.unsure(t);
   }
   flow.late = zero.lost(t);
+  // 핸드드립 화면에서는 에스프레소의 순서를 멈추고 드리퍼를 따라간다
+  if (DRIP.includes(S.view)) {
+    flow.idle(t, w);
+    if (w != null) potFeed(t, flow.load, flow.still);
+    return false;
+  }
   if (rec.mode === 'idle' && deaf() && t - pushed < 4) {
     flow.idle(t, w);
     rinsing = true;
@@ -483,7 +491,7 @@ export function tick() {
   if (moved) return paint();
   const r = db.setup.recipe,
     raw = run.sim ? s : { ...net(fresh), old: t - beat.got };
-  const ev = rec.feed(t, raw, { auto: (db.settings.auto || run.isSim) && !(rec.mode === 'idle' && deaf()), goal: r.yield }); // 신호가 끊기면 화면에는 잠깐 남겨 두지만 옛 값을 적지는 않는다
+  const ev = rec.feed(t, raw, { auto: (db.settings.auto || run.isSim) && !DRIP.includes(S.view) && !(rec.mode === 'idle' && deaf()), goal: r.yield }); // 신호가 끊기면 화면에는 잠깐 남겨 두지만 옛 값을 적지는 않는다
   if (ev === 'caught') {
     run.isSim = false;
     if (following() && flow.begun()) {
@@ -514,6 +522,7 @@ export function tick() {
   paint();
   catchUp();
   if (S.view === 'gear') liveGear();
+  dripTick(t);
 }
 // 저울에 무언가 올리면 추출 화면으로 따라간다. 원두를 고르는 중에는 포터필터나 잔이 올라왔을 때만. 내려놓은 것만으로는 옮기지 않는다
 export const RANK = { off: 0, cup: 0, beans: 1, pf: 2, lift: 3, glass: 4 },

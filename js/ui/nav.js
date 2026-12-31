@@ -6,6 +6,8 @@ import { calm, persist, toast, $, settle, by, glide, flush, hush } from './base.
 import { gear, run, paint, BREW, rec, free, cancel, keepTrace, stayOn, rank, poured } from './session.js';
 import { renderHome } from './brew.js';
 import { renderPlan } from './plan.js';
+import { DRIP, mine, renderDrip, renderDripPlan } from './drip.js';
+import { leave, paintDrip } from './dripgo.js';
 import { relearn, renderLog } from './log.js';
 import { writing, leaveTaste } from './taste.js';
 import { renderShot } from './shot.js';
@@ -28,8 +30,13 @@ export const quiet = to => {
   S.over = false;
   history.replaceState(null, '', location.pathname + to);
 };
-const VIEWS = ['brew', 'plan', 'go', 'log', 'shot', 'coach', 'gear'],
-  ORDER = ['brew', 'plan', 'go'];
+// 추출 탭의 첫 화면. 마지막에 쓰던 갈래를 연다
+export const home = () => (db.settings.way === 'drip' ? '#drip' : '#brew');
+const VIEWS = ['brew', 'plan', 'go', 'drip', 'dripplan', 'dripgo', 'log', 'shot', 'coach', 'gear'],
+  lanes = () => [BREW, DRIP],
+  laneOf = v => lanes().find(l => l.includes(v)),
+  // 추출 탭을 떠났다 돌아왔을 때 보던 내리는 법으로 갈 수 있는지 견주는 것
+  mark = l => (l === DRIP ? [mine().beanId, (db.drips || []).length] : [db.setup.beanId, db.shots.length]).join();
 // 화면마다 보던 자리(tops)를 기억해, 다른 탭에 다녀와도 그대로 있다. 새로 고른 원두나 새 제안이면 맨 위에서 시작한다
 // openShot: 기록 탭에서 보던 샷. cameFrom: 그 샷을 연 화면. 화살표를 누르면 거기로 돌아간다. lane: 추출 탭을 떠날 때 보던 화면
 export let openShot = null,
@@ -42,7 +49,7 @@ export function route() {
   flush();
   const was = S.view === 'shot' && S.shotId;
   const [h, id = ''] = location.hash.slice(1).split('/');
-  let to = VIEWS.includes(h) ? h : 'brew',
+  let to = VIEWS.includes(h) ? h : home().slice(1),
     from = null;
   if (to === 'shot') {
     let want = id;
@@ -69,16 +76,29 @@ export function route() {
       to = 'go';
     } else if (run.isSim || !BREW.includes(to)) cancel();
   }
+  if (S.dripping && to !== 'dripgo') {
+    quiet('#dripgo');
+    to = 'dripgo';
+  }
+  if (S.view === 'dripgo' && to !== 'dripgo') leave();
+  const now = laneOf(to),
+    before = laneOf(S.view),
+    way = now === DRIP ? 'drip' : 'brew';
+  if (now && (db.settings.way || 'brew') !== way) {
+    db.settings.way = way;
+    persist();
+  }
   if (S.view !== to) {
     tops[S.view] = $('view-' + S.view).scrollTop;
     if (S.view === 'brew' && to === 'plan') tops.plan = 0;
+    if (S.view === 'drip' && to === 'dripplan') tops.dripplan = 0;
     if (to === 'shot') cameFrom = via || (['plan', 'coach', 'brew'].includes(S.view) ? S.view : 'log');
-    if (BREW.includes(S.view) && !BREW.includes(to)) lane = { view: S.view, bean: db.setup.beanId, n: db.shots.length };
+    if (before && !now) lane = { view: S.view, at: mark(before) };
   }
   via = '';
   const back = S.view === 'shot' && to === cameFrom,
-    step = ORDER.indexOf(to) - ORDER.indexOf(S.view),
-    near = ORDER.includes(to) && ORDER.includes(S.view);
+    near = now && before,
+    step = near ? (now === before ? now.indexOf(to) - now.indexOf(S.view) : lanes().indexOf(now) - lanes().indexOf(before)) : 0;
   if (S.view !== to) from = to === 'shot' ? [28, 0] : back ? [-28, 0] : near ? [step > 0 ? 28 : -28, 0] : [0, 8];
   S.view = to;
   if (to === 'shot') openShot = S.shotId;
@@ -86,7 +106,7 @@ export function route() {
   S.picked = null;
   document.body.dataset.view = S.view;
   for (const v of VIEWS) $('view-' + v).hidden = v !== S.view;
-  const tab = 'nav-' + (BREW.includes(S.view) ? 'brew' : S.view === 'shot' ? 'log' : S.view);
+  const tab = 'nav-' + (now ? 'brew' : S.view === 'shot' ? 'log' : S.view);
   for (const n of document.querySelectorAll('nav a')) {
     if (n.id === tab) n.setAttribute('aria-current', 'page');
     else n.removeAttribute('aria-current');
@@ -97,8 +117,19 @@ export function route() {
     S.seenRank = rank();
     S.seenPour = poured();
   }
-  ({ brew: renderHome, plan: renderPlan, go: paint, log: renderLog, shot: renderShot, coach: renderCoach, gear: renderGear })[S.view]();
-  if (from && !['shot', 'coach', 'go'].includes(S.view)) $('view-' + S.view).scrollTop = tops[S.view] || 0;
+  ({
+    brew: renderHome,
+    plan: renderPlan,
+    go: paint,
+    drip: renderDrip,
+    dripplan: renderDripPlan,
+    dripgo: paintDrip,
+    log: renderLog,
+    shot: renderShot,
+    coach: renderCoach,
+    gear: renderGear,
+  })[S.view]();
+  if (from && !['shot', 'coach', 'go', 'dripgo'].includes(S.view)) $('view-' + S.view).scrollTop = tops[S.view] || 0;
   else if (from && S.view === 'shot') $('view-shot').scrollTop = 0;
   if (S.view === 'shot' && toast.of === S.shotId) hush();
   settle();
@@ -113,8 +144,12 @@ document.querySelector('nav').addEventListener('click', e => {
       ? ''
       : a.id === 'nav-log' && !['log', 'shot'].includes(S.view) && by(db.shots, openShot)
         ? '#shot/' + openShot
-        : a.id === 'nav-brew' && !BREW.includes(S.view) && lane && lane.view === 'plan' && lane.bean === db.setup.beanId && lane.n === db.shots.length
-          ? '#plan'
+        : a.id === 'nav-brew'
+          ? !laneOf(S.view) && lane && ['plan', 'dripplan'].includes(lane.view) && lane.at === mark(laneOf(lane.view))
+            ? '#' + lane.view
+            : S.view !== home().slice(1) && home() === '#drip'
+              ? home()
+              : ''
           : '';
   if (to) {
     e.preventDefault();
@@ -122,7 +157,9 @@ document.querySelector('nav').addEventListener('click', e => {
     goTo(to);
     return;
   }
-  if (a && a.hash === '#' + S.view) $('view-' + S.view).scrollTo({ top: 0, behavior: calm.matches ? 'auto' : 'smooth' });
+  if (a && a.id === 'nav-brew' && S.view === 'drip') e.preventDefault();
+  if (a && (a.hash === '#' + S.view || (a.id === 'nav-brew' && S.view === 'drip')))
+    $('view-' + S.view).scrollTo({ top: 0, behavior: calm.matches ? 'auto' : 'smooth' });
 });
 // 샷 화면을 옆으로 넘기면 앞뒤 샷으로 간다. 시간 순서라 지난 샷은 왼쪽에 있다. 그래프, 적는 중인 평가, 화면을 확대해 보는 동안에는 넘기지 않는다
 let swipe = null,
@@ -195,10 +232,11 @@ export function rested() {
   } catch {
     /* 저장이 막힌 화면 */
   }
-  if (!t || Date.now() - t < 108e5 || embedded() || rec.mode !== 'idle' || $('dlg').open || /^#(a|set|bean|gear)-/.test(location.hash)) return false;
+  if (!t || Date.now() - t < 108e5 || embedded() || rec.mode !== 'idle' || S.dripping || $('dlg').open || /^#(a|set|bean|gear)-/.test(location.hash))
+    return false;
   openShot = lane = null;
   for (const k of Object.keys(tops)) delete tops[k];
-  quiet('#brew');
+  quiet(home());
   return true;
 }
 addEventListener('hashchange', async () => {
@@ -226,7 +264,16 @@ addEventListener('pagehide', flush);
 // 앱을 켜 둔 채 새 버전이 올라오면 알려 준다. 기기가 연결돼 있거나 추출하는 중에는 묻지 않는다
 let looked = Date.now();
 async function news() {
-  if (!BUILD || embedded() || Date.now() - looked < 6e5 || rec.mode !== 'idle' || gear.scale.status !== 'off' || gear.em.status !== 'off') return;
+  if (
+    !BUILD ||
+    embedded() ||
+    Date.now() - looked < 6e5 ||
+    rec.mode !== 'idle' ||
+    S.dripping ||
+    gear.scale.status !== 'off' ||
+    gear.em.status !== 'off'
+  )
+    return;
   looked = Date.now();
   try {
     const m = (await (await fetch('index.html', { cache: 'no-store' })).text()).match(/data-build="(\w+)"/);

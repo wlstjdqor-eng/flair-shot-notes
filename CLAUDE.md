@@ -31,6 +31,8 @@ git, Node.js 22 이상이 있어야 한다. 이 폴더에서 `npm install`, `npx
 | 원두 고르기, 아래에 다 마신 원두 (#brew) | `brew.js`, 원두에 대해 아는 것 `beaninfo.js` | 원두 고르기, 다 마신 원두, 원두 그림 |
 | 내리는 법 (#plan) | `plan.js` | 내리는 법 |
 | 추출 (#go) | `go.js` 그리기, `session.js` 신호를 추출 한 번으로 엮기 | 추출 |
+| 핸드드립: 원두 고르기 (#drip), 내리는 법 (#dripplan) | `drip.js` | 에스프레소와 같은 규칙을 나눠 쓴다 |
+| 핸드드립: 추출 (#dripgo) | `dripgo.js` | 추출, 핸드드립 |
 | 기록 (#log) | `log.js` | 기록 |
 | 샷 하나 (#shot/…) | `shot.js`, 오른쪽 맛 평가 `taste.js` | 샷 상세, 맛 적기 |
 | 코치 (#coach) | `coach.js`, 조언 읽기 창 `advice.js`, 말로 묻기 `mic.js` | 코치 |
@@ -46,6 +48,7 @@ git, Node.js 22 이상이 있어야 한다. 이 폴더에서 `npm install`, `npx
 화면을 모르는 계산은 `js/`에 있다. 화면 파일에 계산을 쓰지 않는다.
 
 - 기기: `ble.js` 통신, `beat.js` 신호 간격 고르기, `zero.js` 영점, `follow.js` 저울에 올린 순서 알아보기, `record.js` 추출의 시작과 끝, `road.js` 추출하는 동안 앞으로 갈 길(목표), `trace.js` 받은 신호 남기기, `pour.js` 원두 무게 재기
+- 핸드드립: `drip.js` 시작값과 붓는 순서, `pot.js` 저울로 손 따라가기, `pours.js` 그림. 기록은 `db.drips`, 맞춰 둔 값은 `db.drip`에 있다. 아직 추출 탭에만 있고 기록, 코치, 설정에는 나오지 않는다
 - 원두와 레시피: `plan.js` 다음 값 정하기, `fit.js` 원두 특성에서 시작값, `beans.js` 나라와 순서, `fresh.js` 마실 때와 남은 양, `cost.js` 값, `kit.js` 도구 등록 주소, `art.js`·`shapes.js` 그림
 - 샷: `coach.js` 분석과 다음 샷 제안, `read.js` 추출 양상 읽기, `taste.js` 맛 적는 법, `chart.js` 그래프
 - Claude: `ai.js` 보내는 글과 답 읽기, `code.js` 샷을 짧은 글자로, `relay.js` 앱과 코치 창 사이의 주소
@@ -79,7 +82,7 @@ git, Node.js 22 이상이 있어야 한다. 이 폴더에서 `npm install`, `npx
 
     node tools/check.mjs [all | 이름…]     # 시험. 이름은 test/unit, test/ui의 파일 이름
     node tools/look.mjs [화면…] [--tap 선택자] [--size 834x1120] [--dark] [--sharp] [--live]
-                                           # 화면: brew plan menu add go ready run log shot rate coach gear
+                                           # 화면: brew plan menu add go ready run drip dripplan driprun log shot rate coach gear
     node tools/ship.mjs <커밋 글 파일> [--tested]
     node tools/bean.mjs, tools/gear.mjs    # 원두와 도구를 등록하는 주소 만들기
     node tools/replay.mjs <백업 파일>      # 받은 신호를 지금 코드에 다시 흘려 보기

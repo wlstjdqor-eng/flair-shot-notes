@@ -52,18 +52,21 @@ main{height:100%;overflow:hidden}
 .btn{min-height:48px;border:1px solid var(--edge);background:none;color:var(--ink);padding:0 22px;font-weight:500;cursor:pointer;white-space:nowrap;display:inline-grid;place-items:center;text-decoration:none}
 .btn.main{background:var(--ink);border-color:var(--ink);color:var(--on)}
 .btn:active,.step button:active{opacity:.6}
-:is(nav a,.back,.shut,.link,.cap,.tog,.tb,.prior,.about,.mini,.chips button,.row1 .add,.seg button,summary,.shots a,.map a,.sc button,.flat,.check):active:not(:disabled){opacity:.5}
+:is(nav a,.ways a,.back,.shut,.link,.cap,.tog,.tb,.prior,.about,.mini,.chips button,.row1 .add,.seg button,summary,.shots a,.map a,.sc button,.flat,.check):active:not(:disabled){opacity:.5}
 .link{border:0;background:none;padding:0;min-height:44px;font-weight:500;cursor:pointer;text-align:left;text-decoration:underline;text-decoration-thickness:1px;text-decoration-color:var(--edge);text-underline-offset:6px;display:inline-flex;align-items:center;color:inherit}
 .acts,.acts2{display:flex;gap:10px;flex-wrap:wrap}
 .acts2{column-gap:12px}
 
 /* 원두 고르기 */
-#view-brew .now{height:100%;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);gap:26px}
-#view-brew .now:has(.due2,.prior){grid-template-rows:auto auto minmax(0,1fr);gap:22px}
+:is(#view-brew,#view-drip) .now{height:100%;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);gap:26px}
+:is(#view-brew,#view-drip) .now:has(.due2,.prior){grid-template-rows:auto auto minmax(0,1fr);gap:22px}
 /* 아래에 다 마신 원두가 있으면 그 제목이 화면 끝에 보이게 자리를 남긴다 */
 #view-brew:has(.past) .now{height:calc(100% - 44px)}
-#view-brew .now:not(:has(.shelf)){height:auto}
+:is(#view-brew,#view-drip) .now:not(:has(.shelf)){height:auto}
 .hh{display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px;min-height:48px}
+.ways{display:flex;gap:28px;margin:0 0 0 -2px}
+.ways a{color:var(--mute);text-decoration:none;min-height:48px;display:flex;align-items:center;font-weight:400}
+.ways [aria-current]{color:var(--ink);font-weight:500}
 .hh h1{flex:1 1 320px;font-size:28px;line-height:1.2;font-weight:500;letter-spacing:-.025em}
 .lamps{display:flex;align-items:center;gap:16px;font-size:15px;color:var(--mute);font-variant-numeric:tabular-nums}
 .lamps span{white-space:nowrap}
@@ -110,6 +113,7 @@ main{height:100%;overflow:hidden}
 .bag .facts dt{font-size:13px}
 .bag .facts dd{font-size:26px;font-weight:250}
 .bag .cv.yet{--p:var(--mute)}
+#view-drip .got{margin-top:16px}
 .got{align-self:end;font-size:14px;color:var(--mute)}
 .nm .cn{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 .shelf:is(.n2,.n3) .bag{--x:26px;padding-bottom:26px}
@@ -206,7 +210,7 @@ dialog.pic{width:min(860px,calc(100vw - 32px));padding:0;overflow:hidden}
 .menu button:active{opacity:.55}
 
 /* 내리는 법 */
-#view-plan{padding-top:28px;padding-bottom:0}
+.view.sheet{padding-top:28px;padding-bottom:0}
 .first{min-height:calc(100% - 58px);display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(170px,1fr) auto;gap:26px}
 .ph{display:flex;align-items:center;gap:14px}
 .ph .name{flex:1}
@@ -248,18 +252,18 @@ dialog.pic{width:min(860px,calc(100vw - 32px));padding:0;overflow:hidden}
 .first footer p span{margin-right:16px}
 .first footer .link{margin-block:-6px;font-size:15px;color:var(--ink)}
 .btn.go{min-height:66px;padding:0 64px;font-size:19px;flex:none}
-#more{margin-top:4px}
-#more>summary{min-height:54px;color:var(--mute);font-weight:500;justify-content:flex-start}
-#more .lines{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:44px;border-bottom:1px solid var(--line)}
-#more .check{font-size:16px}
-#more .acts2{column-gap:24px;margin-top:8px}
-#view-plan::after{content:"";display:block;height:36px}
+.more{margin-top:4px}
+.more>summary{min-height:54px;color:var(--mute);font-weight:500;justify-content:flex-start}
+.more .lines{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:44px;border-bottom:1px solid var(--line)}
+.more .check{font-size:16px}
+.more .acts2{column-gap:24px;margin-top:8px}
+.sheet::after{content:"";display:block;height:36px}
 #view-plan .map{margin-bottom:22px}
 
 /* 추출 */
-#view-go{padding:0;overflow:hidden}
-body[data-view=go]{grid-template-columns:minmax(0,1fr)}
-body[data-view=go] nav{display:none}
+.view.stagev{padding:0;overflow:hidden}
+body:is([data-view=go],[data-view=dripgo]){grid-template-columns:minmax(0,1fr)}
+body:is([data-view=go],[data-view=dripgo]) nav{display:none}
 .stage{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto auto minmax(0,1fr);height:100%;min-height:0}
 .bar{grid-row:1;padding:max(16px,env(safe-area-inset-top)) max(32px,env(safe-area-inset-right)) 0 32px;transition:background-color .2s}
 .view:not(.prep) .bar .back,.view:not(.prep) .seq li>*{display:none}
@@ -290,11 +294,16 @@ body[data-view=go] nav{display:none}
 .nums .meter{margin-top:8px;margin-right:12px}
 .nums .meter i{background:var(--w)}
 
+/* 핸드드립: 붓는 물 그래프 */
+.pours{grid-row:4;min-height:0;padding:14px 32px 20px}
+.pours svg{width:100%;height:100%;display:block;overflow:visible}
+.cr small{font-size:14px;font-weight:400;color:var(--mute);margin-left:8px;font-variant-numeric:tabular-nums}
+
 /* 준비하는 동안. 할 일 한 줄과 숫자 하나를 가운데에 둔다 */
 .prep .stage{grid-template-rows:auto 1fr auto minmax(0,.42fr) auto auto;justify-items:center;text-align:center}
 .prep .stage>*,.prep .say,.prep .acts{grid-column:1}
 .prep .bar{grid-row:1;justify-self:stretch;display:flex;align-items:center;gap:24px;padding:max(26px,env(safe-area-inset-top)) max(40px,env(safe-area-inset-right)) 0 max(40px,env(safe-area-inset-left))}
-.seq{flex:1;list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+.seq{flex:1;list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(var(--n,4),minmax(0,1fr));gap:16px}
 .seq li{border-top:2px solid var(--line);padding-top:10px;display:flex;justify-content:space-between;gap:8px;font-size:15px;color:var(--mute);white-space:nowrap}
 .seq b{font-weight:500;font-variant-numeric:tabular-nums}
 .seq .ok{border-color:var(--ink);color:var(--ink)}
@@ -318,7 +327,7 @@ body[data-view=go] nav{display:none}
 .one.set output{font-variant-numeric:normal}
 .one .meter{width:440px;max-width:100%;margin-top:6px}
 .one .meter[hidden]{display:block!important;visibility:hidden}
-#one-note{font-size:24px;font-weight:500;min-height:36px}
+.note{font-size:24px;font-weight:500;min-height:36px}
 .pair{grid-row:3;display:flex;gap:20px;padding-top:36px}
 .pair>*{width:232px;height:196px;border:0;background:var(--pane);display:grid;place-content:center;justify-items:center;gap:4px}
 .pair button{cursor:pointer}
@@ -726,7 +735,7 @@ dialog::backdrop{background:#000a}
 .std{display:flex;align-items:center;gap:6px;color:var(--mute);font-size:15px;min-height:44px}
 .std b{font-weight:500;color:var(--ink)}
 .std .link{margin-left:14px;color:var(--ink)}
-#more .line label:has(small){display:flex;align-items:baseline;gap:10px}
+.more .line label:has(small){display:flex;align-items:baseline;gap:10px}
 .line label small{font-size:14px;opacity:.75}
 .line label small.off{color:var(--red);opacity:1}
 #dlg-form h3{font-size:24px;font-weight:500;letter-spacing:-.02em}
@@ -735,7 +744,7 @@ dialog::backdrop{background:#000a}
 
 @media(prefers-reduced-motion:no-preference){
   .btn,nav a,.seg button,.chips button,.step button,.one .big button,.pair button,.cl>p button,.sc button,.back,.map a{transition:background-color .2s,color .2s,opacity .2s}
-  .view:not(#view-go){animation:dim .45s ease-out}
+  .view:not(.stagev){animation:dim .45s ease-out}
   .bag{transition:opacity .2s}
   .bag:active{opacity:.8}
     .check input{transition:background-color .2s}
@@ -759,7 +768,7 @@ dialog::backdrop{background:#000a}
 [data-keys] .wheel{max-height:calc(var(--vh) - 230px)}
 
 @media(min-width:900px){
-  body[data-view=brew] #toast{left:auto;right:40px;transform:none}
+  body:is([data-view=brew],[data-view=drip]) #toast{left:auto;right:40px;transform:none}
 }
 
 @media(max-width:899px){
@@ -769,10 +778,10 @@ dialog::backdrop{background:#000a}
   nav a{min-height:52px;margin:0;padding:0 16px;font-size:16px}
   #nav-gear{margin-top:0}
   main{grid-row:1}
-  body[data-view=go]{grid-template-rows:minmax(0,1fr)}
+  body:is([data-view=go],[data-view=dripgo]){grid-template-rows:minmax(0,1fr)}
   .view{--l:18px;--r:18px;padding-block:24px}
   .top h2{flex:1 1 120px}
-  #view-brew .now.now{display:block;height:auto}
+  :is(#view-brew,#view-drip) .now.now{display:block;height:auto}
   .now>*+*{margin-top:20px}
   .past{margin-top:32px}
   .past li{align-items:start}
@@ -797,7 +806,7 @@ dialog::backdrop{background:#000a}
   .shelf.n1 .cv{margin-top:24px}
   .shelf.n1 .facts{margin-top:22px;align-self:auto}
   .shelf.n1 dd{font-size:30px}
-  #view-plan{padding-top:18px}
+  .view.sheet{padding-top:18px}
   .first{min-height:0;grid-template-rows:auto auto 210px auto;gap:18px}
   .ph{flex-wrap:wrap}
   .ph .name{order:1;flex:1 0 100%}
@@ -818,8 +827,8 @@ dialog::backdrop{background:#000a}
   .first footer{position:sticky;bottom:0;background:var(--bg);box-shadow:0 -14px 18px 6px var(--bg);flex-wrap:wrap;padding:10px 0;gap:10px;z-index:1}
   .first footer>div{flex:1 1 100%}
   .btn.go{flex:1;min-height:58px;font-size:18px}
-  #more .lines{grid-template-columns:minmax(0,1fr)}
-  #view-go{overflow-y:auto}
+  .more .lines{grid-template-columns:minmax(0,1fr)}
+  .view.stagev{overflow-y:auto}
   .stage{height:auto;min-height:100%}
   .strip{flex-wrap:wrap;gap:10px 18px;padding:18px;position:sticky;top:0;z-index:2;background:var(--bg);min-height:0}
   .say{flex:1 1 220px}
@@ -842,7 +851,7 @@ dialog::backdrop{background:#000a}
   .one output{font-size:92px}
   .one output small{font-size:20px;margin-left:7px}
   .one .big button{width:56px;height:56px}
-  #one-note{font-size:19px}
+  .note{font-size:19px}
   .pair{gap:12px;padding:24px 16px 0}
   .pair>*{width:min(42vw,200px);height:150px}
   .echo p{grid-row:6;max-width:100%;padding:0 18px 8px}
@@ -854,6 +863,8 @@ dialog::backdrop{background:#000a}
   .nums output{font-size:44px}
   .nums output small{font-size:14px;margin-left:4px}
   #live{height:480px;padding:0 18px 18px}
+  .pours{height:380px;padding:10px 18px 18px}
+  .cr small{display:none}
   .plots{gap:10px 18px}
   .panel.p{margin-top:0}
   .left .head output,.head output{font-size:32px}

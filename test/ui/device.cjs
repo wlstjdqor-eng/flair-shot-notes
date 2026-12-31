@@ -12,9 +12,9 @@ module.exports = async () => {
   await p.waitForTimeout(400);
   await p.click('[data-act=connect]');
   await p.waitForTimeout(400);
-  const lamp = await p.textContent('#lamps');
+  const lamp = await p.textContent('#view-brew .lamps');
   console.log('연결:', lamp);
-  if (!/저울.*압력계/.test(lamp) || (await p.locator('#lamps [data-act=connect]').count())) errs.push('첫 화면의 연결 표시 ' + lamp);
+  if (!/저울.*압력계/.test(lamp) || (await p.locator('#view-brew .lamps [data-act=connect]').count())) errs.push('첫 화면의 연결 표시 ' + lamp);
   const set = (g, ms = 1300) => p.evaluate(x => (window.__shot.base = x), g).then(() => p.waitForTimeout(ms)),
     say = async w => {
       const x = await p.textContent('#say');

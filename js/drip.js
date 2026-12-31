@@ -1,0 +1,120 @@
+// 핸드드립의 시작값과 붓는 순서. 화면을 모르는 순수한 계산.
+// 물 온도와 비율은 흔히 권하는 범위(92~96℃, 1:15~1:16)에서, 분쇄도는 도무스로 평소 드립에 쓰던 22~24에서 잡은 어림값이다
+import { LEVELS, levelOf, processOf } from './fit.js';
+
+// 붓는 법. soak: 뜸에 붓는 물이 원두의 몇 배인지, wait: 뜸 들이는 시간, n: 뜸 뒤에 나눠 붓는 수, gap: 붓기 시작하는 사이, end: 다 내려오는 때(초)
+// 4:6은 카스야 테츠의 방식으로, 똑같이 다섯 번을 45초마다 붓고 3분 30초에 드리퍼를 뺀다
+export const WAYS = [
+  { id: 'three', name: '뜸 + 세 번', soak: 2.5, wait: 40, n: 3, gap: 35, end: 180 },
+  { id: 'two', name: '뜸 + 두 번', soak: 2, wait: 40, n: 2, gap: 40, end: 165 },
+  { id: 'five', name: '4:6 방식', soak: 3, wait: 45, n: 4, gap: 45, end: 210 },
+];
+const HEAT = [94, 93, 91, 89, 87],
+  RATIO = [16, 15, 15, 15, 14],
+  GRIND = { domus: [22, 22.5, 23, 23.5, 24], c40: [24, 25, 26, 27, 28] },
+  DOSE = 20;
+const r1 = x => Math.round(x * 10) / 10,
+  by = (l, id) => l.find(x => x.id === id);
+export const RATIOS = [13, 14, 15, 16, 17, 18];
+export const ratioOf = su => (su.dose > 0 ? r1(su.pour / su.dose) : 0);
+export const clockOf = t => {
+  const s = Math.max(0, Math.round(t));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};
+
+// 처음 내리는 원두의 값. 그라인더와 담는 양은 쓰던 대로 이어 간다
+export function startOf(b, { grinderId = 'domus', dose = DOSE, way = WAYS[0] } = {}) {
+  const i = levelOf(b),
+    cool = { 내추럴: 1, 무산소: 2 }[processOf(b)] || 0;
+  return {
+    beanId: (b && b.id) || '',
+    grinderId,
+    grind: (GRIND[grinderId] || GRIND.domus)[i],
+    dose,
+    water: HEAT[i] - cool,
+    pour: Math.round((dose * RATIO[i]) / 5) * 5,
+    way: { ...way },
+  };
+}
+export const fitName = b => [LEVELS[levelOf(b)], processOf(b)].filter(Boolean).join(' · ');
+
+// 붓는 순서. from, to: 이 차례에 저울이 가리킬 물(g, 쌓인 양), at: 붓기 시작하는 때(초)
+export function stagesOf(su) {
+  const { soak, wait, n, gap } = su.way,
+    five = x => Math.round(x / 5) * 5,
+    first = Math.min(su.pour, Math.max(5, five(su.dose * soak))),
+    out = [{ from: 0, to: first, at: 0 }];
+  for (let i = 1; i <= n && first < su.pour; i++) {
+    const from = out[i - 1].to;
+    out.push({ from, to: i === n ? su.pour : five(first + ((su.pour - first) * i) / n), at: wait + gap * (i - 1) });
+  }
+  return out;
+}
+// 마지막으로 붓기 시작한 뒤에 다 부을 때까지는 걸리니, 끝은 그보다 앞설 수 없다
+export const endOf = su => Math.max(su.way.end, stagesOf(su).at(-1).at + 20);
+export const SPEED = 6; // 붓는 빠르기 g/초. 그림을 그릴 때만 쓴다
+// 계획대로 부으면 그려질 선. [초, g]들. last: 끝까지 긋는다
+export function lineOf(stages, end) {
+  const out = [[0, 0]];
+  for (const s of stages) {
+    const next = stages[stages.indexOf(s) + 1],
+      to = Math.min(s.at + (s.to - s.from) / SPEED, (next ? next.at : end) - 1);
+    if (s.at > 0) out.push([s.at, s.from]);
+    out.push([to, s.to]);
+  }
+  out.push([end, stages.at(-1).to]);
+  return out;
+}
+
+// 저장된 핸드드립 설정. 없으면 쓰던 원두로 만든다. 고른 원두가 지워졌거나 다 마셨으면 남은 원두로 옮긴다
+export function setupOf(db) {
+  const d = (db.drip = db.drip || { plans: {} }),
+    has = id => db.beans.some(b => b.id === id && !b.done);
+  if (!d.setup || !has(d.setup.beanId)) {
+    const b = db.beans.find(b => b.id === db.setup.beanId && !b.done) || db.beans.find(b => !b.done && !b.wait);
+    pickBean(db, b ? b.id : '');
+  }
+  return d.setup;
+}
+// 원두를 바꾼다. 원두마다 맞춰 둔 값을 따로 기억한다
+export function pickBean(db, id) {
+  const d = (db.drip = db.drip || { plans: {} }),
+    was = d.setup;
+  if (was && was.beanId === id) return;
+  d.setup = planFor(db, id);
+  delete d.plans[id];
+  if (was) d.plans[was.beanId] = was;
+}
+// 그 원두로 내린다면 쓸 값. 고르기 전에는 미리 보기만 한다
+export function planFor(db, id) {
+  const { setup: was, plans } = db.drip || { plans: {} };
+  return was && was.beanId === id ? was : plans[id] || startOf(by(db.beans, id), was || {});
+}
+// 값 하나를 바꾼다. 원두 양을 바꾸면 비율을 지켜 물도 따라간다
+const LIMIT = {
+  grind: [0, 200],
+  dose: [5, 60],
+  water: [60, 100],
+  pour: [50, 1000],
+  ratio: [8, 25],
+  soak: [5, 300],
+  wait: [10, 120],
+  n: [1, 6],
+  gap: [10, 120],
+  end: [60, 420],
+};
+export const valueOf = (su, k) => (k === 'soak' ? stagesOf(su)[0].to : k === 'ratio' ? ratioOf(su) : (su[k] ?? su.way[k]));
+export function change(su, k, v) {
+  const [lo, hi] = LIMIT[k],
+    x = Math.round(Math.min(hi, Math.max(lo, v)) * 100) / 100;
+  if (!isFinite(x)) return su;
+  if (k === 'dose') return { ...su, dose: x, pour: Math.round((x * su.pour) / su.dose / 5) * 5 };
+  if (k === 'ratio') return { ...su, pour: Math.round(su.dose * x) };
+  if (k in su) return { ...su, [k]: x };
+  return { ...su, way: { ...su.way, id: '', name: '직접 정한 방식', [k]: k === 'soak' ? x / su.dose : Math.round(x) } };
+}
+const KEYS = ['grinderId', 'grind', 'dose', 'water', 'pour'],
+  WAY = ['soak', 'wait', 'n', 'gap', 'end'];
+export const same = (a, b) => KEYS.every(k => a[k] === b[k]) && WAY.every(k => a.way[k] === b.way[k]);
+// 이 원두로 내린 것, 최신순
+export const drips = (db, id) => (db.drips || []).filter(x => x.setup.beanId === id).sort((a, b) => b.at - a.at);

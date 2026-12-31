@@ -32,6 +32,8 @@ import { put } from './go.js';
 import { maps, shotRow } from './log.js';
 import { pop, bar } from './window.js';
 import { goTo, tops } from './nav.js';
+import { DRIP, bumpDrip, chooseDrip, renderDrip, renderDripPlan, setDrip } from './drip.js';
+import { paintDrip } from './dripgo.js';
 
 const PLACE = { grind: 0, dose: 0, water: 0, yield: 1, piP: 1, piT: 1, ramp: 1, holdP: 1, endP: 1, total: 1 },
   spot = k => (PLACE[k] ? db.setup.recipe : db.setup),
@@ -88,7 +90,7 @@ export function renderPlan() {
   )}${dial('yield', '추출', 'g', 1, 'recipe', [['fit', '원두 기준'], ...(r.id === 'fit' || by(db.recipes, r.id) ? [] : [[r.id || '', r.name || '지금 설정']]), ...names(db.recipes)], r.id || '')}</div>
   <div class="cr" id="course"></div>
   <footer><div id="word"></div><button type="button" class="btn main go" data-act="go">추출 시작</button></footer></div>
-  <details id="more"${openMore ? ' open' : ''}><summary>압력 곡선 바꾸기</summary><p class="std"><b>${esc(fit.label)}</b> 기준<button type="button" class="link" data-act="why">기준값과 이유</button></p><div class="lines">${stepper('piP', '적시기 압력', 0.5, '바', fit.recipe.piP)}${stepper('piT', '적시기 시간', 1, '초', fit.recipe.piT)}${stepper('ramp', '가압 시간', 1, '초', fit.recipe.ramp)}${stepper('holdP', '유지 압력', 0.5, '바', fit.recipe.holdP)}${stepper('endP', '끝 압력', 0.5, '바', fit.recipe.endP)}${stepper('total', '예상 시간', 1, '초', fit.recipe.total)}
+  <details id="more" class="more"${openMore ? ' open' : ''}><summary>압력 곡선 바꾸기</summary><p class="std"><b>${esc(fit.label)}</b> 기준<button type="button" class="link" data-act="why">기준값과 이유</button></p><div class="lines">${stepper('piP', '적시기 압력', 0.5, '바', fit.recipe.piP)}${stepper('piT', '적시기 시간', 1, '초', fit.recipe.piT)}${stepper('ramp', '가압 시간', 1, '초', fit.recipe.ramp)}${stepper('holdP', '유지 압력', 0.5, '바', fit.recipe.holdP)}${stepper('endP', '끝 압력', 0.5, '바', fit.recipe.endP)}${stepper('total', '예상 시간', 1, '초', fit.recipe.total)}
   <label class="check">추출할 때 기준 샷의 유량 겹쳐 보기<input type="checkbox" id="s-ghost" data-set="ghost"${db.settings.ghost ? ' checked' : ''}></label></div>
   <div class="acts2"><button type="button" class="link" data-act="save-recipe">새 레시피로 저장</button>${by(db.recipes, r.id) && !by(RECIPES, r.id) ? '<button type="button" class="link" data-act="del-recipe">이 레시피 삭제</button>' : ''}</div></details>
   ${
@@ -270,8 +272,11 @@ export const redraw = () => {
   if (S.view === 'plan') renderPlan();
   else if (S.view === 'brew') renderHome();
   else if (S.view === 'go') paint();
+  else if (S.view === 'drip') renderDrip();
+  else if (S.view === 'dripplan') renderDripPlan();
 };
 export function setSetup(key, el) {
+  if (DRIP.includes(S.view)) return setDrip(key, el);
   const su = db.setup;
   if (LIMIT[key]) return setNum(key, el.value);
   if (key === 'ghost') db.settings.ghost = el.checked;
@@ -297,6 +302,10 @@ export function setSetup(key, el) {
 }
 // − + 단추. 누르고 있으면 계속 바뀐다. 적던 칸이 있으면 거기 적힌 값에서 이어 간다
 export const bump = b => {
+  if (DRIP.includes(S.view)) {
+    bumpDrip(b);
+    return paintDrip();
+  }
   const { key, step } = b.dataset,
     i = $('s-' + key),
     v = i && i === document.activeElement ? parseFloat(i.value) : NaN;
@@ -323,6 +332,7 @@ export const keepWeight = () => {
   if (g != null) weighed(g);
 };
 export function choose(id) {
+  if (DRIP.includes(S.view)) return chooseDrip(id);
   const b = by(db.beans, id);
   if (b) delete b.wait;
   undose();

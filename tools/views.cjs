@@ -30,6 +30,22 @@ const day = 864e5,
     d.beans.slice(2).forEach(b => (b.done = true));
     d.shots = d.shots.filter(s => s.setup.beanId !== 'k4');
   },
+  // 핸드드립을 한 번 내려 본 원두. 분쇄도를 그 뒤로 고쳤다
+  dripped = d => {
+    const way = { id: 'three', name: '뜸 + 세 번', soak: 2.5, wait: 40, n: 3, gap: 35, end: 180 },
+      setup = { beanId: 'k1', grinderId: 'domus', grind: 22.5, dose: 20, water: 92, pour: 300, way };
+    d.drip = { setup: { ...setup, grind: 22 }, plans: {} };
+    d.drips = [
+      {
+        id: 'd1',
+        at: Date.now() - day,
+        setup,
+        data: { t: [0, 9, 42, 55, 78, 92, 112, 127, 186], w: [0, 50, 50, 132, 133, 216, 217, 302, 302] },
+        endT: 186,
+        w: 302,
+      },
+    ];
+  },
   priced = d => d.beans.forEach((b, i) => Object.assign(b, { size: 200, price: 18000 + i * 3000 }));
 
 module.exports = {
@@ -77,6 +93,19 @@ module.exports = {
   hand5: ['#go', ...HAND],
   ready: ['#go', none, '[data-act=sim]'],
   run: ['#go', none, '[data-act=sim]', 15],
+  drip: ['#drip'],
+  dripdone: ['#drip', dripped],
+  dripone: ['#drip', d => Object.assign(d, { beans: d.beans.slice(0, 1) })],
+  dripnone: ['#drip', none],
+  dripplan: ['#dripplan'],
+  dripmore: ['#dripplan', '#d-more>summary'],
+  dripset: ['#dripplan', dripped],
+  dripgo: ['#dripgo'],
+  driphand1: ['#dripgo', '[data-act=drip-alone]'],
+  driphand2: ['#dripgo', '[data-act=drip-alone]', '[data-act=drip-next]'],
+  driphand3: ['#dripgo', '[data-act=drip-alone]', '[data-act=drip-next]', '[data-act=drip-next]'],
+  dripblind: ['#dripgo', '[data-act=drip-alone]', '[data-act=drip-next]', '[data-act=drip-next]', '[data-act=drip-start]', 3],
+  driprun: ['#dripgo', '[data-act=drip-sim]', 5],
   log: ['#log'],
   logbean: ['#log', '[data-act=f-log] >> nth=1'],
   logpicknone: ['#log', '[data-act=pick]'],

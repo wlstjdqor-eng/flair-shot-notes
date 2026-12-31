@@ -11,8 +11,8 @@ module.exports = async () => {
       const q = await b.newPage({ viewport: { width: w, height: h }, colorScheme: d });
       q.on('pageerror', e => errs.push(e.stack));
       await q.goto(url);
-      for (const v of ['brew', 'log', 'coach', 'gear', 'plan', 'go']) {
-        if (v === 'plan' || v === 'go')
+      for (const v of ['brew', 'log', 'coach', 'gear', 'drip', 'dripplan', 'dripgo', 'plan', 'go']) {
+        if (/^(plan|go|drip.*)$/.test(v))
           await q.evaluate(v => {
             location.hash = '#' + v;
           }, v);

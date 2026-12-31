@@ -12,7 +12,7 @@ import { plain } from './stamp.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 // 오래 걸리는 것부터 시작해야 전체가 빨리 끝난다
-const SLOW = ['upgrade', 'device', 'purge', 'flow', 'coach', 'random', 'ink', 'rules', 'cups', 'beans', 'manage', 'bag'];
+const SLOW = ['upgrade', 'device', 'purge', 'flow', 'coach', 'random', 'ink', 'rules', 'cups', 'beans', 'manage', 'bag', 'drip'];
 const ALL = readdirSync(join(root, 'test/ui'))
   .map(f => f.replace('.cjs', ''))
   .filter(f => f !== 'common')
@@ -45,7 +45,8 @@ const AREAS = [
   [/^app\.css$/, ['layout', 'rules', 'resume', 'keys']],
   [/^js\/ui\/(brew|beaninfo)\.js$|^js\/(art|shapes|fresh|cost)\.js$/, ['flow', 'layout', 'beans', 'manage']],
   [/^js\/ui\/plan\.js$|^js\/(plan|fit)\.js$/, ['flow', 'layout', 'manage', 'hand', 'coach', 'rules']],
-  [/^js\/ui\/(session|go)\.js$|^js\/(ble|follow|record|beat|zero|road)\.js$/, ['device', 'purge', 'cups', 'hand', 'flow', 'bag']],
+  [/^js\/ui\/(session|go)\.js$|^js\/(ble|follow|record|beat|zero|road)\.js$/, ['device', 'purge', 'cups', 'hand', 'flow', 'bag', 'drip']],
+  [/^js\/ui\/drip(go)?\.js$|^js\/(drip|pot|pours)\.js$/, ['drip', 'layout', 'rules']],
   [/^js\/trace\.js$|^js\/pour\.js$/, ['device', 'bag']],
   [/^js\/ui\/log\.js$/, ['flow', 'layout', 'manage', 'resume', 'rules']],
   [/^js\/ui\/(shot|taste)\.js$|^js\/(taste|read|chart)\.js$/, ['flow', 'layout', 'manage', 'resume', 'coach', 'rules']],

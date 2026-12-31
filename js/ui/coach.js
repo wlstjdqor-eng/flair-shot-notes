@@ -17,7 +17,7 @@ import { renderBar } from './shot.js';
 import { pop } from './window.js';
 import { offerBean, offerKit } from './beans.js';
 import { canTalk, mic, stopMic } from './mic.js';
-import { quiet, route, goTo, tops } from './nav.js';
+import { quiet, route, goTo, tops, home } from './nav.js';
 
 S.talkId = db.settings.talk || null;
 S.draft = db.settings.ask || '';
@@ -189,11 +189,11 @@ export const waitingTab = v => {
 export async function receive() {
   const b = readBean(location.hash);
   if (b !== null) {
-    quiet('#brew');
+    quiet(home());
     setTimeout(() =>
       !b
         ? toast('원두 정보를 읽지 못했어요. 주소를 처음부터 끝까지 복사해 주세요.')
-        : rec.mode !== 'idle'
+        : rec.mode !== 'idle' || S.dripping
           ? toast('추출이 끝난 뒤에 다시 열어 주세요.')
           : offerBean(b),
     );
@@ -205,7 +205,7 @@ export async function receive() {
     setTimeout(() =>
       !g
         ? toast('도구 정보를 읽지 못했어요. 주소를 처음부터 끝까지 복사해 주세요.')
-        : rec.mode !== 'idle'
+        : rec.mode !== 'idle' || S.dripping
           ? toast('추출이 끝난 뒤에 다시 열어 주세요.')
           : offerKit(g),
     );

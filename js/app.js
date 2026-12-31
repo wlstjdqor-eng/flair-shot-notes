@@ -9,6 +9,8 @@ import './ui/beaninfo.js';
 import './ui/brew.js';
 import './ui/plan.js';
 import './ui/go.js';
+import './ui/drip.js';
+import './ui/dripgo.js';
 import './ui/log.js';
 import './ui/taste.js';
 import './ui/shot.js';

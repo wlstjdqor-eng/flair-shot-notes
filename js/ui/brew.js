@@ -11,10 +11,19 @@ import { cost, won } from '../cost.js';
 import { esc, $, by, real, dayName, clock, latest, planOf, n1, sees, dots, grinderOf } from './base.js';
 import { gear, flow, zero, following } from './session.js';
 import { stock, rated, grouped, art, arts, beanShots, drawn, life } from './beaninfo.js';
+import { S } from './state.js';
 import { put } from './go.js';
 import { feedback } from './log.js';
 import { said } from './shot.js';
 
+// 추출 탭의 두 갈래
+export const tabs = on =>
+  `<h1 class="ways">${[
+    ['brew', '에스프레소'],
+    ['drip', '핸드드립'],
+  ]
+    .map(([v, t]) => `<a href="#${v}"${v === on ? ' aria-current="page"' : ''}>${t}</a>`)
+    .join('')}</h1>`;
 let shelfAt = ['', 0]; // 옆으로 넘겨 보던 자리
 // 당장 마실 원두를 포스터처럼 나란히 건다. 쓰던 원두가 맨 앞, 아직 오는 중인 원두가 맨 뒤
 // 이전 추출에서 하던 일. 평가하다 만 것, 총점, 받던 분석, 다 했으면 그 샷의 피드백으로 바로 이어진다
@@ -50,7 +59,7 @@ export function renderHome() {
   if (was && shelfAt[0] === key) shelfAt[1] = was.scrollLeft;
   else shelfAt = [key, 0];
   $('view-brew').innerHTML =
-    `<div class="now"><header class="hh"><h1>${n ? '원두 선택' : '원두부터 추가해 주세요'}</h1><div class="lamps" id="lamps"></div>${n ? '<button class="btn" data-act="add-bean">+ 새 원두</button>' : ''}</header>
+    `<div class="now"><header class="hh">${tabs('brew')}<div class="lamps"></div>${n ? '<button class="btn" data-act="add-bean">+ 새 원두</button>' : ''}</header>
   ${ask ? lastRow(s) : ''}
   ${n ? `<div class="shelf n${Math.min(n, 5)}">${list.map(b => poster(b, b === cur, n === 1)).join('')}</div>` : '<div class="acts"><button class="btn main" data-act="add-bean">+ 새 원두</button><a class="btn" href="#plan">원두 없이 내리기</a></div>'}</div>${gone.length ? `<section class="past"><h2>다 마신 원두</h2><ul>${gone.map(past).join('')}</ul></section>` : ''}`;
   if (n) document.querySelector('.shelf').scrollLeft = shelfAt[1];
@@ -76,17 +85,17 @@ function past(b) {
 // 이름 끝의 가공 방식은 다음 줄에 옅게 적는다
 const PROCESS =
   /^(.*?\S)\s+((?:(?:더블|풀리|화이트|옐로우?|레드|블랙|카보닉|이스트)\s+)?(?:내추럴|네추럴|워시드|허니|무산소(?:\s?발효)?|애너로빅|아나에어로빅|매서레이션|펄프드\s?내추럴|웻\s?헐드|디카페인|natural|washed|honey|anaerobic))$/i;
-const named = b => {
+export const named = b => {
   const m = PROCESS.exec(b.name);
   return m ? `${esc(m[1])} <i>${esc(m[2])}</i>` : esc(b.name);
 };
 // 맨 위의 띠: 향마다 색 하나, 그 아래 당겨 찍은 사진 한 칸. 코치 창에는 사진 파일이 없어 색만 남는다
-const hues = b => {
+export const hues = b => {
   const l = bands(b),
     n = l.length;
   return ` style="--hue:linear-gradient(90deg,${l.map((o, i) => `${o.color} ${(i / n) * 100}% ${((i + 1) / n) * 100}%`).join()})"`;
 };
-const band = b => `<div class="bd">${embedded() ? '' : `<canvas data-art="${esc(b.id)}" data-band aria-hidden="true"></canvas>`}</div>`;
+export const band = b => `<div class="bd">${embedded() ? '' : `<canvas data-art="${esc(b.id)}" data-band aria-hidden="true"></canvas>`}</div>`;
 // 원두 하나. 곡선은 마지막에 내린 샷의 압력이고, 압력을 잰 샷이 없으면 내릴 곡선이다. 어디를 눌러도 그 원두를 내리는 법으로 간다. solo: 하나뿐일 때는 옆으로 넓게
 function poster(b, cur, solo) {
   const to =
@@ -113,9 +122,10 @@ function poster(b, cur, solo) {
 export const NAME = { scale: '저울', em: '압력계' },
   weak = r => gear.live(r) && gear[r].battery > 0 && gear[r].battery <= 15;
 export function lamps() {
-  const el = $('lamps');
+  const el = $('view-' + S.view).querySelector('.lamps'),
+    all = S.view === 'drip' ? ['scale'] : ['scale', 'em']; // 핸드드립에는 압력계가 없다
   if (!el) return;
-  const off = ['scale', 'em'].filter(r => gear[r].status === 'off'),
+  const off = all.filter(r => gear[r].status === 'off'),
     w = following() ? flow.load : gear.live('scale') ? zero.w : 0;
   const lamp = r =>
     off.includes(r)
@@ -123,6 +133,6 @@ export function lamps() {
       : `<span class="${gear[r].status}${weak(r) ? ' weak' : ''}">${NAME[r]}${gear[r].status === 'retry' ? ' 찾는 중' : weak(r) ? ` 배터리 ${gear[r].battery}%` : r === 'scale' && Math.abs(w) >= 1 ? ` ${w.toFixed(1)}g` : ''}</span>`;
   put(
     el,
-    lamp('scale') + lamp('em') + (off.length ? `<button class="btn" data-act="connect">${off.length > 1 ? '기기' : NAME[off[0]]} 연결</button>` : ''),
+    all.map(lamp).join('') + (off.length ? `<button class="btn" data-act="connect">${off.length > 1 ? '기기' : NAME[off[0]]} 연결</button>` : ''),
   );
 }

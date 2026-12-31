@@ -38,6 +38,7 @@ module.exports = async () => {
   await pic('fix');
   await p.click('#dlg [type=submit]');
   is('고친 뒤', await saved('d.shots[0].setup.paper'), false);
+  await closed(p);
   // 주소로 등록
   const L = [
       { kind: 'basket', name: '플레어58 기본 18g', spec: '지름 58mm', like: 'flat' },
