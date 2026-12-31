@@ -3,7 +3,7 @@ import { db } from '../store.js';
 import { spark } from '../chart.js';
 import { dripWord, feelOf, noteWords, sameTaste } from '../taste.js';
 import { lose } from '../fresh.js';
-import { allDrips, clockOf, drips, endOf, flowed, pickBean, ratioOf, same, stagesOf, usedOf } from '../drip.js';
+import { allDrips, clockOf, drips, endOf, flowed, grainOf, grains, pickBean, ratioOf, same, stagesOf, usedOf } from '../drip.js';
 import { bare, drainOf, learnDrips, nextCup, undone } from '../next.js';
 import { draw, small } from '../pours.js';
 import { S } from './state.js';
@@ -35,7 +35,7 @@ const row = (s, grinders) => {
   const pick = S.picked,
     T = s.taste || {},
     memo = (T.memo || '').trim();
-  return `<li><a href="#dripshot/${esc(s.id)}" data-id="${esc(s.id)}"${pick ? ` role="checkbox" aria-checked="${pick.has(s.id)}"` : ''}>${pick ? '<i class="tick"></i>' : ''}${seen(s) ? spark(small(s.data.t, s.data.w), s.endT ?? s.data.t.at(-1), 'pour') : '<svg viewBox="0 0 140 56" aria-hidden="true"></svg>'}<div class="what"><b>분쇄도 ${esc(s.setup.grind)}</b>${iceTag(s)}<span class="num">${esc(dots([clock(s.at), timeOf(s), s.w != null && `${Math.round(s.w)}g`]))}</span>${grinders ? `<span>${esc(grinderOf(s.setup.grinderId).name)}</span>` : ''}</div><div class="sum"><p>${esc(tasteSum(s))}</p>${memo ? `<p class="memo">${esc(memo)}</p>` : ''}<p class="memo">${esc(dots([`원두 ${n1(usedOf(s))}g`, `1:${ratio(s)}`, `${s.setup.water}℃`]))}</p>${tip(s)}</div><div class="score" aria-label="총점">${T.overall ?? '–'}</div></a></li>`;
+  return `<li><a href="#dripshot/${esc(s.id)}" data-id="${esc(s.id)}"${pick ? ` role="checkbox" aria-checked="${pick.has(s.id)}"` : ''}>${pick ? '<i class="tick"></i>' : ''}${seen(s) ? spark(small(s.data.t, s.data.w), s.endT ?? s.data.t.at(-1), 'pour') : '<svg viewBox="0 0 140 56" aria-hidden="true"></svg>'}<div class="what"><b>분쇄도 ${esc(s.setup.grind)}</b>${iceTag(s)}<span class="num">${esc(dots([clock(s.at), timeOf(s), s.w != null && `${Math.round(s.w)}g`]))}</span>${grinders || s.um ? `<span>${esc(dots([grinders && grinderOf(s.setup.grinderId).name, s.um && `${s.um}μm`]))}</span>` : ''}</div><div class="sum"><p>${esc(tasteSum(s))}</p>${memo ? `<p class="memo">${esc(memo)}</p>` : ''}<p class="memo">${esc(dots([`원두 ${n1(usedOf(s))}g`, `1:${ratio(s)}`, `${s.setup.water}℃`]))}</p>${tip(s)}</div><div class="score" aria-label="총점">${T.overall ?? '–'}</div></a></li>`;
 };
 export function renderDripLog() {
   const pool = allDrips(db),
@@ -109,7 +109,7 @@ export function renderDripShot() {
     <dl class="facts">${fact('시간', timeOf(s) || '–')}${s.w == null ? '' : fact('물', Math.round(s.w), `g · 1:${ratio(s)}`)}${fact('원두', n1(usedOf(s)), 'g')}${fact('분쇄도', su.grind, ' ' + grinderOf(su.grinderId).name)}${fact('온도', su.water, '℃')}<button class="link fix" data-act="drip-fix">고치기</button></dl>
     ${seen(s) ? '' : '<p class="mute">저울 없이 시간만 적은 기록이에요.</p>'}
     <div class="pours"><svg id="ds-plot" role="img" aria-label="부은 물 그래프"></svg></div>
-    <footer>${ps.length ? `<dl class="facts">${ps.map((p, k) => fact(k ? clockOf(p.at) : '뜸', Math.round(p.to), 'g')).join('')}${drainOf(s) == null ? '' : fact('다 부은 뒤', drainOf(s), '초')}</dl>` : `<p class="mute">${esc(su.way.name)}</p>`}</footer></div>
+    <footer>${ps.length ? `<dl class="facts">${ps.map((p, k) => fact(k ? clockOf(p.at) : '뜸', Math.round(p.to), 'g')).join('')}${drainOf(s) == null ? '' : fact('다 부은 뒤', drainOf(s), '초')}</dl>` : `<p class="mute">${esc(su.way.name)}</p>`}${grain(s)}</footer></div>
     <div class="right">${writing(s) ? dripForm(s) : tasteCard(s)}<div class="ask-now" id="t-bar"></div></div>`;
   drawTaste();
   takeMemo(s);
@@ -117,6 +117,33 @@ export function renderDripShot() {
   renderDripBar();
   ['.left', '.right'].forEach((q, i) => (v.querySelector(q).scrollTop = seenAt[i]));
   v.scrollTop = top0;
+}
+// 사진으로 잰 입자 크기. 적은 것이 없으면 적는 길만 둔다
+function grain(s) {
+  if (!s.um) return '<button type="button" class="link" data-act="drip-um">입자 크기 적기</button>';
+  const say = grainOf(db, s).map(x => (x.gap ? `${x.name}보다 ${Math.abs(x.gap)}μm ${x.gap > 0 ? '굵어요' : '고와요'}` : `${x.name}과 거의 같아요`));
+  return `<button type="button" class="um" data-act="drip-um" aria-label="입자 크기 고치기"><small>입자 크기</small><b>${s.um}<small>μm</small></b>${say.map(x => `<span>${x}</span>`).join('')}</button>`;
+}
+function askGrain() {
+  const s = now(),
+    list = grains(db);
+  pop(
+    'um',
+    `${bar('입자 크기', '사진으로 잰 평균 크기예요. 늘 같은 곳에서 잰 값이어야 견줄 수 있어요.')}<label>평균 크기 (μm)<input id="x-um" type="number" inputmode="decimal" step="any" min="50" max="3000" value="${esc(s.um ?? '')}"></label>${
+      list.length
+        ? `<dl class="grains">${list.map(x => `<div><dt>${esc(grinderOf(x.grinderId).name)} <b>${esc(x.grind)}</b></dt><dd>${x.um}μm</dd></div>`).join('')}</dl>`
+        : ''
+    }${DONE}`,
+  );
+}
+// 비우고 저장하면 지운다
+export function saveGrain() {
+  const s = now(),
+    text = $('x-um').value.trim(),
+    v = Math.round(parseFloat(text));
+  if (!s) return;
+  if (!text) delete s.um;
+  else if (v >= 50 && v <= 3000) s.um = v;
 }
 // 그 원두로 마지막에 내린 잔이라 다음 잔이 여기서 이어지는지
 const fresh = s => {
@@ -227,6 +254,7 @@ export const dripLogActs = {
     dropDrips(new Set([id]));
   },
   'drip-fix': fixDrip,
+  'drip-um': askGrain,
   // 그 원두가 남아 있으면 그 원두로, 없으면 지금 원두에 값만 옮긴다
   'drip-again': () => {
     const s = now(),

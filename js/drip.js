@@ -140,6 +140,29 @@ export const flowed = s =>
           k = s.data.t.findLastIndex((t, j) => t <= next && s.data.w[j] != null);
         return { at, to: next === Infinity ? s.w : k < 0 ? 0 : s.data.w[k] };
       });
+// 사진으로 잰 입자의 평균 크기(um, μm). 같은 원두로 먼저 내린 잔과, 가장 맛있던 잔에 견준다. gap: 0이면 거의 같다(재는 방법의 오차라 3%까지는 같은 것으로 본다)
+export function grainOf(db, s) {
+  if (!s.um) return [];
+  const l = drips(db, s.setup.beanId, s.setup.ice).filter(x => x !== s && x.um),
+    last = l.find(x => x.at < s.at),
+    best = l.filter(x => x.taste && x.taste.overall >= 4).sort((a, b) => b.taste.overall - a.taste.overall || b.at - a.at)[0],
+    gap = x => (Math.abs(s.um - x.um) <= x.um * 0.03 ? 0 : s.um - x.um);
+  if (last && last === best) return [{ name: '맛있던 지난 잔', s: last, gap: gap(last) }];
+  return [last && { name: '지난 잔', s: last, gap: gap(last) }, best && { name: '맛있던 잔', s: best, gap: gap(best) }].filter(Boolean);
+}
+// 지금까지 잰 것을 그라인더와 눈금마다 모아 고운 것부터. 다른 그라인더에서 비슷한 눈금을 찾을 때 본다
+export function grains(db) {
+  const m = new Map();
+  for (const { um, setup } of db.drips || []) {
+    if (!um) continue;
+    const k = setup.grinderId + '|' + setup.grind,
+      o = m.get(k) || { grinderId: setup.grinderId, grind: setup.grind, sum: 0, n: 0 };
+    o.sum += um;
+    o.n++;
+    m.set(k, o);
+  }
+  return [...m.values()].map(({ sum, n, ...o }) => ({ ...o, n, um: Math.round(sum / n) })).sort((a, b) => a.um - b.um);
+}
 // 첫 버전은 도무스, 20g에 300g쯤, 세 번을, 그다음은 코만단테 24~28을 시작값으로 두었다. 한 번도 내리지 않고 손대지 않은 것만 새 시작값으로 바꾼다
 export function freshStart(x) {
   const d = x.drip;

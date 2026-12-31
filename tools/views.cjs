@@ -102,6 +102,11 @@ const day = 864e5,
     s.data.t[s.data.t.length - 1] += 22;
     d.drip = { setup: JSON.parse(JSON.stringify(s.setup)), plans: {} };
   },
+  // 입자 크기를 재어 적었다
+  grained = d => {
+    drank(d);
+    [752, 798, 690, 741].forEach((um, i) => (d.drips[i].um = um));
+  },
   priced = d => d.beans.forEach((b, i) => Object.assign(b, { size: 200, price: 18000 + i * 3000 }));
 
 module.exports = {
@@ -172,6 +177,8 @@ module.exports = {
   dripnext: ['#dripshot/d1', lateCup],
   dripplannext: ['#dripplan', lateCup],
   driplognext: ['#driplog', lateCup],
+  dripum: ['#dripshot/d1', grained],
+  dripumask: ['#dripshot/d1', grained, '[data-act=drip-um]'],
   dripscents: ['#dripshot/d1', drank, '[data-act=scents]'],
   dripshotice: ['#dripshot/d3', drank],
   dripshotblind: ['#dripshot/d5', drank],

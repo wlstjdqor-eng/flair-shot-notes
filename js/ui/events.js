@@ -45,7 +45,7 @@ import { finishBean, leaveBean, priced, billed, typedWon, grams, offered, newBag
 import { shotOfAdvice, PLAN, busy, send, renderCoach, waitingTab, talkOn } from './coach.js';
 import { toggleMic } from './mic.js';
 import { dripActs } from './dripgo.js';
-import { dripLogActs, dropDrips, renderDripLog, saveDripFix } from './driplog.js';
+import { dripLogActs, dropDrips, renderDripLog, saveDripFix, saveGrain } from './driplog.js';
 import { likeLast, takeNext, likeStart, setIce } from './drip.js';
 import { renderGear, knownText, connect, onScale, LEAST, copy, report, bring, saveFile } from './gear.js';
 import { quiet, route, goTo, home, cameFrom, tops } from './nav.js';
@@ -104,6 +104,7 @@ $('dlg-form').addEventListener('submit', e => {
     return $('dlg').close();
   } else if (f.kind === 'fix') saveFix();
   else if (f.kind === 'fixdrip') saveDripFix();
+  else if (f.kind === 'um') saveGrain();
   else if (f.kind === 'cup-name') {
     const x = by(kit().cups, f.id),
       name = $('cn').value.trim();

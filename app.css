@@ -513,6 +513,16 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:18px;heigh
 
 /* 샷 상세 */
 #view-dripshot .pours{flex:1 0 300px;padding:8px 0}
+.um{border:0;background:none;color:var(--ink);padding:0;margin-left:auto;text-align:right;font:inherit;cursor:pointer;min-height:44px}
+.um>*{display:block}
+.um small{font-size:14px;font-weight:400;letter-spacing:0;color:var(--mute)}
+.um b{font-size:28px;font-weight:300;line-height:1.2;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.um span{font-size:14px;line-height:1.45;color:var(--mute)}
+.grains{margin:20px 0 0;max-height:34vh;overflow-y:auto;overscroll-behavior:contain}
+.grains div{display:flex;justify-content:space-between;gap:16px;padding:9px 0;border-top:1px solid var(--line);font-size:15px}
+.grains dt{color:var(--mute)}
+.grains dt b{color:var(--ink);font-weight:500;margin-left:4px}
+.grains dd{margin:0;font-variant-numeric:tabular-nums}
 #view-dripshot footer{display:flex;flex-wrap:wrap;gap:16px 36px;align-items:center;justify-content:space-between}
 :is(#view-shot,#view-dripshot){padding:0;display:grid;grid-template-columns:minmax(0,1fr) 400px;overflow:hidden}
 .left{padding:26px 32px 24px 24px;display:flex;flex-direction:column;gap:14px;overflow-y:auto;height:100%}

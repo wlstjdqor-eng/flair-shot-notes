@@ -160,7 +160,7 @@ export function away() {
   toast(
     '적던 창을 닫았어요.',
     () => {
-      if ($('dlg').open || (['fix', 'fixdrip', 'scents', 'cup'].includes(kind) && openCup() !== at)) return;
+      if ($('dlg').open || (['fix', 'fixdrip', 'um', 'scents', 'cup'].includes(kind) && openCup() !== at)) return;
       f.replaceChildren(...parts);
       for (const k of Object.keys(f.dataset)) delete f.dataset[k];
       Object.assign(f.dataset, was);

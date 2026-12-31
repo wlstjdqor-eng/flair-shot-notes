@@ -362,6 +362,26 @@ module.exports = async () => {
     await p.evaluate(() => (location.hash = '#driplog'));
     await show(p, 'driplog');
     is('목록의 제안', (await p.textContent('#view-driplog .fb >> nth=0')).includes('물을 2℃ 낮게'), true);
+    // 입자 크기: 적고, 견주고, 지운다
+    const grain = async (id, v) => {
+      await p.evaluate(id => (location.hash = '#dripshot/' + id), id);
+      await show(p, 'dripshot');
+      await p.waitForFunction(id => document.getElementById('view-dripshot').dataset.id === id, id);
+      await p.tap('[data-act=drip-um]');
+      await p.fill('#x-um', v);
+      await p.tap('#dlg [type=submit]');
+      await p.waitForFunction(() => !document.getElementById('dlg').open);
+      return db(p, `d.drips.find(x=>x.id==="${id}").um??null`);
+    };
+    is('크기 적기', [await grain('d2', '798.4'), await grain('d1', '752.32')], [798, 752]);
+    is('견주기', await p.locator('#view-dripshot .um span').allTextContents(), ['맛있던 지난 잔보다 46μm 고와요']);
+    await p.tap('[data-act=drip-um]');
+    is('눈금마다 모은 것', await p.locator('.grains dd').allTextContents(), ['752μm', '798μm']);
+    await p.fill('#x-um', '9');
+    await p.evaluate(() => document.getElementById('dlg').querySelector('[data-act=close]').click());
+    await p.waitForFunction(() => !document.getElementById('dlg').open);
+    is('닫으면 그대로', await db(p, 'd.drips.find(x=>x.id==="d1").um'), 752);
+    is('비우면 지운다', [await grain('d1', ''), await p.isVisible('#view-dripshot .link[data-act=drip-um]')], [null, true]);
     // 에스프레소 평가와 칸이 섞이지 않는다
     await p.evaluate(() => (location.hash = '#shot/' + JSON.parse(localStorage['flair-shot-notes-1']).shots[0].id));
     await show(p, 'shot');

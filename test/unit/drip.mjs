@@ -8,6 +8,8 @@ import {
   endOf,
   flowed,
   freshStart,
+  grainOf,
+  grains,
   lineOf,
   pickBean,
   planFor,
@@ -257,6 +259,36 @@ ok('배운 것은 다음 잔에 저절로 들어가고, 고치면 따라 바뀌�
   db.drip = { setup: { ...s.setup, beanId: 'z' }, plans: { a: { ...s.setup } } }; // 다른 원두를 고른 동안에도
   nx.learnDrips(db);
   assert.equal(db.drip.plans.a.water, 94);
+});
+
+ok('입자 크기를 지난 잔과 맛있던 잔에 견주고, 눈금마다 모은다', () => {
+  const at = (id, ago, um, T, su) => ({ ...poured(id, ago, 50, T, su), um }),
+    db = box(
+      at('a', 0, 752),
+      at('b', 1, 760, { overall: 2 }),
+      at('c', 2, 700, ok4, { grind: 25 }),
+      at('d', 3, 710, null, { grind: 25 }),
+      at('e', 4, 720, null, { grinderId: 'domus', grind: 23 }),
+      poured('f', 5, 50),
+    );
+  assert.deepEqual(
+    grainOf(db, db.drips[0]).map(x => [x.name, x.s.id, x.gap]),
+    [
+      ['지난 잔', 'b', 0], // 8μm는 다른 것이 아니다
+      ['맛있던 잔', 'c', 52],
+    ],
+  );
+  assert.deepEqual(grainOf(db, db.drips[5]), []);
+  assert.deepEqual(
+    grains(db)
+      .map(x => [x.grinderId, x.grind, x.um, x.n])
+      .slice(0, 2),
+    [
+      ['c40', 25, 705, 2],
+      ['domus', 23, 720, 1],
+    ],
+  );
+  assert.deepEqual(grains({}), []);
 });
 
 // 저울 위의 일을 0.1초마다 흉내 낸다. steps: ['put', g] 올리기, ['off'] 다 내리기, ['pour', g, g/초], ['tip', g] 커피 털어 넣기, ['wait', 초]
