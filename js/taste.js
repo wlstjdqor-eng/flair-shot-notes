@@ -1,7 +1,7 @@
 // 맛을 어떻게 적는지. 화면을 모르는 순수한 계산.
 // 어떤 향이 있는지는 원두가 정하고, 그 향이 얼마나 나오는지는 추출이 정한다. 그래서 향은 원두마다 다른 목록에서 세기로 적고,
 // 신맛, 단맛, 쓴맛은 서로 반대가 아니라 함께 나기도 하므로 저마다 한 줄씩 세기를 찍는다(SCA 묘사 평가 양식도 따로 잰다).
-// taste: overall 1~5 · sour, sweet, bitter 0(없음)~3(셈) · body -2(묽다)~2(진하다) · notes 느낀 향, lv {향: 1~3} · feel 마신 뒤의 느낌 · spurt 물총 · memo. aroma 1~5는 예전 기록에만 있다
+// taste: overall 1~5 · sour, sweet, bitter 0(없음)~3(셈) · body -2(묽다)~2(진하다) · notes 느낀 향, lv {향: 1~3} · feel 마신 뒤의 느낌 · spurt 물총 · memo. 핸드드립은 물총 대신 dry 떫은맛 0~2. aroma 1~5는 예전 기록에만 있다
 // balance -2(시다)~2(쓰다)도 예전 기록에만 있다. 고쳐 쓰지 않고, 읽을 때 tones가 신맛과 쓴맛으로 나눈다
 import { guessOrigin } from './beans.js';
 
@@ -19,6 +19,14 @@ export const TONES = [
   ['bitter', '쓴맛', MUCH, 0],
   ['body', '농도', BODY, -2],
 ];
+/* 핸드드립. 산미가 장점일 때가 많아 신맛은 셋째 칸까지가 기분 좋은 정도이고, 너무 우러났는지 보는 떫은맛(dry 0~2)을 더한다. 물총은 없다 */
+export const DRIP_TONES = [
+  ['sour', '신맛', ['거의 없음', '은은함', '또렷함', '너무 강함'], 0],
+  ...TONES.slice(1, 3),
+  ['dry', '떫은맛', ['없음', '조금', '많음'], 0],
+  TONES[3],
+];
+export const DRIP_FEELS = ['깔끔함', '긴 여운', '탁함'];
 // 예전에는 느낌으로 적었고 지금은 줄에 찍는 것
 const MOVED = ['단맛', '산뜻한 산미', '시면서 씀'];
 export const feelOf = T => ((T && T.feel) || []).filter(x => !MOVED.includes(x));
@@ -35,6 +43,7 @@ export function tones(T) {
     body: bucket(t.body),
   };
 }
+export const dripTones = T => ({ ...tones(T), dry: (T && T.dry) ?? null });
 // 한 줄에 찍는다. 예전 기록이면 이때 새 모양으로 옮긴다
 export function setTone(T, k, v) {
   if (k !== 'body') {
@@ -69,6 +78,22 @@ export function balWord(T) {
     [
       ...(clash(T) ? ['시면서 씀'] : [t.sour >= 2 && `신맛 ${MUCH[t.sour]}`, t.bitter >= 2 && `쓴맛 ${MUCH[t.bitter]}`]),
       ['단맛 거의 없음', '', '또렷한 단맛', '가득한 단맛'][t.sweet],
+    ]
+      .filter(Boolean)
+      .join(' · ') || '고른 맛'
+  );
+}
+// 핸드드립에서 눈에 띄는 것만 한마디로
+export function dripWord(T) {
+  const t = dripTones(T);
+  if (Object.values(t).every(v => v == null)) return '';
+  return (
+    [
+      ['', '', '또렷한 신맛', '신맛 너무 강함'][t.sour],
+      ['단맛 거의 없음', '', '또렷한 단맛', '가득한 단맛'][t.sweet],
+      t.bitter >= 2 && `쓴맛 ${MUCH[t.bitter]}`,
+      ['', '조금 떫음', '많이 떫음'][t.dry],
+      t.body && bodyWord(T),
     ]
       .filter(Boolean)
       .join(' · ') || '고른 맛'
@@ -112,7 +137,7 @@ export const feels = (s, ...names) => !!(s && s.taste && names.some(n => (s.tast
 // 두 평가가 같은지. 켰다가 다시 끈 것은 적지 않은 것과 같다. 아무것도 적지 않은 평가면 blank
 const plain = (T = {}) =>
   JSON.stringify([
-    ...['overall', 'body', 'aroma', 'spurt'].map(k => T[k] ?? null),
+    ...['overall', 'body', 'aroma', 'spurt', 'dry'].map(k => T[k] ?? null),
     ...Object.values(tones(T)),
     (T.notes || []).map(n => [n, (T.lv || {})[n] || 0]).sort(),
     feelOf(T).sort(),

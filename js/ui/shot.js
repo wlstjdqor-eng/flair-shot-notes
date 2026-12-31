@@ -12,7 +12,7 @@ import { beanOpts } from './beaninfo.js';
 import { keepWeight } from './plan.js';
 import { put } from './go.js';
 import { isRef, advised, tags, logList, relearn, refKey } from './log.js';
-import { penned, drawTaste, tasted, pen, writing, tasteCard } from './taste.js';
+import { penned, drawTaste, writing, tasteCard, seg, overall, memoBox, takeMemo } from './taste.js';
 import { pop, bar, DONE } from './window.js';
 import { goTo, cameFrom } from './nav.js';
 
@@ -66,8 +66,7 @@ export function renderShot() {
   const seen = v.dataset.id === s.id ? ['.left', '.right'].map(q => (v.querySelector(q) || {}).scrollTop || 0) : [0, 0],
     top0 = v.dataset.id === s.id ? v.scrollTop : 0;
   v.dataset.id = s.id;
-  const seg = (key, names, base, big) =>
-    `<div class="seg${big ? ' big' : ''}">${names.map((n, i) => `<button type="button" data-taste="${key}" data-v="${i + base}" aria-pressed="${T[key] === i + base}">${n}</button>`).join('')}</div>`;
+  $('view-dripshot').replaceChildren(); // 같은 이름의 칸을 쓴다
   v.innerHTML = `<div class="left">
     <div class="top"><a class="back" href="#${cameFrom}" aria-label="${{ plan: '내리는 법으로', coach: '코치로', brew: '원두 고르기로' }[cameFrom] || '기록으로'}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a><div class="name"><h2>${esc(beanName(s.setup.beanId))}</h2><p class="mute">${when(s.at)}${tags(s)}</p></div>${at0 < 0 ? '' : jump(row[at0 - 1], '더 최근 샷', 'M5 15l7-7 7 7') + jump(row[at0 + 1], '더 이전 샷', 'M5 9l7 7 7-7')}<button class="back" data-act="del-shot" aria-label="샷 삭제"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.500 7h15M9.500 7V4.500h5V7M6.500 7l.8 12.500h9.400L17.500 7M10.200 11v5M13.800 11v5"/></svg></button></div>
     <dl class="facts">${fact('시간', n1(s.endT), '초')}${fact('추출량', n1(s.finalW), 'g' + (a.ratio ? ` · 1:${a.ratio.toFixed(1)}` : ''))}${a.firstDrop != null && a.hasP ? fact('첫 방울', n1(a.firstDrop), '초') : ''}${fact('분쇄도', esc(s.setup.grind), ' ' + esc(grinderOf(s.setup.grinderId).name))}<button class="link fix" data-act="fix-shot">고치기</button></dl>
@@ -84,10 +83,9 @@ export function renderShot() {
     ${s.finalW == null ? '<label>최종 추출량 (g)<input id="manual-w" type="number" inputmode="decimal" step="0.1"></label>' : ''}
     ${
       writing(s)
-        ? `<fieldset><legend>총점${prev && prev.taste && prev.taste.overall != null ? ` <small>지난번 ${prev.taste.overall}점</small>` : ''}</legend>${seg('overall', [1, 2, 3, 4, 5], 1, true)}</fieldset>
-    <fieldset id="t-map"></fieldset><fieldset id="t-notes"></fieldset><fieldset id="t-feel"></fieldset>
-    <fieldset class="row1"><legend>물총</legend>${seg('spurt', SPURT, 0)}${T.memo ? '' : '<button type="button" class="add" data-act="memo">메모</button>'}</fieldset>
-    <textarea id="memo" aria-label="메모" placeholder="메모" rows="1"${T.memo ? '' : ' hidden'}>${esc(T.memo)}</textarea>`
+        ? `${overall(T, prev)}
+    <fieldset class="row1"><legend>물총</legend>${seg(T, 'spurt', SPURT, 0)}${T.memo ? '' : '<button type="button" class="add" data-act="memo">메모</button>'}</fieldset>
+    ${memoBox(T)}`
         : tasteCard(s, old) + flowCard(s)
     }
     ${(s.coach || []).map(n => `<section class="said"><h4>코치</h4>${n.title ? `<b>${esc(advised(n))}</b>` : ''}<p>${esc(n.text)}</p></section>`).join('')}
@@ -106,11 +104,7 @@ export function renderShot() {
   };
   $('deep').addEventListener('toggle', e => (S.openDeep = e.target.open));
   drawTaste();
-  if ($('memo'))
-    $('memo').oninput = e => {
-      pen(s).memo = e.target.value;
-      tasted();
-    };
+  takeMemo(s);
   if ($('manual-w'))
     $('manual-w').onchange = e => {
       const x = parseFloat(e.target.value);

@@ -19,6 +19,7 @@ import {
   valueOf,
   wayOf,
 } from '../../js/drip.js';
+import * as taste from '../../js/taste.js';
 import { lose, supply } from '../../js/fresh.js';
 import { Pot, hand } from '../../js/pot.js';
 import { Follow } from '../../js/follow.js';
@@ -148,6 +149,17 @@ ok('실제로 부은 차례를 읽는다', () => {
     { at: 88, to: 301 },
   ]);
   assert.deepEqual(flowed({ w: null, starts: [0], data: { t: [0], w: [null] } }), []);
+});
+
+ok('핸드드립의 맛: 또렷한 신맛은 좋은 쪽이고, 떫은맛을 따로 적는다', () => {
+  assert.equal(taste.dripWord({}), '');
+  assert.equal(taste.dripWord({ sour: 1, bitter: 1, dry: 0, body: 0 }), '고른 맛');
+  assert.equal(
+    taste.dripWord({ sour: 2, sweet: 0, bitter: 2, dry: 2, body: -1 }),
+    '또렷한 신맛 · 단맛 거의 없음 · 쓴맛 조금 강함 · 많이 떫음 · 살짝 묽음',
+  );
+  assert.ok(!taste.blank({ dry: 0 }) && !taste.sameTaste({ dry: 1 }, { dry: 2 }));
+  assert.equal('dry' in taste.tones({ dry: 1 }), false); // 에스프레소와 코치 창은 모른다
 });
 
 // 저울 위의 일을 0.1초마다 흉내 낸다. steps: ['put', g] 올리기, ['off'] 다 내리기, ['pour', g, g/초], ['tip', g] 커피 털어 넣기, ['wait', 초]

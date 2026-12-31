@@ -10,7 +10,7 @@ import { DRIP, mine, renderDrip, renderDripPlan } from './drip.js';
 import { leave, paintDrip } from './dripgo.js';
 import { relearn, renderLog } from './log.js';
 import { renderDripLog, renderDripShot } from './driplog.js';
-import { writing, leaveTaste } from './taste.js';
+import { writing, leaveTaste, openCup } from './taste.js';
 import { renderShot } from './shot.js';
 import { zoomed } from './window.js';
 import { renderCoach, waitingTab, syncTabs, receive } from './coach.js';
@@ -50,7 +50,7 @@ export const tops = {};
 export function route() {
   stopMic();
   flush();
-  const was = S.view === 'shot' && S.shotId;
+  const was = openCup();
   const [h, id = ''] = location.hash.slice(1).split('/');
   let to = VIEWS.includes(h) ? h : home().slice(1),
     from = null;
@@ -153,12 +153,12 @@ export function route() {
     coach: renderCoach,
     gear: renderGear,
   })[S.view]();
-  if (from && !['shot', 'coach', 'go', 'dripgo'].includes(S.view)) $('view-' + S.view).scrollTop = tops[S.view] || 0;
-  else if (from && S.view === 'shot') $('view-shot').scrollTop = 0;
-  if (S.view === 'shot' && toast.of === S.shotId) hush();
+  if (from && !['shot', 'dripshot', 'coach', 'go', 'dripgo'].includes(S.view)) $('view-' + S.view).scrollTop = tops[S.view] || 0;
+  else if (from && openCup()) $('view-' + S.view).scrollTop = 0;
+  if (openCup() && toast.of === openCup()) hush();
   settle();
   if (from) glide($('view-' + S.view), ...from, 240, 0.25);
-  if (was && (S.view !== 'shot' || S.shotId !== was)) leaveTaste(was);
+  if (was && openCup() !== was) leaveTaste(was);
 }
 // 보고 있는 탭을 다시 누르면 맨 위로
 // 다른 탭에 다녀와 기록을 누르면 보던 샷으로, 추출을 누르면 보던 내리는 법으로 돌아간다. 거기서 한 번 더 누르면 목록이다

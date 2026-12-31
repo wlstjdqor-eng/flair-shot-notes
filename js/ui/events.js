@@ -36,8 +36,8 @@ import { stock, arts } from './beaninfo.js';
 import { keepWeight, redraw, touched, bump, choose, useShot, dropChange, openWhy, useFit, setSetup } from './plan.js';
 import { strip, hand } from './go.js';
 import { relearn, refKey, renderLog, dropShots } from './log.js';
-import { keptAt, keepTaste, noteChip, penned, fitMap, drawTaste, tasted, pen, tapNote, dropTaste, scents } from './taste.js';
-import { setTone, tones } from '../taste.js';
+import { cup, drawCup, keptAt, keepTaste, noteChip, penned, fitMap, drawTaste, tasted, pen, tapNote, dropTaste, scents } from './taste.js';
+import { setTone, dripTones } from '../taste.js';
 import { renderShot, saveFix, fixShot } from './shot.js';
 import { pop, bar, DONE, away } from './window.js';
 import { readAdvice, openAdvice } from './advice.js';
@@ -95,7 +95,7 @@ $('dlg-form').addEventListener('submit', e => {
   } else if (f.kind === 'goods') return takeKit();
   else if (f.kind === 'bag') return saveBag(by(db.beans, f.id), !!f.first);
   else if (f.kind === 'scents') {
-    const s = by(db.shots, S.shotId),
+    const s = cup(),
       n = $('own').value.trim();
     if (s && n && !(penned(s).notes || []).includes(n)) {
       tapNote(pen(s), n);
@@ -398,26 +398,26 @@ export const acts = {
     goTo('#shot/' + s.id);
   },
   'keep-taste': () => {
-    const s = by(db.shots, S.shotId);
+    const s = cup();
     if (!s || !s.draft) return;
     keepTaste(s);
-    renderShot();
-    const r = document.querySelector('.right');
+    drawCup();
+    const r = $('view-' + S.view).querySelector('.right');
     r.scrollTop = 0;
     glide(r.firstElementChild, 0, 8, 260, 0.2);
   },
   'drop-taste': () => {
-    const s = by(db.shots, S.shotId);
+    const s = cup();
     if (!s || !s.draft) return;
     dropTaste(s);
-    renderShot();
-    document.querySelector('.right').scrollTop = 0;
+    drawCup();
+    $('view-' + S.view).querySelector('.right').scrollTop = 0;
   },
   'edit-taste': () => {
-    const s = by(db.shots, S.shotId);
+    const s = cup();
     pen(s);
     persist();
-    renderShot();
+    drawCup();
   },
   ref: () => {
     const s = by(db.shots, S.shotId),
@@ -606,12 +606,12 @@ document.addEventListener('click', e => {
     billed();
     return;
   }
-  const on = by(db.shots, S.shotId);
+  const on = cup();
   if (!on) return;
   const T = pen(on); // 방금 지운 샷일 수 있다
   if (d.tone) {
     const v = +d.v;
-    setTone(T, d.tone, tones(T)[d.tone] === v ? null : v); // 찍은 자리를 다시 누르면 지운다
+    setTone(T, d.tone, dripTones(T)[d.tone] === v ? null : v); // 찍은 자리를 다시 누르면 지운다
     return tasted('map');
   }
   if (d.taste) {

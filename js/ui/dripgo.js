@@ -123,7 +123,7 @@ export const dripActs = {
       if (S.view === 'dripplan') goTo('#dripplan');
     });
   },
-  'drip-end': () => goTo('#dripplan'),
+  'drip-end': () => goTo(me.shot && !me.demo ? '#dripshot/' + me.shot.id : '#dripplan'),
 };
 // 끝났다. 결과를 저장하고 그 자리에서 보여 준다
 function finish() {
@@ -274,7 +274,7 @@ export function paintDrip() {
         : {
             say: me.demo ? '연습이 끝났어요' : '다 내렸어요',
             sub: me.demo ? '' : esc(beanName(me.shot.setup.beanId)),
-            acts: (me.demo ? '' : btn('drip-del', '기록 안 함')) + btn('drip-end', '완료', true),
+            acts: (me.demo ? '' : btn('drip-del', '기록 안 함')) + btn('drip-end', me.demo ? '완료' : '맛 적기', true),
           },
     su = (!idle && me.setup) || mine(),
     { stages, end } = plan(),

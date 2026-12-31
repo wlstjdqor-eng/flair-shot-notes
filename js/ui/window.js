@@ -5,6 +5,7 @@ import { S } from './state.js';
 import { calm, toast, $, settle } from './base.js';
 import { pouring, unpour } from './beans.js';
 import { acts } from './events.js';
+import { openCup } from './taste.js';
 
 // 창은 모두 pop으로 연다. 오른쪽 위의 ✕, 바깥 누르기, 뒤로 밀기, 아래로 밀기, Esc가 모두 똑같이 닫는다. 적던 것이 있으면 다시 열 수 있다
 export const SHUT =
@@ -151,7 +152,7 @@ export function away() {
     was = { ...f.dataset },
     cls = $('dlg').className,
     ed = S.editing,
-    at = S.shotId,
+    at = openCup(),
     byHand = S.typedG,
     parts = [...f.childNodes];
   $('dlg').close();
@@ -159,7 +160,7 @@ export function away() {
   toast(
     '적던 창을 닫았어요.',
     () => {
-      if ($('dlg').open || ((kind === 'fix' || kind === 'scents' || kind === 'cup') && S.shotId !== at)) return;
+      if ($('dlg').open || (['fix', 'fixdrip', 'scents', 'cup'].includes(kind) && openCup() !== at)) return;
       f.replaceChildren(...parts);
       for (const k of Object.keys(f.dataset)) delete f.dataset[k];
       Object.assign(f.dataset, was);

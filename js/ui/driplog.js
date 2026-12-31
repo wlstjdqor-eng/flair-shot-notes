@@ -1,6 +1,7 @@
 // 핸드드립의 기록: 목록 (#driplog)과 하나 (#dripshot). 에스프레소의 log.js, shot.js와 같은 모양이다
 import { db } from '../store.js';
 import { spark } from '../chart.js';
+import { dripWord, feelOf, noteWords, sameTaste } from '../taste.js';
 import { lose } from '../fresh.js';
 import { allDrips, clockOf, endOf, flowed, pickBean, ratioOf, stagesOf, usedOf } from '../drip.js';
 import { draw, small } from '../pours.js';
@@ -9,7 +10,9 @@ import { $, by, beanName, clock, dayName, dots, esc, grinderOf, n1, opts, persis
 import { beanOpts } from './beaninfo.js';
 import { tabs } from './brew.js';
 import { mine } from './drip.js';
+import { put } from './go.js';
 import { forget } from './dripgo.js';
+import { dripForm, drawTaste, takeMemo, tasteCard, writing } from './taste.js';
 import { DONE, bar, pop } from './window.js';
 import { goTo, route, tops } from './nav.js';
 
@@ -17,9 +20,17 @@ const iceTag = s => (s.setup.ice ? '<span class="tag">아이스</span>' : '');
 const timeOf = s => (s.endT == null ? '' : clockOf(s.endT)),
   ratio = s => (s.w == null ? ratioOf(s.setup) : r1(s.w / usedOf(s)));
 const seen = s => s.data.w.some(w => w != null);
+// 맛을 한 줄로
+const tasteSum = s => {
+  const T = s.taste || {};
+  if (s.draft && !sameTaste(s.draft, T)) return '저장하지 않은 평가가 있어요';
+  return dots([dripWord(T), ...feelOf(T), noteWords(T).join(', ')]) || (T.overall == null ? '평가 전' : '');
+};
 const row = (s, grinders) => {
-  const pick = S.picked;
-  return `<li><a href="#dripshot/${esc(s.id)}" data-id="${esc(s.id)}"${pick ? ` role="checkbox" aria-checked="${pick.has(s.id)}"` : ''}>${pick ? '<i class="tick"></i>' : ''}${seen(s) ? spark(small(s.data.t, s.data.w), s.endT ?? s.data.t.at(-1), 'pour') : '<svg viewBox="0 0 140 56" aria-hidden="true"></svg>'}<div class="what"><b>분쇄도 ${esc(s.setup.grind)}</b>${iceTag(s)}<span class="num">${esc(dots([clock(s.at), grinders && grinderOf(s.setup.grinderId).name]))}</span></div><div class="sum"><p>${esc(dots([`원두 ${n1(usedOf(s))}g`, s.w != null && `물 ${Math.round(s.w)}g`, `1:${ratio(s)}`]))}</p><p class="memo">${esc(dots([`${s.setup.water}℃`, s.setup.way.name]))}</p></div><div class="score" aria-label="내려온 시간">${timeOf(s) || '–'}</div></a></li>`;
+  const pick = S.picked,
+    T = s.taste || {},
+    memo = (T.memo || '').trim();
+  return `<li><a href="#dripshot/${esc(s.id)}" data-id="${esc(s.id)}"${pick ? ` role="checkbox" aria-checked="${pick.has(s.id)}"` : ''}>${pick ? '<i class="tick"></i>' : ''}${seen(s) ? spark(small(s.data.t, s.data.w), s.endT ?? s.data.t.at(-1), 'pour') : '<svg viewBox="0 0 140 56" aria-hidden="true"></svg>'}<div class="what"><b>분쇄도 ${esc(s.setup.grind)}</b>${iceTag(s)}<span class="num">${esc(dots([clock(s.at), timeOf(s), s.w != null && `${Math.round(s.w)}g`]))}</span>${grinders ? `<span>${esc(grinderOf(s.setup.grinderId).name)}</span>` : ''}</div><div class="sum"><p>${esc(tasteSum(s))}</p>${memo ? `<p class="memo">${esc(memo)}</p>` : ''}<p class="memo">${esc(dots([`원두 ${n1(usedOf(s))}g`, `1:${ratio(s)}`, `${s.setup.water}℃`]))}</p></div><div class="score" aria-label="총점">${T.overall ?? '–'}</div></a></li>`;
 };
 export function renderDripLog() {
   const pool = allDrips(db),
@@ -84,13 +95,34 @@ export function renderDripShot() {
     jump = (x, name, d) =>
       `<button class="back" data-act="drip-jump" data-id="${x ? esc(x.id) : ''}" aria-label="${name}"${x ? '' : ' disabled'}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg></button>`,
     fact = (k, v, u = '') => `<div><dt>${k}</dt><dd>${esc(v)}<small>${esc(u)}</small></dd></div>`;
-  $('view-dripshot').innerHTML =
-    `<div class="left"><div class="top"><a class="back" href="#driplog" aria-label="기록으로"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a><div class="name"><h2>${esc(beanName(su.beanId))}</h2><p class="mute">${when(s.at)}${iceTag(s)}</p></div>${jump(list[i - 1], '더 최근 기록', 'M5 15l7-7 7 7')}${jump(list[i + 1], '더 이전 기록', 'M5 9l7 7 7-7')}<button class="back" data-act="drip-drop" aria-label="기록 삭제"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.500 7h15M9.500 7V4.500h5V7M6.500 7l.8 12.500h9.400L17.500 7M10.200 11v5M13.800 11v5"/></svg></button></div>
+  const v = $('view-dripshot'),
+    seenAt = v.dataset.id === s.id ? ['.left', '.right'].map(q => (v.querySelector(q) || {}).scrollTop || 0) : [0, 0],
+    top0 = v.dataset.id === s.id ? v.scrollTop : 0;
+  v.dataset.id = s.id;
+  $('view-shot').replaceChildren(); // 같은 이름의 칸을 쓴다
+  v.innerHTML = `<div class="left"><div class="top"><a class="back" href="#driplog" aria-label="기록으로"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a><div class="name"><h2>${esc(beanName(su.beanId))}</h2><p class="mute">${when(s.at)}${iceTag(s)}</p></div>${jump(list[i - 1], '더 최근 기록', 'M5 15l7-7 7 7')}${jump(list[i + 1], '더 이전 기록', 'M5 9l7 7 7-7')}<button class="back" data-act="drip-drop" aria-label="기록 삭제"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.500 7h15M9.500 7V4.500h5V7M6.500 7l.8 12.500h9.400L17.500 7M10.200 11v5M13.800 11v5"/></svg></button></div>
     <dl class="facts">${fact('시간', timeOf(s) || '–')}${s.w == null ? '' : fact('물', Math.round(s.w), `g · 1:${ratio(s)}`)}${fact('원두', n1(usedOf(s)), 'g')}${fact('분쇄도', su.grind, ' ' + grinderOf(su.grinderId).name)}${fact('온도', su.water, '℃')}<button class="link fix" data-act="drip-fix">고치기</button></dl>
     ${seen(s) ? '' : '<p class="mute">저울 없이 시간만 적은 기록이에요.</p>'}
     <div class="pours"><svg id="ds-plot" role="img" aria-label="부은 물 그래프"></svg></div>
-    <footer>${ps.length ? `<dl class="facts">${ps.map((p, k) => fact(k ? clockOf(p.at) : '뜸', Math.round(p.to), 'g')).join('')}</dl>` : `<p class="mute">${esc(su.way.name)}</p>`}<button class="btn main" data-act="drip-again">이 값으로 내리기</button></footer></div>`;
+    <footer>${ps.length ? `<dl class="facts">${ps.map((p, k) => fact(k ? clockOf(p.at) : '뜸', Math.round(p.to), 'g')).join('')}</dl>` : `<p class="mute">${esc(su.way.name)}</p>`}</footer></div>
+    <div class="right">${writing(s) ? dripForm(s) : tasteCard(s)}<div class="ask-now" id="t-bar"></div></div>`;
+  drawTaste();
+  takeMemo(s);
   plot();
+  renderDripBar();
+  ['.left', '.right'].forEach((q, i) => (v.querySelector(q).scrollTop = seenAt[i]));
+  v.scrollTop = top0;
+}
+// 적는 동안에는 취소와 저장만
+export function renderDripBar() {
+  const s = now();
+  if (!s || !$('t-bar')) return;
+  put(
+    $('t-bar'),
+    s.draft
+      ? '<div class="duo"><button type="button" class="btn" data-act="drop-taste">취소</button><button type="button" class="btn main" data-act="keep-taste">저장</button></div>'
+      : `<button type="button" class="btn main" data-act="drip-again">이 값으로 내리기</button>`,
+  );
 }
 function plot() {
   const s = now();

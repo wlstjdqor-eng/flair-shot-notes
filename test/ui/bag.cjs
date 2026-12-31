@@ -130,6 +130,7 @@ module.exports = async () => {
   );
   await set(85.3, 1800);
   await set(105.4, 1800);
+  await p.waitForFunction(() => document.getElementById('b-size').value !== '198.6', null, { timeout: 5000 }).catch(() => 0);
   is('나눠 담기', [await p.textContent('#wb-g'), await val('size')], ['218.7g', '218.7']);
   await set(0);
   await p.fill('#b-size', '198.6');

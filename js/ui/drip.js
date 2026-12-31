@@ -2,7 +2,7 @@
 import { db } from '../store.js';
 import { spark } from '../chart.js';
 import { ageAt } from '../fresh.js';
-import { cupOf } from '../taste.js';
+import { blank, cupOf } from '../taste.js';
 import {
   WAYS,
   change,
@@ -24,7 +24,7 @@ import {
 import { drawnSteps, small, steps } from '../pours.js';
 import { S } from './state.js';
 import { $, by, dayName, dots, esc, grinderOf, n1, opts, persist, persistSoon, r2, toast } from './base.js';
-import { art, arts, grouped, stock } from './beaninfo.js';
+import { art, arts, grouped, score, stock } from './beaninfo.js';
 import { band, hues, lamps, named, tabs } from './brew.js';
 import { MINUS, PLUS, CHEV } from './plan.js';
 import { goTo, tops } from './nav.js';
@@ -68,7 +68,7 @@ function poster(b, cur, solo) {
     f = (k, v, u = '') => `<div><dt>${k}</dt><dd>${esc(v)}<small>${u}</small></dd></div>`,
     go = t => (solo ? `<b class="btn main">${t}</b>` : '');
   return `<a ${to}>${band(b)}<div class="nm"><p>${esc(b.wait ? dots([b.roaster, '배송 중']) : b.roaster || (b.example ? '예시' : ' '))}</p><h2>${named(b)}</h2><span>${esc(b.level || '')}</span><span class="cn">${esc(cupOf(b).slice(0, 6).join(', '))}</span></div>
-    <div class="cv"><p><b>${su.ice ? '아이스 ' : ''}${s ? `${dayName(s.at)} 추출` : '레시피'}</b><span>${s ? (s.endT == null ? '' : clockOf(s.endT)) : `${esc(su.way.name)} · ${clockOf(end)}`}</span></p>${seen ? spark(small(s.data.t, s.data.w), Math.max(s.endT || 0, s.data.t.at(-1)), 'big') : spark(drawnSteps(stagesOf(su), end), end, 'big')}</div>
+    <div class="cv"><p><b>${su.ice ? '아이스 ' : ''}${s ? `${dayName(s.at)} 추출` : '레시피'}</b><span>${s ? dots([score(s.taste), s.endT != null && clockOf(s.endT)]) : `${esc(su.way.name)} · ${clockOf(end)}`}</span></p>${seen ? spark(small(s.data.t, s.data.w), Math.max(s.endT || 0, s.data.t.at(-1)), 'big') : spark(drawnSteps(stagesOf(su), end), end, 'big')}</div>
     <p class="got">${b.wait ? '도착하면 무게 재기' : dots([age(b), left && `${Math.round(left.g)}g 남음`])}</p><dl class="facts">${b.wait ? '' : f('분쇄도', su.grind) + f('온도', n1(su.water), '℃') + f('물', n1(su.pour), 'g')}</dl>${go(b.wait ? '무게 재기' : '이 원두로 내리기')}</a>`;
 }
 
@@ -150,8 +150,9 @@ function word() {
     link = (act, t) => `<button type="button" class="link" data-act="${act}">${t}</button>`,
     line = (top, main, act = '') => `<p>${esc(top)}</p><p><b>${esc(main)}</b>${act}</p>`;
   if (s) {
-    const past = dots([`${dayName(s.at)} 추출`, s.endT != null && clockOf(s.endT), s.w != null && `${Math.round(s.w)}g`]);
-    return same(su, s.setup) ? line(past, '지난번 그대로') : line(past, '지난번과 다르게 맞췄어요', link('drip-last', '지난번대로'));
+    const past = dots([`${dayName(s.at)} 추출`, s.endT != null && clockOf(s.endT), s.w != null && `${Math.round(s.w)}g`, score(s.taste)]),
+      rate = blank(s.taste) && Date.now() - s.at < 864e5 ? `<a class="link" href="#dripshot/${esc(s.id)}">맛 적기</a>` : '';
+    return same(su, s.setup) ? line(past, '지난번 그대로', rate) : line(past, '지난번과 다르게 맞췄어요', link('drip-last', '지난번대로'));
   }
   const top = su.ice ? '아이스로는 처음이에요' : '핸드드립으로는 처음이에요';
   return same(su, startOf(b, { ...su, way: undefined }))

@@ -210,7 +210,11 @@ module.exports = async () => {
     const s = await db(p, '(x=>[d.drips.length,Math.round(x.w/2)*2,Math.round(x.beans),x.endT,x.starts.length,d.shots.length])(d.drips[0])');
     is('기록', [s[3] > 35 && s[3] < 70 ? '' : s[3], ...s.toSpliced(3, 1)], ['', 1, 150, 20, 2, 130]);
     await p.tap('[data-act=drip-end]');
+    await show(p, 'dripshot'); // 다 내리면 맛을 적는 화면으로
+    is('맛을 적는 칸', await p.locator('#t-map .dots').count(), 5);
+    await p.evaluate(() => (location.hash = '#dripplan'));
     await show(p, 'dripplan');
+    is('맛 적기로 가는 길', await p.isVisible('#d-word a[href^="#dripshot/"]'), true);
     is('지난번 그대로', (await p.textContent('#d-word')).includes('지난번 그대로'), true);
     await wait(3);
     is('서버가 남아 있어도 다시 시작하지 않는다', await hash(p), '#dripplan');
@@ -276,6 +280,62 @@ module.exports = async () => {
     await p.tap('[data-act=drip-again]');
     await show(p, 'dripplan');
     is('이 값으로 내리기', [await val(p, 'grind'), await p.getAttribute('.ph [data-ice="0"]', 'aria-pressed')], ['28', 'true']);
+    // 맛 평가: 저장을 눌러야 기록이 되고, 적던 것은 떠났다 와도 남는다
+    const taste = id => db(p, `(x=>[x.taste||null,x.draft||null])(d.drips.find(x=>x.id==="${id}"))`);
+    await p.evaluate(() => (location.hash = '#dripshot/d1'));
+    await show(p, 'dripshot');
+    is('물총은 묻지 않는다', await p.locator('#view-dripshot [data-taste=spurt]').count(), 0);
+    is('지난번 자리', await p.locator('#t-map .was').count(), 5);
+    await p.tap('#view-dripshot [data-taste=overall][data-v="4"]');
+    await p.tap('[data-tone=dry][data-v="1"]');
+    await p.tap('[data-tone=sour][data-v="3"]');
+    await p.tap('[data-feel=탁함]');
+    await p.tap('#t-notes [data-note] >> nth=0');
+    await p.tap('[data-act=memo]');
+    await p.fill('#memo', '식으니 떫다');
+    await p.tap('[data-act=scents]');
+    await p.tap('#dlg [data-note=자몽]');
+    await p.tap('#dlg [type=submit]');
+    await p.waitForFunction(() => !document.getElementById('dlg').open);
+    await p.tap('#nav-gear');
+    await show(p, 'gear');
+    is('저장하지 않았다고 알린다', (await p.textContent('#toast')).includes('저장하지 않았어요'), true);
+    is('아직 기록이 아니다', (await taste('d1'))[0], null);
+    await p.tap('#nav-log');
+    await show(p, 'dripshot');
+    is(
+      '적던 것이 남는다',
+      [await p.inputValue('#memo'), await p.getAttribute('[data-tone=dry][data-v="1"]', 'aria-pressed')],
+      ['식으니 떫다', 'true'],
+    );
+    await p.tap('[data-act=keep-taste]');
+    await p.waitForSelector('#view-dripshot .mine');
+    const [kept, rest] = await taste('d1');
+    is(
+      '저장한 평가',
+      [kept.overall, kept.dry, kept.sour, kept.feel, kept.notes.length, kept.memo, rest],
+      [4, 1, 3, ['탁함'], 2, '식으니 떫다', null],
+    );
+    await p.tap('[data-act=edit-taste]');
+    await p.tap('[data-tone=dry][data-v="2"]');
+    await p.tap('[data-act=drop-taste]');
+    await p.waitForSelector('#view-dripshot .mine');
+    is('취소하면 저장된 것으로', (await taste('d1'))[0].dry, 1);
+    await p.tap('#toast button');
+    await p.waitForSelector('#t-map');
+    is('취소를 되돌리기', (await taste('d1'))[1].dry, 2);
+    await p.tap('[data-act=drop-taste]');
+    await p.tap('#view-dripshot .left > .top a.back');
+    await show(p, 'driplog');
+    is(
+      '목록의 맛',
+      [await p.textContent('#view-driplog .score >> nth=0'), (await p.textContent('#view-driplog .sum >> nth=0')).includes('조금 떫음')],
+      ['4', true],
+    );
+    // 에스프레소 평가와 칸이 섞이지 않는다
+    await p.evaluate(() => (location.hash = '#shot/' + JSON.parse(localStorage['flair-shot-notes-1']).shots[0].id));
+    await show(p, 'shot');
+    is('에스프레소에는 떫은맛 줄이 없다', [await p.locator('[data-tone=dry]').count(), await p.locator('[id=t-bar]').count()], [0, 1]);
     // 지우면 저울로 잰 만큼은 쓴 것으로 남고, 되돌리면 그대로다
     await p.evaluate(() => (location.hash = '#dripshot/d1'));
     await show(p, 'dripshot');
