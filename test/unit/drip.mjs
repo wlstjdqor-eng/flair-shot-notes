@@ -19,6 +19,7 @@ import {
   valueOf,
   wayOf,
 } from '../../js/drip.js';
+import * as nx from '../../js/next.js';
 import * as taste from '../../js/taste.js';
 import { lose, supply } from '../../js/fresh.js';
 import { Pot, hand } from '../../js/pot.js';
@@ -160,6 +161,102 @@ ok('핸드드립의 맛: 또렷한 신맛은 좋은 쪽이고, 떫은맛을 따�
   );
   assert.ok(!taste.blank({ dry: 0 }) && !taste.sameTaste({ dry: 1 }, { dry: 2 }));
   assert.equal('dry' in taste.tones({ dry: 1 }), false); // 에스프레소와 코치 창은 모른다
+});
+
+// 다음 잔
+const poured = (id, ago, drain, T, su = {}) => ({
+    id,
+    at: 1e12 - ago * 864e5,
+    setup: { ...startOf(bean('중약배전', 'a')), water: 92, ...su },
+    data: { t: [0, 8, 40, 60, 85, 110, 110 + drain], w: [0, 40, 40, 170, 170, 300, 300] },
+    starts: [0, 40, 85],
+    endT: 110 + drain,
+    w: 300,
+    taste: T,
+  }),
+  box = (...drips) => ({
+    beans: [bean('중약배전', 'a')],
+    grinders: [
+      { id: 'c40', step: 1, finer: 'down' },
+      { id: 'domus', step: 0.1, finer: 'down' },
+    ],
+    drips,
+    drip: { plans: {} },
+  }),
+  SOUR = { overall: 2, sour: 3, sweet: 1, bitter: 1, dry: 0, body: 0 },
+  DRY = { overall: 2, sour: 1, sweet: 1, bitter: 1, dry: 1, body: 0 },
+  ok4 = { overall: 4 },
+  said = db => {
+    const x = nx.nextCup(db, db.drips[0]);
+    return x.apply ? [x.apply.k, x.apply.to] : x.title;
+  };
+ok('다 부은 뒤 드리퍼를 들 때까지를 재고, 평소와 견준다', () => {
+  assert.equal(nx.drainOf(poured('a', 0, 50)), 50);
+  assert.equal(nx.drainOf({ endT: 160, data: { t: [0, 60], w: [null, null] } }), null);
+  const db = box(poured('a', 0, 30), poured('b', 1, 50), poured('c', 2, 52), poured('d', 3, 200, null, { grinderId: 'domus' }));
+  assert.deepEqual(nx.pace(db, db.drips[0]), { d: 30, usual: 52, off: -22 });
+  assert.equal(nx.pace(db, db.drips[1]).off, 0); // 2초는 다른 것이 아니다
+  assert.equal(nx.pace(db, db.drips[2]).usual, null); // 앞선 잔만 본다. 다른 그라인더는 빼고
+});
+ok('분쇄도는 맛과 시간이 같은 쪽을 가리킬 때만 바꾼다', () => {
+  const g = startOf(bean('중약배전', 'a')).grind,
+    past = [poured('b', 1, 50, ok4), poured('c', 2, 52, ok4)];
+  assert.deepEqual(said(box(poured('a', 0, 38, SOUR), ...past)), ['grind', g - 1]); // 시고 빨랐다
+  assert.deepEqual(said(box(poured('a', 0, 20, SOUR), ...past)), ['grind', g - 2]); // 아주 빨랐다
+  assert.deepEqual(said(box(poured('a', 0, 66, DRY), ...past)), ['grind', g + 1]); // 떫고 늦었다
+  assert.deepEqual(said(box(poured('a', 0, 80, SOUR), ...past)), ['water', 94]); // 엇갈렸다
+  assert.deepEqual(said(box(poured('a', 0, 51, SOUR), ...past)), ['water', 94]); // 평소와 같다
+  assert.deepEqual(said(box(poured('a', 0, 51, DRY))), ['water', 90]); // 견줄 것이 없다
+  assert.equal(said(box(poured('a', 0, 51, SOUR, { water: 96 }), ...past)), '분쇄도를 직접 조금 곱게 해 보세요');
+  const two = (a, b) => box(poured('a', 0, a, SOUR, { grinderId: 'domus', grind: 23 }), poured('b', 1, b, ok4, { grinderId: 'domus', grind: 23 }));
+  assert.deepEqual(said(two(38, 52)), ['grind', 22.5]);
+});
+ok('맛은 괜찮은데 묽거나 진하기만 하면 물의 양을, 그 밖에는 값을 두고 말로만', () => {
+  const plain = { overall: 3, sour: 1, sweet: 1, bitter: 1, dry: 0, body: 0 };
+  assert.deepEqual(said(box(poured('a', 0, 50, { ...plain, body: -1 }))), ['pour', 280]);
+  assert.deepEqual(said(box(poured('a', 0, 50, { ...plain, body: 1 }))), ['pour', 320]);
+  assert.equal(said(box(poured('a', 0, 50, { ...plain, body: 1 }, { pour: 320 }))), '원두를 조금 줄여 보세요');
+  assert.equal(said(box(poured('a', 0, 50, plain))), '그대로 한 번 더');
+  assert.equal(said(box(poured('a', 0, 50, { ...SOUR, overall: 4 }))), '그대로 한 번 더'); // 맛있었으면 그대로
+  assert.ok(nx.nextCup(box(), poured('a', 0, 50, { ...SOUR, bitter: 3 })).title.includes('고르게'));
+  assert.ok(nx.nextCup(box(), poured('a', 0, 50)).wait);
+  // 앞 잔으로 되돌아가는 셈이면 그 가운데로
+  assert.deepEqual(said(box(poured('a', 0, 51, DRY, { water: 94 }), poured('b', 1, 50, SOUR))), ['water', 93]);
+});
+ok('배운 것은 다음 잔에 저절로 들어가고, 고치면 따라 바뀌고, 손으로 고친 값은 두고, 내리면 이어진다', () => {
+  const s = poured('a', 0, 51, SOUR),
+    db = box(s),
+    su = () => db.drip.setup;
+  db.drip.setup = { ...s.setup };
+  assert.ok(nx.learnDrips(db) && !nx.learnDrips(db));
+  assert.deepEqual([su().water, su().changed.from], [94, 92]);
+  s.taste = DRY; // 맛을 고쳐 적었다
+  nx.learnDrips(db);
+  assert.equal(su().water, 90);
+  s.taste = ok4;
+  nx.learnDrips(db);
+  assert.deepEqual([su().water, su().changed], [92, undefined]);
+  s.taste = SOUR;
+  nx.learnDrips(db);
+  db.drip.setup = { ...su(), water: 92 }; // 손으로 되돌렸다
+  nx.learnDrips(db);
+  nx.learnDrips(db);
+  assert.deepEqual([su().water, su().changed], [92, undefined]);
+  db.drip.setup = { ...s.setup };
+  nx.learnDrips(db);
+  db.drips.unshift({ ...poured('n', -1, 51), setup: nx.bare(su()) }); // 그 값으로 내렸다
+  nx.learnDrips(db);
+  assert.deepEqual([su().water, su().changed], [94, undefined]);
+  db.drips = db.drips.slice(1);
+  db.drip.setup = { ...s.setup };
+  nx.learnDrips(db);
+  db.drips = []; // 배운 잔을 지웠다
+  nx.learnDrips(db);
+  assert.equal(su().water, 92);
+  db.drips = [s];
+  db.drip = { setup: { ...s.setup, beanId: 'z' }, plans: { a: { ...s.setup } } }; // 다른 원두를 고른 동안에도
+  nx.learnDrips(db);
+  assert.equal(db.drip.plans.a.water, 94);
 });
 
 // 저울 위의 일을 0.1초마다 흉내 낸다. steps: ['put', g] 올리기, ['off'] 다 내리기, ['pour', g, g/초], ['tip', g] 커피 털어 넣기, ['wait', 초]

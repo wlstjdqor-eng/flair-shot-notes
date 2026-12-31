@@ -10,6 +10,7 @@ import { DRIP, mine, renderDrip, renderDripPlan } from './drip.js';
 import { leave, paintDrip } from './dripgo.js';
 import { relearn, renderLog } from './log.js';
 import { renderDripLog, renderDripShot } from './driplog.js';
+import { learnDrips } from '../next.js';
 import { writing, leaveTaste, openCup } from './taste.js';
 import { renderShot } from './shot.js';
 import { zoomed } from './window.js';
@@ -134,6 +135,7 @@ export function route() {
     else n.removeAttribute('aria-current');
   }
   if (S.view === 'go' && rec.mode === 'idle') free();
+  if (['drip', 'dripplan'].includes(S.view) && learnDrips(db)) persist();
   if (BREW.includes(S.view)) {
     if (relearn()) persist();
     S.seenRank = rank();

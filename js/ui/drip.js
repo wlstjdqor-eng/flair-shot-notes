@@ -2,7 +2,7 @@
 import { db } from '../store.js';
 import { spark } from '../chart.js';
 import { ageAt } from '../fresh.js';
-import { blank, cupOf } from '../taste.js';
+import { cupOf } from '../taste.js';
 import {
   WAYS,
   change,
@@ -21,6 +21,7 @@ import {
   valueOf,
   wayOf,
 } from '../drip.js';
+import { learnDrips, nextCup } from '../next.js';
 import { drawnSteps, small, steps } from '../pours.js';
 import { S } from './state.js';
 import { $, by, dayName, dots, esc, grinderOf, n1, opts, persist, persistSoon, r2, toast } from './base.js';
@@ -150,9 +151,13 @@ function word() {
     link = (act, t) => `<button type="button" class="link" data-act="${act}">${t}</button>`,
     line = (top, main, act = '') => `<p>${esc(top)}</p><p><b>${esc(main)}</b>${act}</p>`;
   if (s) {
-    const past = dots([`${dayName(s.at)} 추출`, s.endT != null && clockOf(s.endT), s.w != null && `${Math.round(s.w)}g`, score(s.taste)]),
-      rate = blank(s.taste) && Date.now() - s.at < 864e5 ? `<a class="link" href="#dripshot/${esc(s.id)}">맛 적기</a>` : '';
-    return same(su, s.setup) ? line(past, '지난번 그대로', rate) : line(past, '지난번과 다르게 맞췄어요', link('drip-last', '지난번대로'));
+    const past = dots([`${dayName(s.at)} 추출`, s.endT != null && clockOf(s.endT), s.w != null && `${Math.round(s.w)}g`, score(s.taste)]);
+    if (su.changed && su[su.changed.k] === su.changed.to) return line(past, su.changed.title, link('drip-last', '지난번대로'));
+    if (!same(su, s.setup)) return line(past, '지난번과 다르게 맞췄어요', link('drip-last', '지난번대로'));
+    const x = nextCup(db, s);
+    return x.wait
+      ? line(past, '맛을 적으면 다음에 바꿀 것을 알려 드려요', `<a class="link" href="#dripshot/${esc(s.id)}">맛 적기</a>`)
+      : line(past, x.title, x.apply ? link('drip-take', '적용') : '');
   }
   const top = su.ice ? '아이스로는 처음이에요' : '핸드드립으로는 처음이에요';
   return same(su, startOf(b, { ...su, way: undefined }))
@@ -203,6 +208,7 @@ export function chooseDrip(id) {
 // 핫과 아이스. 값은 저마다 기억한다
 export function setIce(ice) {
   pickBean(db, mine().beanId, ice);
+  learnDrips(db);
   persist();
   renderDripPlan();
   $('view-dripplan').querySelector('.ways [aria-pressed=true]').focus({ preventScroll: true });
@@ -218,6 +224,14 @@ const turnTo = (su, text) => {
 };
 export const likeLast = () => {
   const s = drips(db, mine().beanId, mine().ice)[0];
-  if (s) turnTo({ ...s.setup, way: { ...s.setup.way } }, '지난번 값으로 맞췄어요.');
+  if (s) turnTo({ ...s.setup, way: { ...s.setup.way }, asis: s.id }, '지난번 값으로 맞췄어요.');
 };
+// 넣지 않았던 제안을 넣는다
+export function takeNext() {
+  const { asis, ...su } = mine();
+  db.drip.setup = su;
+  learnDrips(db);
+  persist();
+  renderDripPlan();
+}
 export const likeStart = () => turnTo(startOf(by(db.beans, mine().beanId), { ...mine(), way: undefined }), '시작값으로 맞췄어요.');

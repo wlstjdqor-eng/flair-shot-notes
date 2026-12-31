@@ -3,7 +3,8 @@ import { db } from '../store.js';
 import { spark } from '../chart.js';
 import { dripWord, feelOf, noteWords, sameTaste } from '../taste.js';
 import { lose } from '../fresh.js';
-import { allDrips, clockOf, endOf, flowed, pickBean, ratioOf, stagesOf, usedOf } from '../drip.js';
+import { allDrips, clockOf, drips, endOf, flowed, pickBean, ratioOf, same, stagesOf, usedOf } from '../drip.js';
+import { bare, drainOf, learnDrips, nextCup, undone } from '../next.js';
 import { draw, small } from '../pours.js';
 import { S } from './state.js';
 import { $, by, beanName, clock, dayName, dots, esc, grinderOf, n1, opts, persist, r1, r2, toast, when } from './base.js';
@@ -26,11 +27,15 @@ const tasteSum = s => {
   if (s.draft && !sameTaste(s.draft, T)) return '저장하지 않은 평가가 있어요';
   return dots([dripWord(T), ...feelOf(T), noteWords(T).join(', ')]) || (T.overall == null ? '평가 전' : '');
 };
+const tip = s => {
+  const x = nextCup(db, s);
+  return x.wait || x.good ? '' : `<p class="fb"><i>제안</i><b>${esc(x.title)}</b> ${esc(x.detail || '')}</p>`;
+};
 const row = (s, grinders) => {
   const pick = S.picked,
     T = s.taste || {},
     memo = (T.memo || '').trim();
-  return `<li><a href="#dripshot/${esc(s.id)}" data-id="${esc(s.id)}"${pick ? ` role="checkbox" aria-checked="${pick.has(s.id)}"` : ''}>${pick ? '<i class="tick"></i>' : ''}${seen(s) ? spark(small(s.data.t, s.data.w), s.endT ?? s.data.t.at(-1), 'pour') : '<svg viewBox="0 0 140 56" aria-hidden="true"></svg>'}<div class="what"><b>분쇄도 ${esc(s.setup.grind)}</b>${iceTag(s)}<span class="num">${esc(dots([clock(s.at), timeOf(s), s.w != null && `${Math.round(s.w)}g`]))}</span>${grinders ? `<span>${esc(grinderOf(s.setup.grinderId).name)}</span>` : ''}</div><div class="sum"><p>${esc(tasteSum(s))}</p>${memo ? `<p class="memo">${esc(memo)}</p>` : ''}<p class="memo">${esc(dots([`원두 ${n1(usedOf(s))}g`, `1:${ratio(s)}`, `${s.setup.water}℃`]))}</p></div><div class="score" aria-label="총점">${T.overall ?? '–'}</div></a></li>`;
+  return `<li><a href="#dripshot/${esc(s.id)}" data-id="${esc(s.id)}"${pick ? ` role="checkbox" aria-checked="${pick.has(s.id)}"` : ''}>${pick ? '<i class="tick"></i>' : ''}${seen(s) ? spark(small(s.data.t, s.data.w), s.endT ?? s.data.t.at(-1), 'pour') : '<svg viewBox="0 0 140 56" aria-hidden="true"></svg>'}<div class="what"><b>분쇄도 ${esc(s.setup.grind)}</b>${iceTag(s)}<span class="num">${esc(dots([clock(s.at), timeOf(s), s.w != null && `${Math.round(s.w)}g`]))}</span>${grinders ? `<span>${esc(grinderOf(s.setup.grinderId).name)}</span>` : ''}</div><div class="sum"><p>${esc(tasteSum(s))}</p>${memo ? `<p class="memo">${esc(memo)}</p>` : ''}<p class="memo">${esc(dots([`원두 ${n1(usedOf(s))}g`, `1:${ratio(s)}`, `${s.setup.water}℃`]))}</p>${tip(s)}</div><div class="score" aria-label="총점">${T.overall ?? '–'}</div></a></li>`;
 };
 export function renderDripLog() {
   const pool = allDrips(db),
@@ -104,7 +109,7 @@ export function renderDripShot() {
     <dl class="facts">${fact('시간', timeOf(s) || '–')}${s.w == null ? '' : fact('물', Math.round(s.w), `g · 1:${ratio(s)}`)}${fact('원두', n1(usedOf(s)), 'g')}${fact('분쇄도', su.grind, ' ' + grinderOf(su.grinderId).name)}${fact('온도', su.water, '℃')}<button class="link fix" data-act="drip-fix">고치기</button></dl>
     ${seen(s) ? '' : '<p class="mute">저울 없이 시간만 적은 기록이에요.</p>'}
     <div class="pours"><svg id="ds-plot" role="img" aria-label="부은 물 그래프"></svg></div>
-    <footer>${ps.length ? `<dl class="facts">${ps.map((p, k) => fact(k ? clockOf(p.at) : '뜸', Math.round(p.to), 'g')).join('')}</dl>` : `<p class="mute">${esc(su.way.name)}</p>`}</footer></div>
+    <footer>${ps.length ? `<dl class="facts">${ps.map((p, k) => fact(k ? clockOf(p.at) : '뜸', Math.round(p.to), 'g')).join('')}${drainOf(s) == null ? '' : fact('다 부은 뒤', drainOf(s), '초')}</dl>` : `<p class="mute">${esc(su.way.name)}</p>`}</footer></div>
     <div class="right">${writing(s) ? dripForm(s) : tasteCard(s)}<div class="ask-now" id="t-bar"></div></div>`;
   drawTaste();
   takeMemo(s);
@@ -113,15 +118,21 @@ export function renderDripShot() {
   ['.left', '.right'].forEach((q, i) => (v.querySelector(q).scrollTop = seenAt[i]));
   v.scrollTop = top0;
 }
-// 적는 동안에는 취소와 저장만
+// 그 원두로 마지막에 내린 잔이라 다음 잔이 여기서 이어지는지
+const fresh = s => {
+  const b = by(db.beans, s.setup.beanId);
+  return !!b && !b.done && drips(db, b.id, s.setup.ice)[0] === s;
+};
+// 적는 동안에는 취소와 저장만. 저장하면 다음 잔에 바꿀 한 가지가 정해지고, 마지막 잔이면 다음 잔에 저절로 들어간다
 export function renderDripBar() {
-  const s = now();
+  const s = now(),
+    x = s && !s.draft && nextCup(db, s);
   if (!s || !$('t-bar')) return;
   put(
     $('t-bar'),
     s.draft
       ? '<div class="duo"><button type="button" class="btn" data-act="drop-taste">취소</button><button type="button" class="btn main" data-act="keep-taste">저장</button></div>'
-      : `<button type="button" class="btn main" data-act="drip-again">이 값으로 내리기</button>`,
+      : `${x.wait ? '' : `<div class="next"><small>다음 잔</small><b>${esc(x.title)}</b>${x.detail || x.why ? `<span>${esc(dots([x.detail, x.why]))}</span>` : ''}</div>`}<button type="button" class="btn main" data-act="drip-again">${!x.wait && fresh(s) ? '한 잔 더' : '이 값으로 내리기'}</button>`,
   );
 }
 function plot() {
@@ -168,6 +179,8 @@ function fixDrip() {
 export function saveDripFix() {
   const s = now();
   if (!s) return;
+  const on = undone(mine()),
+    follow = fresh(s) && same(on, s.setup) && mine().beanId === s.setup.beanId; // 방금 내린 잔을 바로잡으면 다음 잔도 거기서 이어 간다
   const num = (id, lo, hi) => {
       const v = parseFloat($(id).value);
       return v >= lo && v <= hi ? r2(v) : null;
@@ -184,6 +197,8 @@ export function saveDripFix() {
   });
   if (dose != null && dose !== usedOf(s)) s.beans = dose;
   if (w != null && w !== Math.round(s.w ?? 0)) s.w = w;
+  if (follow && u.beanId === on.beanId && !!u.ice === !!on.ice) db.drip.setup = { ...on, grinderId: u.grinderId, grind: u.grind, water: u.water };
+  learnDrips(db);
 }
 export const dripLogActs = {
   'f-drip': el => {
@@ -219,7 +234,9 @@ export const dripLogActs = {
     mine();
     forget();
     pickBean(db, b && !b.done ? b.id : mine().beanId, !!s.setup.ice);
-    db.drip.setup = { ...s.setup, beanId: mine().beanId, way: { ...s.setup.way } };
+    const last = drips(db, mine().beanId, s.setup.ice)[0];
+    db.drip.setup = { ...bare(s.setup), beanId: mine().beanId, way: { ...s.setup.way }, ...(last && last !== s && { asis: last.id }) };
+    learnDrips(db);
     persist();
     tops.dripplan = 0;
     goTo('#dripplan');

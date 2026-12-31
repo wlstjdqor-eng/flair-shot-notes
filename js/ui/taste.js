@@ -1,6 +1,7 @@
 // 샷 화면 오른쪽의 맛 평가. 에스프레소와 핸드드립이 같이 쓰고, 묻는 것만 다르다
 import { db } from '../store.js';
 import { allDrips } from '../drip.js';
+import { learnDrips } from '../next.js';
 import { SPURT, TONES, DRIP_TONES, DRIP_FEELS, tones, dripTones, feelOf, sameTaste, blank, LV, palette, GOOD, BAD, WHEEL } from '../taste.js';
 import { S } from './state.js';
 import { esc, persist, toast, $, by, dots, persistSoon, historyOf } from './base.js';
@@ -33,7 +34,8 @@ export function keepTaste(s) {
   s.taste = s.draft;
   delete s.draft;
   keptAt = now();
-  if (!isDrip(s)) relearn();
+  if (isDrip(s)) learnDrips(db);
+  else relearn();
   persist();
 }
 export function dropTaste(s) {

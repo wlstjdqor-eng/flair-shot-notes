@@ -93,6 +93,15 @@ const day = 864e5,
       one('d5', 3, 'k2', hot, 0, { beans: undefined, w: null, data: { t: [0, 60, 150], w: [null, null, null] }, starts: [0, 40, 85], endT: 158 }),
     ];
   },
+  // 마지막 핸드드립이 떫고 평소보다 늦게 빠졌다. 다음 잔에 바꿀 것이 들어간다
+  lateCup = d => {
+    drank(d);
+    const s = d.drips[0];
+    s.taste = { overall: 2, sour: 1, sweet: 1, bitter: 2, dry: 1, body: 0, notes: [], lv: {}, feel: [], memo: '' };
+    s.endT += 22;
+    s.data.t[s.data.t.length - 1] += 22;
+    d.drip = { setup: JSON.parse(JSON.stringify(s.setup)), plans: {} };
+  },
   priced = d => d.beans.forEach((b, i) => Object.assign(b, { size: 200, price: 18000 + i * 3000 }));
 
 module.exports = {
@@ -160,6 +169,9 @@ module.exports = {
   dripshot: ['#dripshot/d1', drank],
   driptaste: ['#dripshot/d1', d => (drank(d), (d.drips[0].draft = { notes: ['딸기'], lv: { 딸기: 1 }, memo: '메모', overall: 4, sour: 3, dry: 1 }))],
   driprated: ['#dripshot/d2', drank],
+  dripnext: ['#dripshot/d1', lateCup],
+  dripplannext: ['#dripplan', lateCup],
+  driplognext: ['#driplog', lateCup],
   dripscents: ['#dripshot/d1', drank, '[data-act=scents]'],
   dripshotice: ['#dripshot/d3', drank],
   dripshotblind: ['#dripshot/d5', drank],

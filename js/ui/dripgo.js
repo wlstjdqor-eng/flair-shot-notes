@@ -12,6 +12,7 @@ import { gear, flow, now, beep, following } from './session.js';
 import { weak } from './brew.js';
 import { put } from './go.js';
 import { mine } from './drip.js';
+import { bare } from '../next.js';
 import { goTo } from './nav.js';
 
 export const pot = new Pot();
@@ -136,7 +137,7 @@ function finish() {
   me.shot = {
     id: uid(),
     at: Date.now(),
-    setup: { ...su, dose: pot.beans ?? su.dose, way: { ...su.way } },
+    setup: { ...bare(su), dose: pot.beans ?? su.dose, way: { ...su.way } },
     data: pot.data,
     starts: pot.starts.map(r1),
     endT: pot.endT,

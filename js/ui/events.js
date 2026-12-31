@@ -46,7 +46,7 @@ import { shotOfAdvice, PLAN, busy, send, renderCoach, waitingTab, talkOn } from 
 import { toggleMic } from './mic.js';
 import { dripActs } from './dripgo.js';
 import { dripLogActs, dropDrips, renderDripLog, saveDripFix } from './driplog.js';
-import { likeLast, likeStart, setIce } from './drip.js';
+import { likeLast, takeNext, likeStart, setIce } from './drip.js';
 import { renderGear, knownText, connect, onScale, LEAST, copy, report, bring, saveFile } from './gear.js';
 import { quiet, route, goTo, home, cameFrom, tops } from './nav.js';
 
@@ -167,6 +167,7 @@ export const acts = {
   ...dripActs,
   ...dripLogActs,
   'drip-last': likeLast,
+  'drip-take': takeNext,
   'drip-fit': likeStart,
   'drip-ice': b => setIce(b.dataset.ice === '1'),
   why: openWhy,

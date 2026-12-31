@@ -215,7 +215,7 @@ module.exports = async () => {
     await p.evaluate(() => (location.hash = '#dripplan'));
     await show(p, 'dripplan');
     is('맛 적기로 가는 길', await p.isVisible('#d-word a[href^="#dripshot/"]'), true);
-    is('지난번 그대로', (await p.textContent('#d-word')).includes('지난번 그대로'), true);
+    is('맛을 적으라고', (await p.textContent('#d-word')).includes('맛을 적으면'), true);
     await wait(3);
     is('서버가 남아 있어도 다시 시작하지 않는다', await hash(p), '#dripplan');
     await p.tap('[data-act=drip-go]');
@@ -262,7 +262,7 @@ module.exports = async () => {
     await show(p, 'driplog');
     await p.tap('#view-driplog .shots a >> nth=0');
     await show(p, 'dripshot');
-    is('부은 차례', (await p.locator('#view-dripshot footer dd').allTextContents()).join(' '), '41g 171g 301g');
+    is('부은 차례', (await p.locator('#view-dripshot footer dd').allTextContents()).join(' '), '41g 171g 301g 48초');
     await p.tap('[data-act=drip-jump] >> nth=1');
     is('이전 기록', await hash(p), '#dripshot/d2');
     await p.tap('#nav-gear');
@@ -332,6 +332,36 @@ module.exports = async () => {
       [await p.textContent('#view-driplog .score >> nth=0'), (await p.textContent('#view-driplog .sum >> nth=0')).includes('조금 떫음')],
       ['4', true],
     );
+    // 다음 잔: 맛을 고쳐 적으면 정해지고, 저절로 들어가고, 지난번대로 돌렸다가 다시 넣을 수 있다
+    await p.tap('#view-driplog .shots a >> nth=0');
+    await show(p, 'dripshot');
+    is('맛있었으면 그대로', (await p.textContent('#t-bar b')).trim(), '그대로 한 번 더');
+    await p.tap('[data-act=edit-taste]');
+    await p.tap('#view-dripshot [data-taste=overall][data-v="2"]');
+    await p.tap('[data-tone=sour][data-v="1"]');
+    is('적는 동안에는 말하지 않는다', await p.locator('#t-bar .next').count(), 0);
+    await p.tap('[data-act=keep-taste]');
+    await p.waitForSelector('#t-bar .next');
+    is('다음 잔', [await p.textContent('#t-bar .next b'), (await p.textContent('#t-bar .next span')).startsWith('92 → 90℃')], ['물을 2℃ 낮게', true]);
+    await p.tap('[data-act=drip-again]');
+    await show(p, 'dripplan');
+    const water = async () => [await val(p, 'water'), (await p.textContent('#d-word b')).trim()];
+    is('저절로 들어간다', await water(), ['90', '물을 2℃ 낮게']);
+    await p.tap('#nav-gear');
+    await show(p, 'gear');
+    await p.tap('#nav-brew');
+    await show(p, 'dripplan');
+    is('다녀와도', await water(), ['90', '물을 2℃ 낮게']);
+    await p.tap('[data-act=drip-last]');
+    is('지난번대로', await water(), ['92', '물을 2℃ 낮게']);
+    await p.reload();
+    await show(p, 'dripplan');
+    is('돌린 것은 돌린 대로', (await water())[0], '92');
+    await p.tap('[data-act=drip-take]');
+    is('다시 넣기', (await water())[0], '90');
+    await p.evaluate(() => (location.hash = '#driplog'));
+    await show(p, 'driplog');
+    is('목록의 제안', (await p.textContent('#view-driplog .fb >> nth=0')).includes('물을 2℃ 낮게'), true);
     // 에스프레소 평가와 칸이 섞이지 않는다
     await p.evaluate(() => (location.hash = '#shot/' + JSON.parse(localStorage['flair-shot-notes-1']).shots[0].id));
     await show(p, 'shot');
