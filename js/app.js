@@ -9,7 +9,7 @@ import * as how from './plan.js';
 import { mount, spark, course, at } from './chart.js';
 import { ask, context, parsePasted, embedded, toRecord } from './ai.js';
 import { ASKS, WORDS, encode } from './code.js';
-import { ORIGINS, OTHER, groupBeans, guessOrigin, readLabel, readBean, sameBean, packBean } from './beans.js';
+import { ORIGINS, OTHER, groupBeans, guessOrigin, originOf, readLabel, readBean, sameBean, packBean } from './beans.js';
 import { readKit, matchKit, addKit } from './kit.js';
 import { paint as drawBean } from './art.js';
 import { Pour } from './pour.js';
@@ -252,15 +252,14 @@ const rated = s => !!(s.taste && (s.taste.overall != null || s.taste.balance != 
 const score = T => (T && T.overall != null ? `${T.overall}점` : '');
 const whenGood = f => (f.state === 'rest' ? `${f.days}일 뒤부터 맛있어요` : f.state === 'late' ? '서둘러 마실 때' : f.state === 'old' ? '향이 줄었을 때' : f.days < 10 ? `맛있는 때 ${f.days + 1}일 남음` : '지금이 맛있을 때');
 const roasted = b => { const age = b.done ? null : ageAt(b); return age != null && age >= 0 ? `로스팅 ${age}일째${!b.care && age < 7 ? ', 아직 거칠 수 있어요' : ''}` : ''; };
-// row: 목록 한 줄에 들어갈 만큼만
-function aboutBean(b, row) {
-  const f = b.done ? null : prime(b), s = b.done ? null : stock(b), calm = f && f.state === 'peak' && f.days >= 10;
-  return [row && (f || s) ? '' : b.roaster, roasted(b), f && !(row && calm) && whenGood(f), s && (s.cups ? `${s.cups}잔${row ? '' : ' 남음'}` : `${n1(s.g)}g${row ? '' : ' 남음'}`)].filter(Boolean);
+function aboutBean(b) {
+  const f = b.done ? null : prime(b), s = b.done ? null : stock(b);
+  return [b.roaster, roasted(b), f && whenGood(f), s && (s.cups ? `${s.cups}잔 남음` : `${n1(s.g)}g 남음`)].filter(Boolean);
 }
 // 로스팅한 날부터 언제가 맛있는 때이고 지금은 어디인지
 function life(b, small) {
   const f = b.done ? null : prime(b); if (!f) return ''; const at = x => Math.round(Math.min(1, x / f.end) * 1000) / 10, s = stock(b), n = small ? 0 : rush(b, db.shots, aimed(planOf(b.id)));
-  return `<div class="life ${f.state}${small ? ' small' : ''}"><p><b>${whenGood(f)}</b><span>${n ? `하루 ${n}잔이면 맛있을 때 다 마셔요` : small ? '' : esc(roasted(b))}</span></p><div class="track" style="--a:${at(f.from)}%;--b:${at(f.to)}%;--n:${at(f.age)}%"><i></i></div>${small ? '' : `<div class="ends" style="--a:${at(f.from)}%;--b:${at(f.to)}%"><span>${f.from}일</span><span>${f.to}일</span></div>`}</div>`;
+  return `<div class="life ${f.state}${small ? ' small' : ''}"><p><b>${whenGood(f)}</b><span>${n ? `하루 ${n}잔이면 맛있을 때 다 마셔요` : small ? `<em>로스팅 </em>${f.age}일째` : esc(roasted(b))}</span></p><div class="track" style="--a:${at(f.from)}%;--b:${at(f.to)}%;--n:${at(f.age)}%"><i></i></div>${small ? '' : `<div class="ends" style="--a:${at(f.from)}%;--b:${at(f.to)}%"><span>${f.from}일</span><span>${f.to}일</span></div>`}</div>`;
 }
 // 아직 내린 적이 없는 원두는 내릴 곡선을 그려 보여 준다
 const drawn = r => { const t = []; for (let x = 0; x <= r.total; x += 0.25) t.push(x); return { t: [...t, r.total * 1.025], p: [...t.map(x => guideP(r, x)), 0] }; }; // 끝에는 레버를 푸는 선을 긋는다
@@ -272,22 +271,30 @@ function drawArt(el) {
 }
 const sized = globalThis.ResizeObserver ? new ResizeObserver(l => l.forEach(x => (x.target.isConnected ? drawArt(x.target) : sized.unobserve(x.target)))) : null;
 const arts = (box, bean) => box.querySelectorAll('canvas[data-art]').forEach(el => { el.bean = bean || by(db.beans, el.dataset.art); drawArt(el); if (sized) sized.observe(el); });
-let openDone = false;
+let shelfAt = ['', 0]; // 옆으로 넘겨 보던 자리
+// 당장 마실 원두를 포스터처럼 나란히 건다. 쓰던 원두가 맨 앞, 아직 오는 중인 원두가 맨 뒤
 function renderHome() {
-  const { groups, done: all } = grouped(), cur = by(db.beans, db.setup.beanId), done = all.filter(b => b !== cur), rest = groups.map(g => ({ ...g, beans: g.beans.filter(b => b !== cur) })).filter(g => g.beans.length), s = latest()[0], ask = s && real(s) && !rated(s) && Date.now() - s.at < 864e5;
-  const row = b => { const l = beanShots(b.id), top = Math.max(0, ...l.map(s => (s.taste && s.taste.overall) || 0)); if (b.wait) return `<button type="button" class="bn" data-act="got-bean" data-id="${esc(b.id)}">${art(b, true)}<span class="t"><b>${esc(b.name)}</b><small>받으면 눌러서 무게를 재 주세요</small></span></button>`; return `<button type="button" class="bn" data-act="${b.done ? 'bean-menu' : 'use-bean'}" data-id="${esc(b.id)}">${art(b, true)}<span class="t"><b>${esc(b.name)}</b><small>${esc((b.done ? [b.roaster] : aboutBean(b, true)).filter(Boolean).join(' · '))}</small></span><span class="n">${b.done ? '' : `<b>분쇄도 ${esc(planOf(b.id).grind)}</b>`}<small>${top ? `최고 ${top}점` : l.length ? '평가 전' : '새 원두'}</small></span></button>`; };
-  const others = rest.map(g => `${rest.length === 1 && g.name === OTHER ? '' : `<h3 class="day"><b>${esc(g.name)}</b></h3>`}${g.beans.map(row).join('')}`).join('') + (done.length ? `<details class="gone" id="gone"${openDone ? ' open' : ''}><summary>다 마신 원두 ${done.length}</summary>${done.map(row).join('')}</details>` : '');
-  $('view-brew').innerHTML = `<header class="hh"><h1>${cur || rest.length ? '어떤 원두로 내릴까요?' : '원두부터 추가해 주세요'}</h1><div class="lamps" id="lamps"></div>${cur || rest.length ? '<button class="btn" data-act="add-bean">+ 새 원두</button>' : ''}</header>
+  const { groups, done } = grouped(), cur = by(db.beans, db.setup.beanId), flat = w => groups.filter(g => !!g.wait === w).flatMap(g => g.beans).filter(b => b !== cur), list = [cur, ...flat(false), ...flat(true)].filter(Boolean), gone = done.filter(b => b !== cur).length;
+  const s = latest()[0], ask = s && real(s) && !rated(s) && Date.now() - s.at < 864e5, soon = groups.find(g => g.name === '먼저 마시기'), n = list.length, was = document.querySelector('.shelf'), key = cur ? cur.id : ''; if (was && shelfAt[0] === key) shelfAt[1] = was.scrollLeft; else shelfAt = [key, 0];
+  $('view-brew').innerHTML = `<header class="hh"><h1>${n ? '어떤 원두로 내릴까요?' : '원두부터 추가해 주세요'}</h1><div class="lamps" id="lamps"></div>${gone ? '<button class="link" data-act="gone-beans">다 마신 원두</button>' : ''}${n ? '<button class="btn" data-act="add-bean">+ 새 원두</button>' : ''}</header>
   ${ask ? `<div class="due2">${sees(s, 'p') ? spark(s.data, s.endT) : ''}<p>${dayName(s.at) === '오늘' ? '' : '어제 '}${clock(s.at)}에 내린 샷, ${s.draft ? `적던 평가가 있어요</p><a class="btn" href="#shot/${esc(s.id)}">이어 적기</a>` : `맛은 어땠나요?</p><div class="sc" role="group" aria-label="총점">${[1, 2, 3, 4, 5].map(i => `<button type="button" data-act="rate" data-id="${esc(s.id)}" data-v="${i}" aria-label="${i}점">${i}</button>`).join('')}</div>`}</div>` : ''}
-  <div class="hb${cur ? '' : ' none'}${others ? '' : ' solo'}">${cur ? hero(cur) : rest.length ? '' : `<div class="acts"><button class="btn main" data-act="add-bean">+ 새 원두</button><a class="btn" href="#plan">원두 없이 내리기</a></div>`}${others ? `<div class="oth">${others}</div>` : ''}</div>`;
-  const g = $('gone'); if (g) g.addEventListener('toggle', () => (openDone = g.open)); arts($('view-brew')); lamps();
+  ${n ? `<div class="shelf n${Math.min(n, 5)}">${list.map(b => poster(b, b === cur, n === 1, !!soon && soon.beans.includes(b))).join('')}</div>` : '<div class="acts"><button class="btn main" data-act="add-bean">+ 새 원두</button><a class="btn" href="#plan">원두 없이 내리기</a></div>'}`;
+  if (n) document.querySelector('.shelf').scrollLeft = shelfAt[1]; arts($('view-brew')); lamps();
 }
-// 지금 쓰는 원두. 카드 어디를 눌러도 내리는 법으로 간다
-function hero(b) {
-  const l = beanShots(b.id), s = l[0], show = [refShot(), ...l].find(x => sees(x, 'p')), r = db.setup.recipe, T = (s && s.taste) || {}, f = (k, v, u = '', c = '') => `<div${c}><dt>${k}</dt><dd>${v}<small>${u}</small></dd></div>`, left = stock(b), bar = life(b, true);
-  return `<a class="hero" href="#plan"><div class="pb">${art(b)}</div><div class="in${bar ? ' aged' : ''}"><p>${s && real(s) ? `${dayName(s.at)} 내린 원두` : b.example ? '예시 원두' : '새 원두'}</p><h2>${esc(b.name)}</h2><span>${esc((bar ? [b.roaster, roasted(b)] : aboutBean(b)).filter(Boolean).join(' · '))}</span>${bar}
+// 원두 하나. 어디를 눌러도 그 원두를 내리는 법으로 간다. solo: 하나뿐일 때는 옆으로 넓게
+function poster(b, cur, solo, soon) {
+  const to = cur ? 'class="bag hero" draggable="false" href="#plan"' : `class="bag" draggable="false" data-act="${b.wait ? 'got-bean' : 'use-bean'}" data-id="${esc(b.id)}" href="${b.wait ? '#brew' : '#plan'}"`, from = originOf(b), about = dots([from === OTHER || b.name.includes(from) ? '' : from, b.cup || b.roaster]);
+  const head = (top, sub) => `<div class="nm"><p>${top}</p><h2>${esc(b.name)}</h2><span>${esc(sub)}</span></div>`, go = t => (solo ? `<i class="btn main">${t}</i>` : '');
+  if (b.wait) return `<a ${to} data-wait><div class="pb">${art(b)}</div><div class="in">${head('오는 중', '받으면 눌러서 무게를 재 주세요')}${go('무게 재기')}</div></a>`;
+  const su = planOf(b.id), l = beanShots(b.id), s = l[0], show = [refShot(su), ...l].find(x => sees(x, 'p')), r = su.recipe, T = (s && s.taste) || {}, left = stock(b), f = (k, v, u = '', c = '') => `<div${c}><dt>${k}</dt><dd>${v}<small>${u}</small></dd></div>`;
+  return `<a ${to}><div class="pb">${art(b)}</div><div class="in">${head(soon && !cur ? '먼저 마실 원두' : s && real(s) ? `${dayName(s.at)} 내린 원두` : b.example ? '예시 원두' : '새 원두', about)}${life(b, true)}
     <div class="cv">${show ? spark(show.data, show.endT, 'big') : spark(drawn(r), r.total, 'big')}</div>
-    <dl class="facts">${f('분쇄도', esc(db.setup.grind))}${s ? f('지난 샷', T.overall != null ? T.overall : '–', T.overall != null ? '점' : '') : f('물', esc(db.setup.water), '℃')}${left ? f('남은 원두', left.cups || n1(left.g), left.cups ? '잔' : 'g', left.cups < 3 ? ' class="low"' : '') : ''}</dl><i class="btn main">이 원두로 내리기</i></div></a>`;
+    <dl class="facts">${f('분쇄도', esc(su.grind))}${s ? f('지난 샷', T.overall != null ? T.overall : '–', T.overall != null ? '점' : '') : f('물', esc(su.water), '℃')}${left ? f('남은 양', left.cups || n1(left.g), left.cups ? '잔' : 'g', left.cups < 3 ? ' class="low"' : '') : ''}</dl>${go('이 원두로 내리기')}</div></a>`;
+}
+function goneBeans() {
+  const cur = db.setup.beanId, l = grouped().done.filter(b => b.id !== cur), f = $('dlg-form'), top = b => Math.max(0, ...beanShots(b.id).map(s => (s.taste && s.taste.overall) || 0));
+  f.dataset.kind = 'gone'; f.innerHTML = `<h3>다 마신 원두</h3><div class="gone">${l.map(b => `<button type="button" class="bn" data-act="bean-menu" data-id="${esc(b.id)}">${art(b, true)}<span class="t"><b>${esc(b.name)}</b><small>${esc(b.roaster || '')}</small></span><small>${top(b) ? `최고 ${top(b)}점` : ''}</small></button>`).join('')}</div><div class="acts2"><button type="button" class="btn" data-act="close">닫기</button></div>`;
+  if (!$('dlg').open) $('dlg').showModal(); arts(f);
 }
 // 저울과 압력계가 이어져 있는지. 빠진 것이 있으면 그 자리에서 연결한다
 const NAME = { scale: '저울', em: '압력계' }, weak = r => gear.live(r) && gear[r].battery > 0 && gear[r].battery <= 15;
@@ -303,7 +310,7 @@ function pictured(kind, b, html) {
 }
 function beanMenu(id) {
   const b = by(db.beans, id); if (!b) return; const n = beanShots(id).length, left = b.done ? null : stock(b), it = (act, t) => `<button type="button" data-act="${act}" data-id="${esc(id)}">${t}</button>`;
-  pictured('menu', b, `<h3>${esc(b.name)}</h3><p class="tip">${esc([b.roaster, b.level, b.cup].filter(Boolean).join(' · '))}${b.title && b.title !== b.name ? `<br>${esc(b.title)}` : ''}</p>${life(b)}${left ? `<div class="stock"><p><b>${n1(left.g)}g 남음</b><span>${left.cups}잔쯤 · ${left.size}g 가운데</span></p><div class="meter"><i style="width:${Math.round(left.g / left.size * 100)}%"></i></div></div>` : ''}<div class="menu">${b.done ? it('use-bean', '다시 꺼내서 내리기') : ''}${n ? it('bean-log', `샷 ${n}개 보기`) : ''}${b.care && !b.done && !n ? it('weigh-bean', '저울로 무게 재기') : it('new-bag', '같은 원두를 새로 샀어요')}${it('edit-bean', left ? '남은 양과 원두 정보 수정' : '원두 정보 수정')}${b.done ? '' : it('pin-bean', b.pin ? '고정 해제' : '목록 맨 위에 고정') + it('done-bean', '다 마셨어요')}${b.url ? `<a href="${esc(b.url)}" target="_blank" rel="noopener">판매처 열기</a>` : ''}</div><div class="acts2"><button type="button" class="btn" data-act="close">닫기</button></div>`);
+  pictured('menu', b, `<h3>${esc(b.name)}</h3><p class="tip">${esc([b.roaster, b.level, b.cup].filter(Boolean).join(' · '))}${b.title && b.title !== b.name ? `<br>${esc(b.title)}` : ''}</p>${life(b)}${left ? `<div class="stock"><p><b>${n1(left.g)}g 남음</b><span>${left.cups}잔쯤 · ${left.size}g 가운데</span></p><div class="meter"><i style="width:${Math.round(left.g / left.size * 100)}%"></i></div></div>` : ''}<div class="menu">${b.done ? it('use-bean', '다시 꺼내서 내리기') : ''}${n ? it('bean-log', `샷 ${n}개 보기`) : ''}${b.care && !b.done && !n ? it('weigh-bean', '저울로 무게 재기') : it('new-bag', '같은 원두를 새로 샀어요')}${it('edit-bean', left ? '남은 양과 원두 정보 수정' : '원두 정보 수정')}${b.done ? '' : it('pin-bean', b.pin ? '고정 해제' : '맨 앞에 고정') + it('done-bean', '다 마셨어요')}${b.url ? `<a href="${esc(b.url)}" target="_blank" rel="noopener">판매처 열기</a>` : ''}</div><div class="acts2"><button type="button" class="btn" data-act="close">닫기</button></div>`);
 }
 function beanOpts(val) {
   const { groups, done } = grouped(), now = done.filter(b => b.id === val), list = now.length ? [...groups, { name: '다 마심', beans: now }] : groups;
@@ -1099,7 +1106,7 @@ const acts = {
   'pick-all': () => { const all = [...document.querySelectorAll('#view-log .shots a')].map(a => a.dataset.id); picked = new Set(picked.size === all.length ? [] : all); renderLog(); },
   'pick-del': () => { const ids = picked; picked = null; dropShots(ids); renderLog(); },
   'f-log': el => { const id = el.dataset.id, x = el.parentElement.scrollLeft; if (id === 'good') filter.good = !filter.good; else filter.bean = filter.bean === id ? '' : id; most = 60; renderLog(); const c = document.querySelector('.filters'); if (c) c.scrollLeft = x; },
-  'bean-menu': el => beanMenu(el.dataset.id), 'add-bean': () => editBean(), 'edit-bean': el => editBean(el.dataset.id), 'use-bean': el => { const b = by(db.beans, el.dataset.id); if (!b) return; delete b.done; choose(b.id); },
+  'bean-menu': el => beanMenu(el.dataset.id), 'gone-beans': goneBeans, 'add-bean': () => editBean(), 'edit-bean': el => editBean(el.dataset.id), 'use-bean': el => { const b = by(db.beans, el.dataset.id); if (!b) return; delete b.done; choose(b.id); },
   'pin-bean': el => { const b = by(db.beans, el.dataset.id); if (b.pin) delete b.pin; else b.pin = true; persist(); $('dlg').close(); redraw(); toast(b.pin ? '목록 맨 위에 고정했어요.' : '고정을 풀었어요.'); },
   'done-bean': el => { finishBean(el.dataset.id); $('dlg').close(); goTo('#brew'); }, 'new-bag': el => newBag(el.dataset.id), 'got-bean': el => newBag(el.dataset.id), 'weigh-bean': el => newBag(el.dataset.id, true), 'bean-apart': () => editBean('', offered),
   'copy-bean': () => copy(location.origin + location.pathname + packBean(offered), '주소를 복사했어요.'),
