@@ -249,3 +249,11 @@ ok('말로 고른 물 온도를 숫자로 옮긴다', () => {
   assert.equal(d.shots[0].setup.water, 98);
   assert.deepEqual(d.chat, []);
 });
+ok('원두를 대표하는 샷: 기준 샷, 가장 높은 점수, 마지막 샷 순서', () => {
+  const s = (id, overall) => ({ id, taste: overall ? { overall } : {} }),
+    l = [s('d', 3), s('c', 4), s('b', 4), s('a')];
+  assert.equal(pl.keeper(l).id, 'c');
+  assert.equal(pl.keeper(l, { 'x|flat': 'a', 'y|flat': 'z' }).id, 'a');
+  assert.equal(pl.keeper([s('b'), { id: 'a' }]).id, 'b');
+  assert.equal(pl.keeper([]), null);
+});

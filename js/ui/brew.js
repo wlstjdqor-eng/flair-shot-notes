@@ -1,15 +1,16 @@
 // 원두 고르기 화면 (#brew)
 import { db } from '../store.js';
-import { aimed } from '../coach.js';
+import { aimed, measure } from '../coach.js';
+import { keeper } from '../plan.js';
 import { spark } from '../chart.js';
 import { bands } from '../art.js';
 import { embedded } from '../ai.js';
 import { originOf, OTHER } from '../beans.js';
 import { cupOf } from '../taste.js';
 import { cost, won } from '../cost.js';
-import { esc, $, by, real, dayName, clock, latest, planOf, n1, sees, dots } from './base.js';
+import { esc, $, by, real, dayName, clock, latest, planOf, n1, sees, dots, grinderOf } from './base.js';
 import { gear, flow, zero, following } from './session.js';
-import { stock, rated, grouped, arts, beanShots, drawn, life } from './beaninfo.js';
+import { stock, rated, grouped, art, arts, beanShots, drawn, life } from './beaninfo.js';
 import { put } from './go.js';
 import { feedback } from './log.js';
 import { said } from './shot.js';
@@ -40,7 +41,7 @@ export function renderHome() {
         .flatMap(g => g.beans)
         .filter(b => b !== cur),
     list = [cur, ...flat(false), ...flat(true)].filter(Boolean),
-    gone = done.filter(b => b !== cur).length;
+    gone = done.filter(b => b !== cur);
   const s = latest().find(x => real(x) && x.draft && Date.now() - x.at < 6048e5) || latest()[0],
     ask = s && real(s) && (s.draft || Date.now() - s.at < 864e5),
     n = list.length,
@@ -49,12 +50,28 @@ export function renderHome() {
   if (was && shelfAt[0] === key) shelfAt[1] = was.scrollLeft;
   else shelfAt = [key, 0];
   $('view-brew').innerHTML =
-    `<header class="hh"><h1>${n ? '원두 선택' : '원두부터 추가해 주세요'}</h1><div class="lamps" id="lamps"></div>${gone ? '<button class="link" data-act="gone-beans">다 마신 원두</button>' : ''}${n ? '<button class="btn" data-act="add-bean">+ 새 원두</button>' : ''}</header>
+    `<div class="now"><header class="hh"><h1>${n ? '원두 선택' : '원두부터 추가해 주세요'}</h1><div class="lamps" id="lamps"></div>${n ? '<button class="btn" data-act="add-bean">+ 새 원두</button>' : ''}</header>
   ${ask ? lastRow(s) : ''}
-  ${n ? `<div class="shelf n${Math.min(n, 5)}">${list.map(b => poster(b, b === cur, n === 1)).join('')}</div>` : '<div class="acts"><button class="btn main" data-act="add-bean">+ 새 원두</button><a class="btn" href="#plan">원두 없이 내리기</a></div>'}`;
+  ${n ? `<div class="shelf n${Math.min(n, 5)}">${list.map(b => poster(b, b === cur, n === 1)).join('')}</div>` : '<div class="acts"><button class="btn main" data-act="add-bean">+ 새 원두</button><a class="btn" href="#plan">원두 없이 내리기</a></div>'}</div>${gone.length ? `<section class="past"><h2>다 마신 원두</h2><ul>${gone.map(past).join('')}</ul></section>` : ''}`;
   if (n) document.querySelector('.shelf').scrollLeft = shelfAt[1];
   arts($('view-brew'));
   lamps();
+}
+// 다 마신 원두 한 줄: 어떤 원두였고, 어떻게 내렸을 때 가장 좋았는지. 누르면 그 샷이 열리고, 다시 꺼내는 일은 ⋯에 있다
+function past(b) {
+  const l = beanShots(b.id),
+    s = keeper(l, db.refs),
+    id = esc(b.id),
+    from = originOf(b),
+    who = `<i>${art(b, true)}</i><div class="who"><h3>${named(b)}</h3><p>${esc(dots([b.roaster, from === OTHER || b.name.includes(from) ? '' : from, b.level]))}</p><p class="cn">${esc(cupOf(b).join(', '))}</p></div>`,
+    more = `<button type="button" class="back" data-act="bean-menu" data-id="${id}" aria-label="${esc(b.name)} 메뉴"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.500 12h.01M12 12h.01M18.500 12h.01"/></svg></button>`;
+  if (!s) return `<li><a href="#brew" data-act="bean-menu" data-id="${id}">${who}<p class="none">내린 샷이 없어요</p></a>${more}</li>`;
+  const u = s.setup,
+    T = s.taste || {},
+    did = measure(s),
+    f = (k, v, x = '') => `<div><dt>${k}</dt><dd>${v}<small>${x}</small></dd></div>`,
+    why = Object.values(db.refs).includes(s.id) ? '기준 샷' : T.overall != null ? (l.length > 1 ? '가장 좋았던 샷' : '내린 샷') : '마지막 샷';
+  return `<li><a href="#shot/${esc(s.id)}">${who}<div class="set"><p><b>${why}</b><span>${esc(dots([T.overall != null && `${T.overall}점`, dayName(s.at), u.grinderId !== db.setup.grinderId && grinderOf(u.grinderId).name]))}</span></p><dl class="facts">${f('분쇄도', esc(u.grind))}${f('원두', n1(u.dose), 'g')}${f('물', n1(u.water), '℃')}${f('추출', n1(s.finalW), 'g')}${f('시간', Math.round(s.endT), '초')}${f('압력', n1(did ? did.holdP : s.recipe.holdP), '바')}</dl></div>${sees(s, 'p') ? spark(s.data, s.endT, 'big') : '<i></i>'}</a>${more}</li>`;
 }
 // 이름 끝의 가공 방식은 다음 줄에 옅게 적는다
 const PROCESS =

@@ -147,7 +147,7 @@ export function away() {
   const keep =
       ['goods', 'again'].includes(kind) ||
       (kind === 'bean' && S.editing && 'sizes' in S.editing) ||
-      (!['advice', 'fit', 'gone', 'menu'].includes(kind) && typedIn(f)),
+      (!['advice', 'fit', 'menu'].includes(kind) && typedIn(f)),
     was = { ...f.dataset },
     cls = $('dlg').className,
     ed = S.editing,

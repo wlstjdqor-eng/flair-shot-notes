@@ -26,6 +26,10 @@ const day = 864e5,
     d.shots = d.shots.filter(s => s.setup.beanId !== b.id);
     d.setup = { ...d.setup, dose: 18, water: 96, changed: null, recipe: { ...d.recipes[0] } };
   },
+  drunk = d => {
+    d.beans.slice(2).forEach(b => (b.done = true));
+    d.shots = d.shots.filter(s => s.setup.beanId !== 'k4');
+  },
   priced = d => d.beans.forEach((b, i) => Object.assign(b, { size: 200, price: 18000 + i * 3000 }));
 
 module.exports = {
@@ -37,7 +41,9 @@ module.exports = {
   brewprice: ['#brew', priced],
   brewone: ['#brew', d => Object.assign(d, { beans: d.beans.slice(0, 1) })],
   brewnone: ['#brew', none],
-  gone: ['#brew', '[data-act=gone-beans]'],
+  brewpast: ['#brew', drunk, '.past [data-act=bean-menu] >> nth=-1', '#dlg [data-act=close]'],
+  brewallpast: ['#brew', d => (d.beans.forEach(b => (b.done = true)), (d.setup.beanId = ''))],
+  menupast: ['#brew', '.past [data-act=bean-menu]'],
   add: ['#brew', '[data-act=add-bean]'],
   addlink: [NEW],
   again: [OLD],

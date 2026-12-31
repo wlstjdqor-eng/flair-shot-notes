@@ -1,4 +1,4 @@
-// 원두 창들: 메뉴, 추가와 수정, 새 봉투, 다 마신 원두, 도구 등록
+// 원두 창들: 메뉴, 추가와 수정, 새 봉투, 도구 등록
 import * as how from '../plan.js';
 import { db, localDate, uid } from '../store.js';
 import { aimed } from '../coach.js';
@@ -15,21 +15,10 @@ import { stock, lastUse, grouped, arts, beanShots, life, art } from './beaninfo.
 import { keepWeight, redraw, choose } from './plan.js';
 import { put } from './go.js';
 import { relearn } from './log.js';
-import { pop, bar, prevBtn, DONE } from './window.js';
+import { pop, bar, DONE } from './window.js';
 import { renderGear, openRows } from './gear.js';
 import { route, goTo } from './nav.js';
 
-export function goneBeans() {
-  const cur = db.setup.beanId,
-    l = grouped().done.filter(b => b.id !== cur),
-    f = $('dlg-form'),
-    top = b => Math.max(0, ...beanShots(b.id).map(s => (s.taste && s.taste.overall) || 0));
-  pop(
-    'gone',
-    `${bar('다 마신 원두')}<div class="gone">${l.map(b => `<button type="button" class="bn" data-act="bean-menu" data-id="${esc(b.id)}">${art(b, true)}<span class="t"><b>${esc(b.name)}</b><small>${esc(b.roaster || '')}</small></span><small>${top(b) ? `최고 ${top(b)}점` : ''}</small></button>`).join('')}</div>`,
-  );
-  arts(f);
-}
 // 왼쪽에 원두 그림이 있는 창
 function pictured(kind, b, html) {
   pop(
@@ -40,8 +29,7 @@ function pictured(kind, b, html) {
   arts($('dlg-form'), b);
 }
 export function beanMenu(id) {
-  const b = by(db.beans, id),
-    from = $('dlg').open && $('dlg-form').dataset.kind === 'gone' ? prevBtn('gone-beans', '다 마신 원두로') : '';
+  const b = by(db.beans, id);
   if (!b) return;
   const n = beanShots(id).length,
     left = b.done ? null : stock(b),
@@ -51,7 +39,7 @@ export function beanMenu(id) {
   pictured(
     'menu',
     b,
-    `${bar(esc(b.name), `${esc([b.roaster, b.level, b.cup].filter(Boolean).join(' · '))}${b.title && b.title !== b.name ? `<br>${esc(b.title)}` : ''}`, from)}${life(b)}${left ? `<div class="stock"><p><b>${n1(left.g)}g 남음</b><span>${left.cups}잔쯤 · ${left.size}g 가운데</span></p><div class="meter"><i style="width:${Math.round((left.g / left.size) * 100)}%"></i></div></div>` : ''}${c ? `<div class="stock"><p><b>한 잔 ${won(c.cup)}원</b><span>100g ${won(c.per100)}원 · ${n1(c.size)}g ${won(c.price)}원</span></p></div>` : ''}${paid.length > 1 ? `<table class="paid"><caption>구매처별 100g 가격</caption>${paid.map(x => `<tr${x.now ? ' class="on"' : ''}><th scope="row">${esc(x.roaster || '–')}</th><td>${x.now ? '지금 봉투' : x.roast ? `${+x.roast.slice(5, 7)}월 로스팅` : ''}</td><td>${won(x.per100)}원</td></tr>`).join('')}</table>` : ''}<div class="menu pairs">${b.done ? it('use-bean', '다시 꺼내서 내리기') : ''}${n ? it('bean-log', `샷 ${n}개 보기`) : ''}${b.care && !b.done && !n ? it('weigh-bean', '저울로 무게 재기') : it('new-bag', '같은 원두를 새로 샀어요')}${c ? '' : it('price-bean', '가격 적기')}${it('edit-bean', left ? '남은 양과 원두 정보 수정' : '원두 정보 수정')}${b.done ? '' : it('pin-bean', b.pin ? '고정 해제' : '맨 앞에 고정') + it('done-bean', '다 마셨어요')}${b.url ? `<a href="${esc(b.url)}" target="_blank" rel="noopener">판매처 열기</a>` : ''}</div>`,
+    `${bar(esc(b.name), `${esc([b.roaster, b.level, b.cup].filter(Boolean).join(' · '))}${b.title && b.title !== b.name ? `<br>${esc(b.title)}` : ''}`)}${life(b)}${left ? `<div class="stock"><p><b>${n1(left.g)}g 남음</b><span>${left.cups}잔쯤 · ${left.size}g 가운데</span></p><div class="meter"><i style="width:${Math.round((left.g / left.size) * 100)}%"></i></div></div>` : ''}${c ? `<div class="stock"><p><b>한 잔 ${won(c.cup)}원</b><span>100g ${won(c.per100)}원 · ${n1(c.size)}g ${won(c.price)}원</span></p></div>` : ''}${paid.length > 1 ? `<table class="paid"><caption>구매처별 100g 가격</caption>${paid.map(x => `<tr${x.now ? ' class="on"' : ''}><th scope="row">${esc(x.roaster || '–')}</th><td>${x.now ? '지금 봉투' : x.roast ? `${+x.roast.slice(5, 7)}월 로스팅` : ''}</td><td>${won(x.per100)}원</td></tr>`).join('')}</table>` : ''}<div class="menu pairs">${b.done ? it('use-bean', '다시 꺼내서 내리기') : ''}${n ? it('bean-log', `샷 ${n}개 보기`) : ''}${b.care && !b.done && !n ? it('weigh-bean', '저울로 무게 재기') : it('new-bag', '같은 원두를 새로 샀어요')}${c ? '' : it('price-bean', '가격 적기')}${it('edit-bean', left ? '남은 양과 원두 정보 수정' : '원두 정보 수정')}${b.done ? '' : it('pin-bean', b.pin ? '고정 해제' : '맨 앞에 고정') + it('done-bean', '다 마셨어요')}${b.url ? `<a href="${esc(b.url)}" target="_blank" rel="noopener">판매처 열기</a>` : ''}</div>`,
   );
 }
 // 쓰던 원두가 빠지면 최근에 쓴 다른 원두로 옮긴다. 되돌릴 수 있게 옮기기 전의 것을 돌려준다
@@ -74,7 +62,7 @@ export function finishBean(id) {
   b.done = true;
   delete b.pin;
   persist();
-  toast('다 마신 원두로 옮겼어요. 기록은 남아 있어요.', () => {
+  toast('다 마신 원두로 옮겼어요. 첫 화면 아래에 있어요.', () => {
     delete b.done;
     if (pin) b.pin = true;
     Object.assign(db, was);

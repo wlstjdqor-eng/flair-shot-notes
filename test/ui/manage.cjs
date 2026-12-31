@@ -157,7 +157,7 @@ module.exports = async () => {
   is(
     '다 마심',
     [
-      await p.locator('[data-act=gone-beans]').count(),
+      await p.locator('.past li').count(),
       await row(),
       await slide(),
       await saved(`d.setup.beanId`),
@@ -165,9 +165,18 @@ module.exports = async () => {
     ],
     [1, ['*', 'k5', 'k2', 'k4'], [false, 0], 'k1', true],
   );
+  is(
+    '다 마신 원두는 같은 화면 아래에 컵노트와 내린 값까지',
+    await p.evaluate(() => {
+      const q = s => [...document.querySelectorAll('.past ' + s)].map(e => e.textContent);
+      return [location.hash, q('.cn'), q('.set b'), q('dt').join(' '), q('dd')[0]];
+    }),
+    ['#brew', ['딸기'], ['가장 좋았던 샷'], '분쇄도 원두 물 추출 시간 압력', '4.8'],
+  );
+  is('아래에 더 있다는 것이 보인다', await p.evaluate(() => document.querySelector('.past h2').getBoundingClientRect().bottom <= innerHeight), true);
   await p.screenshot({ path: `${out}/g2-four.png` });
   await undo();
-  is('다 마심 되돌리기', [await p.locator('[data-act=gone-beans]').count(), await saved(`[d.setup.beanId, d.setup.grind]`)], [0, ['k3', 4.4]]);
+  is('다 마심 되돌리기', [await p.locator('.past li').count(), await saved(`[d.setup.beanId, d.setup.grind]`)], [0, ['k3', 4.4]]);
   await p.click('.hero');
   await plan();
   await menu('done-bean');
@@ -181,8 +190,14 @@ module.exports = async () => {
   ]);
   await p.click('#dlg [data-act=close]');
   await home();
-  await p.click('[data-act=gone-beans]');
-  await p.click('.gone [data-id=k3]');
+  await p.click('.past li>a');
+  await p.waitForSelector('#detail svg');
+  is('줄을 누르면 그 샷', await p.textContent('.name h2'), '에티오피아 예가체프 첼베사 워시드');
+  const past = () => p.evaluate(() => Math.round(document.getElementById('view-brew').scrollTop));
+  await p.click('#view-shot .back[href]');
+  await p.waitForSelector('#view-brew:not([hidden])');
+  is('돌아오면 보던 자리', (await past()) > 0, true);
+  await p.click('.past [data-act=bean-menu][data-id=k3]');
   await p.click('#dlg .menu [data-act=use-bean]');
   await plan();
   is('다 마신 원두를 다시 쓰기', await saved(`[d.setup.beanId, d.beans.find(b => b.id === 'k3').done || false]`), ['k3', false]);

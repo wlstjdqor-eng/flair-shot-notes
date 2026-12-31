@@ -16,6 +16,12 @@ const level = (db, id) => levelOf(by(db.beans, id));
 // 같은 원두, 바스켓, 그라인더로 내린 마지막 샷
 export const lastOf = (db, su) => db.shots.filter(s => same(s.setup, su) && !s.demo).sort(byNew)[0] || null;
 // 같은 조합으로 이 샷보다 먼저 내린 샷, 최신순
+// 이 원두를 어떻게 내렸는지 대표하는 샷. 직접 정한 기준 샷, 점수가 가장 높은 샷, 마지막 샷 순서로 고른다. shots는 최신순
+export function keeper(shots, refs = {}) {
+  const ids = Object.values(refs),
+    top = Math.max(0, ...shots.map(s => (s.taste && s.taste.overall) || 0));
+  return shots.find(s => ids.includes(s.id)) || shots.find(s => top && s.taste && s.taste.overall === top) || shots[0] || null;
+}
 export const historyOf = (db, s) => db.shots.filter(h => h.at < s.at && same(h.setup, s.setup) && real(h) === real(s)).sort(byNew);
 
 // 처음 쓰는 조합의 시작 분쇄도(어림한 값). 같은 원두를 다른 바스켓으로 내린 샷, 없으면 최근에 맛있던 다른 원두의 샷에서 잡는다

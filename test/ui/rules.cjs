@@ -88,7 +88,7 @@ module.exports = async () => {
     ['기준값', '#plan', tap('#more>summary', '[data-act=why]')],
     ['레시피 저장', '#plan', tap('#more>summary', '[data-act=save-recipe]')],
     ['원두 추가', '#brew', tap('[data-act=add-bean]')],
-    ['다 마신 원두', '#brew', tap('[data-act=gone-beans]')],
+    ['다 마신 원두 메뉴', '#brew', tap('.past .back')],
     ['기록 고치기', '#shot/s2', tap('[data-act=fix-shot]')],
     ['향 고르기', '#shot/s2', tap('[data-act=edit-taste]', '[data-act=scents]')],
   ];

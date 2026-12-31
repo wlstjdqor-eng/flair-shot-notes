@@ -40,22 +40,7 @@ import { keptAt, keepTaste, noteChip, penned, fitMap, drawTaste, tasted, padAt, 
 import { renderShot, saveFix, fixShot } from './shot.js';
 import { pop, bar, DONE, away } from './window.js';
 import { readAdvice, openAdvice } from './advice.js';
-import {
-  finishBean,
-  leaveBean,
-  priced,
-  billed,
-  typedWon,
-  grams,
-  offered,
-  newBag,
-  editBean,
-  takeKit,
-  saveBag,
-  nameCup,
-  beanMenu,
-  goneBeans,
-} from './beans.js';
+import { finishBean, leaveBean, priced, billed, typedWon, grams, offered, newBag, editBean, takeKit, saveBag, nameCup, beanMenu } from './beans.js';
 import { shotOfAdvice, PLAN, busy, send, renderCoach, waitingTab, talkOn } from './coach.js';
 import { toggleMic } from './mic.js';
 import { renderGear, knownText, connect, onScale, LEAST, copy, report, bring, saveFile } from './gear.js';
@@ -486,7 +471,6 @@ export const acts = {
     if (c) c.scrollLeft = x;
   },
   'bean-menu': el => beanMenu(el.dataset.id),
-  'gone-beans': goneBeans,
   'add-bean': () => editBean(),
   'edit-bean': el => editBean(el.dataset.id),
   'use-bean': el => {

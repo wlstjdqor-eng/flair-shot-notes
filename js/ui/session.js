@@ -301,7 +301,7 @@ export function arm(sim) {
   drawLive();
 }
 export function started() {
-  if ($('dlg').open && ['cup-name', 'advice', 'menu', 'gone', 'fit'].includes($('dlg-form').dataset.kind)) $('dlg').close();
+  if ($('dlg').open && ['cup-name', 'advice', 'menu', 'fit'].includes($('dlg-form').dataset.kind)) $('dlg').close();
   S.got.ask = false;
   run.cue = null;
 }
