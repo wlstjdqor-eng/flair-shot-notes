@@ -1,6 +1,8 @@
 // Claude 코치. 로그인한 Claude 계정(요금제) 안에서만 쓴다. API 키는 쓰지 않는다.
 // 답은 claude.ai 안의 코치 창(relay.js)에서만 받는다. 앱은 그 창을 열고, 고른 제안을 돌려받는다
 import { analyze, aimed, diff, measure } from './coach.js';
+import { tasteLine } from './taste.js';
+import { ageAt } from './fresh.js';
 export const embedded = () => !!(globalThis.window && window.claude && window.claude.use);
 
 // Claude가 바꾸자고 할 수 있는 항목과 허용 범위. 범위를 벗어난 제안은 적용하지 않는다.
@@ -18,6 +20,9 @@ const system = (rule, none) => `당신은 수동 레버 머신 플레어 58로 �
 - "설정"은 목표이고 "실제"는 저울과 압력계로 잰, 사용자가 실제로 한 추출입니다. 둘이 다르면 실제를 기준으로 판단합니다.
 - 물 온도는 주전자에서 붓는 물의 온도입니다. 예열 단계는 추출 헤드 온도로, 3단계가 가장 뜨겁습니다.
 - 유량 급증은 압력이 그대로인데 유량이 갑자기 뛴 순간입니다. 채널링일 가능성이 있을 뿐 확정은 아니며, 사용자가 눈으로 본 물총을 더 믿습니다.
+- 향은 은은, 또렷, 터짐 순서로 세집니다. 어떤 향이 있는지는 원두가 정하고 얼마나 드러나는지는 추출이 정합니다. 그러니 봉투에 적힌 컵노트가 이번에 얼마나 나왔는지를 보고, 그 원두에 없는 향을 만들려고 하지 않습니다.
+- "시면서 씀"은 물이 고르게 지나가지 않았다는 표시로 보고, 떫음은 고르지 않거나 많이 녹은 쪽, 풋내는 덜 녹은 쪽으로 봅니다.
+- 로스팅한 지 오래될수록 가스가 빠져 물이 빨리 지나가므로 분쇄도를 조금 곱게 해야 할 수 있습니다. 두 달 가까이 지난 원두의 약한 향은 추출로 다 되돌릴 수 없으니 그렇다고 말해 줍니다. 일주일이 안 된 원두는 며칠 더 두는 것도 방법입니다.
 - "예시" 또는 "시연"이라고 적힌 샷은 실제로 내린 샷이 아닙니다. 그런 샷뿐이면 그렇다고 말합니다.
 
 답하는 법:
@@ -32,7 +37,6 @@ const TAG = `맨 마지막 줄에 "[적용] 항목=값" 한 줄을 씁니다. �
 const SYSTEM = system(TAG, '마지막 줄은 [적용] 없음으로 씁니다');
 
 const v = (x, u = '') => (x == null ? '기록 없음' : `${Math.round(x * 10) / 10}${u}`);
-const BAL = ['찌르는 신맛', '살짝 심', '균형', '살짝 씀', '씀'], BODY = ['묽음', '살짝 묽음', '적당', '살짝 진함', '진함'], SPURT = ['없음', '조금', '많음'];
 // 저울과 압력계로 잰, 사용자가 실제로 한 추출
 function didLine(s) {
   const d = measure(s), m = s.measured || {};
@@ -40,7 +44,7 @@ function didLine(s) {
 }
 function describe(s, prev, names) {
   const a = analyze(s), T = s.taste || {}, u = s.setup, r = s.recipe, d = new Date(s.at);
-  const taste = [T.overall != null && `총점 ${T.overall}/5`, T.balance != null && BAL[T.balance + 2], T.body != null && `농도 ${BODY[T.body + 2]}`, T.aroma != null && `향 ${T.aroma}/5`, T.spurt != null && `물총 ${SPURT[T.spurt]}`, T.notes && T.notes.length && `느낀 맛 ${T.notes.join(', ')}`, T.memo && `메모 "${T.memo.slice(0, 300)}"`].filter(Boolean).join(', ');
+  const taste = [...tasteLine(T), T.memo && `메모 "${T.memo.slice(0, 300)}"`].filter(Boolean).join(', ');
   return [`${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}시${s.example ? ' [예시]' : s.demo ? ' [시연]' : ''} · ${names.bean(u.beanId)} · ${names.basket(u.basketId)}${u.paper ? '+종이필터' : ''} · ${names.grinder(u.grinderId)} ${u.grind}`,
     `  설정: 도징 ${aimed(u)}g, 물 ${u.water}℃, 예열 ${u.preheat}단계, 적시기 ${r.piP}바 ${r.piT}초, 가압 ${r.ramp}초, 유지 ${r.holdP}바, 끝 ${r.endP}바, 목표 ${r.yield}g/${r.total}초`,
     didLine(s) && `  실제: ${didLine(s)}`,
@@ -50,7 +54,7 @@ function describe(s, prev, names) {
 // shots: 최신순. focus: 지금 이야기하는 샷
 export function context({ focus, shots, bean, grinder, names }) {
   const list = shots.slice(0, 12), out = [];
-  if (bean) out.push(`원두: ${bean.name}, ${bean.level || ''}${bean.roast ? `, 로스팅 ${bean.roast}` : ''}${bean.cup ? `, 컵노트 ${bean.cup}` : ''}`);
+  if (bean) out.push(`원두: ${bean.name}, ${bean.level || ''}${bean.roast ? `, 로스팅 ${bean.roast}${ageAt(bean) != null ? `(${ageAt(bean)}일째)` : ''}` : ''}${bean.cup ? `, 컵노트 ${bean.cup}` : ''}`);
   if (grinder) out.push(`그라인더: ${grinder.name}, 한 단계 ${grinder.step}, 숫자를 ${grinder.finer === 'up' ? '늘리면' : '줄이면'} 고와짐`);
   if (focus) {
     out.push('\n지금 이야기하는 샷:\n' + describe(focus, null, names));

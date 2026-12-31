@@ -1,7 +1,8 @@
 // 앱(블루투스가 되는 브라우저)과 claude.ai 안의 코치 창을 주소로 잇는다.
 // 앱 → 코치 창: #a-…  샷 기록과 질문(code.js)   /   코치 창 → 앱: #set-…  답
 import { ask, FIELDS } from './ai.js';
-import { decode, tell, tasteLine } from './code.js';
+import { decode, tell } from './code.js';
+import { tasteLine } from './taste.js';
 export const APP = 'https://wlstjdqor-eng.github.io/flair-shot-notes/';
 export const COACH = 'https://claude.ai/artifact/6ni8ntqL3vyDd4qnYuHxpr';
 

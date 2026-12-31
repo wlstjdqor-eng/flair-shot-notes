@@ -31,16 +31,24 @@ export function guessOrigin(name) {
   let hit = PLACES.filter(([n]) => country(n)); if (!hit.length) hit = PLACES.filter(([, list]) => list.split(' ').some(place));
   return hit.length > 1 ? BLEND : hit.length ? hit[0][0] : '';
 }
+// 쇼핑몰 상품명을 그대로 붙여 넣으면 앞의 [로스터리]와 몇 g인지를 떼어 내고, 로스팅 정도도 적혀 있으면 읽는다
+export function readLabel(text) {
+  const m = String(text || '').match(/^\s*[[(【]([^\])】]+)[\])】]\s*(.+)$/), roaster = m ? m[1].trim() : ''; let name = (m ? m[2] : String(text || '')).trim(), size = null;
+  const w = name.match(/(^|[\s([,/·_-])(\d{2,4}|\d(?:\.\d+)?)\s*(kg|g|킬로|그램)(?=$|[\s)\],/·_-])/i);
+  if (w) { const g = w[2] * (/k|킬/i.test(w[3]) ? 1000 : 1); if (g >= 50 && g <= 5000) { size = g; const rest = name.replace(w[0], w[1]).replace(/[([]\s*[)\]]/g, '').replace(/\s{2,}/g, ' ').replace(/[\s,/·_-]+$/, '').trim(); if (rest) name = rest; } }
+  return { name, roaster, size, level: (name.match(/중약배전|중강배전|약배전|중배전|강배전/) || [''])[0] };
+}
 export const originOf = b => b.origin || guessOrigin(b.name) || OTHER;
 
 // 원두를 추가한 때. 예전 기록에는 없어서 만든 순간이 담긴 id에서 읽는다
 export const bornAt = b => { if (b.at) return b.at; const t = parseInt(String(b.id).slice(0, 8), 36); return /^[0-9a-z]{9,}$/.test(b.id) && t > 16e11 && t < 4e12 ? t : 0; };
 
-// 고정한 원두가 맨 위, 나머지는 나라별로. 나라와 원두 모두 최근에 쓴 것이 먼저다. used(id)는 마지막으로 내린 때
-export function groupBeans(beans, used = () => 0) {
+// 고정한 원두가 맨 위, 다음은 먼저 마실 원두, 나머지는 나라별로. 나라와 원두 모두 최근에 쓴 것이 먼저다. used(id)는 마지막으로 내린 때
+export function groupBeans(beans, used = () => 0, first = () => false) {
   const last = new Map(beans.map(b => [b, Math.max(used(b.id) || 0, bornAt(b))])), sort = l => l.sort((a, b) => last.get(b) - last.get(a)), out = [];
   const open = beans.filter(b => !b.done), pins = sort(open.filter(b => b.pin)); if (pins.length) out.push({ name: '고정', pin: true, beans: pins });
-  const map = new Map(); for (const b of sort(open.filter(b => !b.pin))) { const o = originOf(b); if (!map.has(o)) map.set(o, []); map.get(o).push(b); }
+  const soon = sort(open.filter(b => !b.pin && first(b))); if (soon.length) out.push({ name: '먼저 마시기', beans: soon });
+  const map = new Map(); for (const b of sort(open.filter(b => !b.pin && !soon.includes(b)))) { const o = originOf(b); if (!map.has(o)) map.set(o, []); map.get(o).push(b); }
   for (const [name, list] of map) out.push({ name, beans: list });
   return { groups: out, done: sort(beans.filter(b => b.done)) };
 }

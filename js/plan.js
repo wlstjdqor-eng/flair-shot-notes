@@ -1,6 +1,7 @@
 // 원두마다 내리는 법을 정한다. 화면을 모르는 순수한 계산.
 // 지금 고른 원두의 것은 db.setup, 나머지는 db.plans[원두 id]에 둔다. 정해 둔 것이 없으면 마지막으로 내린 샷에서, 처음이면 어림해서 만든다.
 import { advise, aimed } from './coach.js';
+import { fresh as prime, regrind } from './fresh.js';
 
 const by = (list, id) => (list || []).find(x => x.id === id), byNew = (a, b) => b.at - a.at, r2 = x => Math.round(x * 100) / 100, copy = x => JSON.parse(JSON.stringify(x));
 const real = s => !s.example && !s.demo;
@@ -16,13 +17,13 @@ export const lastOf = (db, su) => db.shots.filter(s => same(s.setup, su) && !s.d
 export const historyOf = (db, s) => db.shots.filter(h => h.at < s.at && same(h.setup, s.setup) && real(h) === real(s)).sort(byNew);
 
 // 처음 쓰는 조합의 시작 분쇄도(어림한 값). 같은 원두를 다른 바스켓으로 내린 샷, 없으면 최근에 맛있던 다른 원두의 샷에서 잡는다
-// 가변직경은 일반보다 두 단계 굵게, 로스팅이 한 단계 강할 때마다 한 단계 굵게(두 단계까지)
-export function startGrind(db, su) {
+// 가변직경은 일반보다 두 단계 굵게, 로스팅이 한 단계 강할 때마다 한 단계 굵게(두 단계까지), 맛있는 때가 지난 원두는 한 단계 곱게
+export function startGrind(db, su, now = Date.now()) {
   const l = lastOf(db, su); if (l) return l.setup.grind;
   const g = by(db.grinders, su.grinderId) || db.grinders[0], turn = g.step * (g.finer === 'up' ? -1 : 1), wide = id => +!!(by(db.baskets, id) || {}).convex;
   const mine = db.shots.filter(s => !s.demo && s.setup.grinderId === su.grinderId).sort(byNew), o = mine.find(s => s.setup.beanId === su.beanId) || mine.find(s => real(s) && s.taste && s.taste.overall >= 4);
-  const dark = level(db, su.beanId) - (o ? level(db, o.setup.beanId) : 1), base = o ? o.setup.grind : su.grinderId === 'domus' ? 4.8 : 10;
-  return r2(base + ((wide(su.basketId) - (o ? wide(o.setup.basketId) : 0)) * 2 + Math.max(-2, Math.min(2, dark))) * turn);
+  const dark = level(db, su.beanId) - (o ? level(db, o.setup.beanId) : 1), base = o ? o.setup.grind : su.grinderId === 'domus' ? 4.8 : 10, f = prime(by(db.beans, su.beanId), now), aged = f && (f.state === 'late' || f.state === 'old') && !(o && o.setup.beanId === su.beanId) ? 1 : 0;
+  return r2(base + ((wide(su.basketId) - (o ? wide(o.setup.basketId) : 0)) * 2 + Math.max(-2, Math.min(2, dark)) - aged) * turn);
 }
 
 // 내린 샷과 똑같이 내리는 법. 도징은 저울로 잰 무게가 아니라 목표로 되돌린다
@@ -58,20 +59,29 @@ export function moved(su, s) {
 // 지난번대로 내리기로 했다. 다음 샷을 내릴 때까지 다시 바꾸지 않는다
 export const asIs = (db, su) => { const s = lastOf(db, su); if (s) su.asis = s.id; };
 
-const mark = s => { const T = s.taste || {}; return [s.id, T.overall, T.balance, T.spurt, T.body, T.aroma, s.setup.grind, s.setup.water, s.finalW].join(); };
+const mark = s => { const T = s.taste || {}; return [s.id, T.overall, T.balance, T.spurt, T.body, T.aroma, s.setup.grind, s.setup.water, s.finalW, ...(T.feel || []), ...Object.values(T.lv || {})].join(); };
 // 이 샷에서 배운 것. auto: 이 조합의 마지막 샷이라 다음 샷에 저절로 들어간다
 export function lesson(db, s) {
-  const x = advise(s, historyOf(db, s), by(db.grinders, s.setup.grinderId)), last = lastOf(db, s.setup);
+  let x = advise(s, historyOf(db, s), by(db.grinders, s.setup.grinderId)); const last = lastOf(db, s.setup), f = prime(by(db.beans, s.setup.beanId), s.at);
+  if (x.dull && f && f.state === 'old') x = { good: true, title: '원두가 오래돼 향이 줄었을 수 있어요', detail: `로스팅 ${f.age}일째`, apply: {} }; // 내리는 법을 바꿔도 돌아오지 않는 것은 쫓지 않는다
   return last && last.id === s.id ? { ...x, auto: true } : x;
 }
+// 맛에서 배운 것이 없으면, 원두가 나이 든 만큼 분쇄도를 옮긴다
+function aged(db, su, s, now) {
+  const g = by(db.grinders, s.setup.grinderId) || db.grinders[0], a = regrind(by(db.beans, su.beanId), s, historyOf(db, s), g.step, g.finer, now); if (!a) return null;
+  return { title: a.title, detail: `${s.setup.grind} → ${a.grind}`, apply: { setup: { grind: a.grind } }, aged: true };
+}
+// 다음 샷에 넣을 것. 맛에서 배운 것이 먼저다
+const next = (db, su, s, now) => { const x = lesson(db, s), { setup, recipe, note } = x.apply || {}; return setup && Object.keys(setup).length || recipe && Object.keys(recipe).length || note ? x : aged(db, su, s, now) || x; };
 // 지난 샷의 맛에서 배운 한 가지를 미리 넣어 둔다. 맛을 고쳐 적으면 따라 바뀐다. 코치 제안과 직접 고친 값은 건드리지 않는다. 바뀌었으면 true
-export function learn(db, su) {
-  const s = lastOf(db, su), c = su.changed; if (su.aim != null || c && (!c.auto || s && c.mark === mark(s))) return false; // 원두를 잰 뒤에는 바꾸지 않는다
-  if (c) revert(su); if (!s || su.asis === s.id) return !!c;
-  const x = lesson(db, s), { setup = {}, recipe = {}, note } = x.apply || {}, was = fromShot(s), undo = [];
+export function learn(db, su, now = Date.now()) {
+  const s = lastOf(db, su), c = su.changed, kept = c && s && c.mark === mark(s); if (su.aim != null || c && (!c.auto || kept && !c.aged)) return false; // 원두를 잰 뒤에는 바꾸지 않는다
+  const x = s && su.asis !== s.id ? next(db, su, s, now) : null; if (kept && x && x.aged && c.title === x.title && c.detail === x.detail) return false;
+  if (c) revert(su); if (!x) return !!c;
+  const { setup = {}, recipe = {}, note } = x.apply || {}, was = fromShot(s), undo = [];
   for (const [at, to] of [['', setup], ['recipe', recipe]]) for (const k of Object.keys(to)) { if (val(su, at, k) !== val(was, at, k)) return !!c; undo.push([at, k, val(su, at, k), to[k]]); }
-  if (x.wait || !(undo.length || note)) return !!c;
+  if (!(undo.length || note)) return !!c;
   for (const [at, k, , to] of undo) put(su, at, k, to);
-  su.changed = { title: x.title, detail: x.detail, auto: true, shotId: s.id, mark: mark(s), undo, keys: [...undo.map(u => u[1]), ...(note ? ['note'] : [])] };
+  su.changed = { title: x.title, detail: x.detail, auto: true, ...(x.aged && { aged: true }), shotId: s.id, mark: mark(s), undo, keys: [...undo.map(u => u[1]), ...(note ? ['note'] : [])] };
   return true;
 }

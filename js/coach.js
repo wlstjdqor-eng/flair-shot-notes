@@ -1,4 +1,5 @@
 // 추출 곡선 분석과 "다음 샷에 한 가지만" 제안
+import { bloom, feels } from './taste.js';
 export const RECIPES = [
   { id: 'base', name: '내 기본 (6바 유지)', piP: 2, piT: 8, ramp: 4, holdP: 6, endP: 6, total: 28, yield: 42 },
   { id: 'fruit', name: '과일향 강조 (서서히 감압)', piP: 2, piT: 10, ramp: 4, holdP: 6, endP: 4, total: 33, yield: 45 },
@@ -66,7 +67,8 @@ export function analyze(shot) {
 }
 
 export const sameCombo = (a, b) => a.setup.beanId === b.setup.beanId && a.setup.basketId === b.setup.basketId && a.setup.grinderId === b.setup.grinderId;
-export const channeled = s => !!(s.taste && s.taste.spurt === 2) || (s.taste && s.taste.spurt === 1 && analyze(s).flags.length > 0) || (!(s.taste && s.taste.spurt === 0) && analyze(s).flags.length > 1);
+// 시면서 쓴 것은 물이 한쪽으로만 지나간 표시다. 물총이 안 보였어도 고르지 않게 추출된 것으로 본다
+export const channeled = s => feels(s, '시면서 씀') || !!(s.taste && s.taste.spurt === 2) || (s.taste && s.taste.spurt === 1 && analyze(s).flags.length > 0) || (!(s.taste && s.taste.spurt === 0) && analyze(s).flags.length > 1);
 
 const FIELDS = [
   ['분쇄도', s => s.setup.grind], ['도징', s => s.setup.dose, 'g'], ['물 온도', s => s.setup.water, '℃'], ['예열', s => s.setup.preheat, '단계'],
@@ -95,10 +97,12 @@ export function advise(shot, history, grinder) {
   const sec = Math.round(a.total), fast = a.total < r.total - 3, slow = a.total > r.total + 5;
   const G = (to, dir, why) => ({ title: `분쇄도만 한 단계 ${dir}`, detail: `${s.grind} → ${to}`, why, apply: { setup: { grind: to } } });
   const wait = { wait: true, title: '맛을 기록하면 다음 샷을 제안해요', why: '신맛·쓴맛, 물총, 총점 세 가지만 눌러도 돼요.' };
-  if (T.balance == null && T.overall == null && T.spurt == null) return wait;
+  if (T.balance == null && T.overall == null && T.spurt == null && !(T.feel || []).length) return wait;
+  // 신맛과 쓴맛을 고르지 않았거나 딱 좋다고 했어도, 떫거나 탄 맛은 많이 녹은 쪽, 풋내는 덜 녹은 쪽으로 본다
+  const lean = T.balance || (feels(shot, '떫음', '탄맛') ? 1 : feels(shot, '풋내') ? -1 : T.balance), thin = T.body || (T.body == null && feels(shot, '밋밋함') ? -1 : T.body);
 
   const prev = history[0], pt = prev && prev.taste;
-  if (T.overall >= 4 && T.spurt !== 2) return { good: true, title: '그대로 한 번 더 내려 보세요', detail: `분쇄도 ${s.grind} · ${s.dose}g → ${Math.round(shot.finalW || r.yield)}g · ${sec}초`, why: '같은 조건으로 같은 맛이 나오면 이 원두의 기준 레시피로 삼아도 좋아요.', apply: {} };
+  if (T.overall >= 4 && T.spurt !== 2 && !feels(shot, '시면서 씀')) return { good: true, title: '그대로 한 번 더 내려 보세요', detail: `분쇄도 ${s.grind} · ${s.dose}g → ${Math.round(shot.finalW || r.yield)}g · ${sec}초`, why: '같은 조건으로 같은 맛이 나오면 이 원두의 기준 레시피로 삼아도 좋아요.', apply: {} };
 
   if (channeled(shot)) {
     let c = 0; for (const h of history) { if (channeled(h)) c++; else break; }
@@ -113,26 +117,26 @@ export function advise(shot, history, grinder) {
     return { title: '직전 분쇄도로 되돌리기', detail: `${s.grind} → ${prev.setup.grind}`, why: `분쇄도를 바꾼 뒤 총점이 ${pt.overall}점에서 ${T.overall}점으로 내려갔어요.`, apply: { setup: { grind: prev.setup.grind } } };
 
   // 어떤 맛이었는지 고르지 않았으면 시간이 목표와 크게 다를 때만 제안한다
-  if (T.balance == null && T.body == null) return fast ? G(finer, '곱게', `${sec}초로 목표(${r.total}초)보다 빨리 끝났어요.`) : slow ? G(coarser, '굵게', `${sec}초로 목표(${r.total}초)보다 오래 걸렸어요.`) : wait;
+  if (lean == null && thin == null) return fast ? G(finer, '곱게', `${sec}초로 목표(${r.total}초)보다 빨리 끝났어요.`) : slow ? G(coarser, '굵게', `${sec}초로 목표(${r.total}초)보다 오래 걸렸어요.`) : wait;
 
-  if (T.balance < 0) {
+  if (lean < 0) {
     if (fast) return G(finer, '곱게', `${sec}초로 목표(${r.total}초)보다 빨리 끝났어요. 물이 커피 성분을 충분히 녹이지 못해 시게 느껴질 수 있어요.`);
     if (s.water < 98) return { title: '물 온도만 올리기', detail: `${s.water}℃ → ${Math.min(98, s.water + 2)}℃`, why: '추출 시간은 괜찮아요. 약하게 볶은 원두일수록 뜨거운 물에서 단맛과 과일향이 잘 나오고, 붓는 동안에도 온도가 떨어져요.', apply: { setup: { water: Math.min(98, s.water + 2) } } };
     if (s.preheat < 3) return { title: '예열을 3단계로 올리기', detail: `${s.preheat}단계 → 3단계`, why: '추출 헤드가 차가우면 끓는 물을 부어도 온도가 빨리 떨어져요.', apply: { setup: { preheat: 3 } } };
     if (r.yield / s.dose < 2.6) return { title: '추출량만 4g 늘리기', detail: `${r.yield}g → ${r.yield + 4}g`, why: '시간과 온도가 괜찮은데도 시다면, 조금 더 뽑아 뒷부분의 단맛을 더해 균형을 맞춰요.', apply: { recipe: { yield: r.yield + 4, total: r.total + 2 } } };
     return G(finer, '곱게', '온도와 추출량은 이미 충분해요. 조금 더 곱게 갈아 성분을 더 녹여 보세요.');
   }
-  if (T.balance > 0) {
+  if (lean > 0) {
     if (slow) return G(coarser, '굵게', `${sec}초로 목표(${r.total}초)보다 오래 걸렸어요. 과하게 추출되면 쓰고 떫어져요.`);
     if (r.yield / s.dose > 2.3) return { title: '추출량만 4g 줄이기', detail: `${r.yield}g → ${r.yield - 4}g`, why: '쓴맛은 추출 뒷부분에 많이 나와요.', apply: { recipe: { yield: r.yield - 4, total: Math.max(20, r.total - 2) } } };
     if (s.water > 88) return { title: '물 온도만 낮추기', detail: `${s.water}℃ → ${Math.max(88, s.water - 2)}℃`, why: '시간과 추출량은 괜찮으니 온도를 조금 낮춰 쓴맛을 줄여요.', apply: { setup: { water: Math.max(88, s.water - 2) } } };
     return G(coarser, '굵게', '온도와 추출량을 이미 낮췄으니 분쇄도를 조금 풀어 보세요.');
   }
-  if (T.body < 0) return fast ? G(finer, '곱게', '맛 균형은 좋은데 묽고 빨리 나왔어요.') : { title: '추출량만 4g 줄이기', detail: `${r.yield}g → ${r.yield - 4}g`, why: '맛 균형은 좋으니 물만 줄여 진하게 만들어요.', apply: { recipe: { yield: r.yield - 4 } } };
-  if (T.body > 0) return { title: '추출량만 4g 늘리기', detail: `${r.yield}g → ${r.yield + 4}g`, why: '맛 균형은 좋으니 조금 풀어 주면 향이 더 잘 느껴져요.', apply: { recipe: { yield: r.yield + 4 } } };
-  const dull = T.aroma != null ? T.aroma <= 3 : T.overall != null && T.overall <= 3;
-  if (dull && r.endP >= r.holdP) return { title: '후반에 압력을 서서히 풀기', detail: `끝 압력 ${r.endP}바 → 4바`, why: '균형은 잡혔는데 향이 약해요. 뒤로 갈수록 압력을 낮추면 유량이 급해지지 않아 향이 또렷해질 수 있어요.', apply: { recipe: { endP: 4 } } };
-  if (dull && r.yield / s.dose < 2.6) return { title: '추출량만 4g 늘리기', detail: `${r.yield}g → ${r.yield + 4}g`, why: '균형은 잡혔는데 향이 약해요. 조금 더 풀면 향이 또렷해질 수 있어요.', apply: { recipe: { yield: r.yield + 4 } } };
+  if (thin < 0) return fast ? G(finer, '곱게', '맛 균형은 좋은데 묽고 빨리 나왔어요.') : { title: '추출량만 4g 줄이기', detail: `${r.yield}g → ${r.yield - 4}g`, why: '맛 균형은 좋으니 물만 줄여 진하게 만들어요.', apply: { recipe: { yield: r.yield - 4 } } };
+  if (thin > 0) return { title: '추출량만 4g 늘리기', detail: `${r.yield}g → ${r.yield + 4}g`, why: '맛 균형은 좋으니 조금 풀어 주면 향이 더 잘 느껴져요.', apply: { recipe: { yield: r.yield + 4 } } };
+  const dull = bloom(T) != null ? bloom(T) <= 1 : T.overall != null && T.overall <= 3;
+  if (dull && r.endP >= r.holdP) return { dull, title: '후반에 압력을 서서히 풀기', detail: `끝 압력 ${r.endP}바 → 4바`, why: '균형은 잡혔는데 향이 약해요. 뒤로 갈수록 압력을 낮추면 유량이 급해지지 않아 향이 또렷해질 수 있어요.', apply: { recipe: { endP: 4 } } };
+  if (dull && r.yield / s.dose < 2.6) return { dull, title: '추출량만 4g 늘리기', detail: `${r.yield}g → ${r.yield + 4}g`, why: '균형은 잡혔는데 향이 약해요. 조금 더 풀면 향이 또렷해질 수 있어요.', apply: { recipe: { yield: r.yield + 4 } } };
   return { title: '같은 조건으로 한 번 더', why: '뚜렷하게 고칠 점이 없어요. 한 번 더 내려 같은 맛인지 확인해 보세요.', apply: {} };
 }
 
