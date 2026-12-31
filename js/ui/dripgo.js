@@ -7,7 +7,7 @@ import { lose } from '../fresh.js';
 import { Pot, hand } from '../pot.js';
 import { draw } from '../pours.js';
 import { S } from './state.js';
-import { $, by, beanName, esc, glide, n1, persist, r1, toast } from './base.js';
+import { $, by, beanName, esc, glide, n1, persist, r1, real, toast } from './base.js';
 import { gear, flow, now, beep, following } from './session.js';
 import { weak } from './brew.js';
 import { put } from './go.js';
@@ -181,7 +181,7 @@ function prep() {
       say: seek ? '저울을 다시 찾는 중' : can ? '저울을 연결해 주세요' : '여기서는 기기를 연결할 수 없어요',
       sub: can || embedded() ? '' : 'Safari 확장 프로그램 beacio를 켜 주세요',
       acts:
-        ((db.drips || []).length ? '' : btn('drip-sim', '연습')) +
+        ((db.drips || []).some(real) ? '' : btn('drip-sim', '연습')) +
         btn('drip-alone', '연결 없이 내리기', !can) +
         (can ? btn('connect', '저울 연결', true) : ''),
     };

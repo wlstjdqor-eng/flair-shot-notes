@@ -118,7 +118,7 @@ export const hush = () => {
     $('toast').hidden = true;
   }
 };
-export const beanName = id => (by(db.beans, id) || { name: '원두 미지정' }).name;
+export const beanName = id => (by(db.beans, id) || { name: id === 'ex-bean' ? '예시 블렌드' : '원두 미지정' }).name;
 export const basketOf = id => by(db.baskets, id) || { name: '–' };
 export const grinderOf = id => by(db.grinders, id) || db.grinders[0];
 // 실제로 내린 샷이 생기면 예시와 시연은 보이지 않는다

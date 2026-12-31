@@ -14,10 +14,11 @@ import { mine } from './drip.js';
 import { put } from './go.js';
 import { forget } from './dripgo.js';
 import { dripForm, drawTaste, takeMemo, tasteCard, writing } from './taste.js';
+import { grindOf } from './grind.js';
 import { DONE, bar, pop } from './window.js';
 import { goTo, route, tops } from './nav.js';
 
-const iceTag = s => (s.setup.ice ? '<span class="tag">아이스</span>' : '');
+const iceTag = s => (s.setup.ice ? '<span class="tag">아이스</span>' : '') + (s.example ? '<span class="tag">예시</span>' : '');
 const timeOf = s => (s.endT == null ? '' : clockOf(s.endT)),
   ratio = s => (s.w == null ? ratioOf(s.setup) : r1(s.w / usedOf(s)));
 const seen = s => s.data.w.some(w => w != null);
@@ -129,11 +130,11 @@ function askGrain() {
     list = grains(db);
   pop(
     'um',
-    `${bar('입자 크기', '사진으로 잰 평균 크기예요. 늘 같은 곳에서 잰 값이어야 견줄 수 있어요.')}<label>평균 크기 (μm)<input id="x-um" type="number" inputmode="decimal" step="any" min="50" max="3000" value="${esc(s.um ?? '')}"></label>${
+    `${bar('입자 크기', '분쇄도 탭에서 사진으로 재면 저절로 적혀요. 다른 곳에서 잰 값과는 견주기 어려워요.')}<label>평균 크기 (μm)<input id="x-um" type="number" inputmode="decimal" step="any" min="50" max="3000" value="${esc(s.um ?? '')}"></label>${
       list.length
         ? `<dl class="grains">${list.map(x => `<div><dt>${esc(grinderOf(x.grinderId).name)} <b>${esc(x.grind)}</b></dt><dd>${x.um}μm</dd></div>`).join('')}</dl>`
         : ''
-    }${DONE}`,
+    }<div class="acts2"><button type="button" class="btn${s.um ? '' : ' main'}" data-act="drip-photo">사진으로 재기</button><button class="btn${s.um ? ' main' : ''}" type="submit">저장</button></div>`,
   );
 }
 // 비우고 저장하면 지운다
@@ -255,6 +256,11 @@ export const dripLogActs = {
   },
   'drip-fix': fixDrip,
   'drip-um': askGrain,
+  'drip-photo': () => {
+    const id = S.dripId;
+    $('dlg').close();
+    grindOf(id);
+  },
   // 그 원두가 남아 있으면 그 원두로, 없으면 지금 원두에 값만 옮긴다
   'drip-again': () => {
     const s = now(),

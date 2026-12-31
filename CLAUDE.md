@@ -36,6 +36,7 @@ git, Node.js 22 이상이 있어야 한다. 이 폴더에서 `npm install`, `npx
 | 기록 (#log) | `log.js` | 기록 |
 | 핸드드립 기록 (#driplog), 하나 (#dripshot/…) | `driplog.js`, 맛 평가는 `taste.js`를 같이 쓴다 | 기록, 샷 상세 |
 | 샷 하나 (#shot/…) | `shot.js`, 오른쪽 맛 평가 `taste.js` | 샷 상세, 맛 적기 |
+| 분쇄도 (#grind) | `grind.js` | 분쇄도 |
 | 코치 (#coach) | `coach.js`, 조언 읽기 창 `advice.js`, 말로 묻기 `mic.js` | 코치 |
 | 설정 (#gear) | `gear.js` | 기기 |
 | 원두 창(메뉴, 추가, 새 봉투)과 도구 등록 | `beans.js` | 입력, 받은 원두 재기 |
@@ -50,6 +51,7 @@ git, Node.js 22 이상이 있어야 한다. 이 폴더에서 `npm install`, `npx
 
 - 기기: `ble.js` 통신, `beat.js` 신호 간격 고르기, `zero.js` 영점, `follow.js` 저울에 올린 순서 알아보기, `record.js` 추출의 시작과 끝, `road.js` 추출하는 동안 앞으로 갈 길(목표), `trace.js` 받은 신호 남기기, `pour.js` 원두 무게 재기
 - 핸드드립: `drip.js` 시작값과 붓는 순서, `pot.js` 저울로 손 따라가기, `next.js` 다음 잔에 바꿀 한 가지(분쇄도는 맛과 물 빠진 시간이 같은 쪽일 때만), `pours.js` 그림. 기록은 `db.drips`, 맞춰 둔 값은 `db.drip`에 있다(핫은 원두 id, 아이스는 `id/ice`). 쓴 원두는 남은 양에서 뺀다. 맛은 `taste.js`의 `DRIP_TONES`로 적는다. 코치, 설정에는 아직 나오지 않는다
+- 분쇄도: `speck.js` 사진에서 동전을 찾아 가루 크기를 잰다, `grind.js` 잰 기록(`db.grinds`)과 예시, `sample.js` 답을 아는 지어낸 사진. 사진은 저장하지 않는다. 재는 법을 고치면 `sample.js`로 여러 경우를 다시 재 보고 예시의 숫자도 맞춘다. 예시(`example`)는 실제 기록이 생기면 숨고 계산에 쓰지 않는다
 - 원두와 레시피: `plan.js` 다음 값 정하기, `fit.js` 원두 특성에서 시작값, `beans.js` 나라와 순서, `fresh.js` 마실 때와 남은 양, `cost.js` 값, `kit.js` 도구 등록 주소, `art.js`·`shapes.js` 그림
 - 샷: `coach.js` 분석과 다음 샷 제안, `read.js` 추출 양상 읽기, `taste.js` 맛 적는 법, `chart.js` 그래프
 - Claude: `ai.js` 보내는 글과 답 읽기, `code.js` 샷을 짧은 글자로, `relay.js` 앱과 코치 창 사이의 주소

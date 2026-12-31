@@ -1,0 +1,161 @@
+// 분쇄도: 예시, 사진 붙여넣기와 고르기, 저장, 떠났다 오기, 지우기, 핸드드립 기록과 잇기
+const { boot, fill, done, faint } = require('./common.cjs');
+
+module.exports = async () => {
+  const { url, b, errs, srv } = await boot(),
+    is = (n, a, w) => {
+      if (JSON.stringify(a) !== JSON.stringify(w)) errs.push(`${n}: ${JSON.stringify(a)} ≠ ${JSON.stringify(w)}`);
+    },
+    open = async (hash, full) => {
+      const c = await b.newContext({ viewport: { width: 1194, height: 745 }, hasTouch: true, permissions: ['clipboard-read', 'clipboard-write'] }),
+        p = await c.newPage();
+      p.on('pageerror', e => errs.push(e.stack));
+      p.setDefaultTimeout(8000);
+      await p.goto(url);
+      if (full) await fill(p);
+      await p.goto(url + hash);
+      await p.reload();
+      return p;
+    },
+    db = (p, f) => p.evaluate(f => new Function('d', 'return ' + f)(JSON.parse(localStorage.getItem('flair-shot-notes-1'))), f),
+    show = (p, v) => p.waitForSelector(`#view-${v}:not([hidden])`),
+    text = (p, q) => p.textContent('#view-grind ' + q),
+    // 지어낸 사진을 붙여넣거나 클립보드에 담거나 파일로 고른다
+    give = (p, how, o) =>
+      p.evaluate(
+        async ([how, o]) => {
+          const { sample } = await import('./js/sample.js'),
+            s = sample(o),
+            c = Object.assign(document.createElement('canvas'), { width: s.w, height: s.h });
+          c.getContext('2d').putImageData(new ImageData(s.data, s.w, s.h), 0, 0);
+          const blob = await new Promise(r => c.toBlob(r, 'image/png'));
+          if (how === 'clip') await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+          else {
+            const t = new DataTransfer();
+            t.items.add(new File([blob], 'a.png', { type: 'image/png' }));
+            if (how === 'paste') document.dispatchEvent(new ClipboardEvent('paste', { clipboardData: t, bubbles: true }));
+            else {
+              const i = document.getElementById('g-file');
+              i.files = t.files;
+              i.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+          }
+          return s.um;
+        },
+        [how, o],
+      ),
+    near = async (p, n, um) => {
+      await p.waitForSelector('[data-act=grind-keep]');
+      const v = parseInt(await text(p, '.size>b'));
+      if (!(Math.abs(v / um - 1) < 0.07)) errs.push(`${n}: 참 ${um} 잰 ${v}`);
+      return v;
+    };
+
+  const first = async () => {
+    const p = await open('#brew');
+    await p.tap('#nav-grind');
+    await p.waitForSelector('#view-grind canvas');
+    is('예시', [await text(p, '.size .tag'), await text(p, '.size>b')], ['예시', '764μm']);
+    is('예시는 지울 수 없다', await p.locator('[data-act=grind-del]').count(), 0);
+    await p.tap('#nav-log');
+    await p.tap('#view-log .ways a >> nth=1');
+    await p.waitForSelector('#view-driplog .shots .tag');
+    await p.tap('#view-driplog .shots a');
+    await show(p, 'dripshot');
+    await p.tap('#nav-grind');
+    // 클립보드에서
+    const um = await give(p, 'clip', { um: 700, seed: 21, w: 1600, h: 1200, scale: 15 });
+    await p.tap('[data-act=grind-paste]');
+    const v = await near(p, '붙여넣기 단추', um);
+    is('찾은 동전', (await text(p, '.left>.mute')).includes('2개'), true);
+    // 저장하기 전에 떠났다 와도 그대로
+    await p.tap('#nav-gear');
+    await show(p, 'gear');
+    await p.tap('#nav-grind');
+    await p.waitForSelector('#view-grind canvas');
+    is('떠났다 와도', parseInt(await text(p, '.size>b')), v);
+    await p.tap('[data-act=grind-by][data-id=domus]');
+    is('그라인더', await p.getAttribute('[data-act=grind-by][data-id=domus]', 'aria-pressed'), 'true');
+    await p.fill('#g-dial', '21');
+    await p.press('#g-dial', 'Enter');
+    await p.tap('[data-act=grind-dial][data-d="1"]');
+    is('눈금', await p.inputValue('#g-dial'), '21.2');
+    is('저장 전', await db(p, 'd.grinds.filter(x=>!x.example).length'), 0);
+    await p.tap('[data-act=grind-keep]');
+    await p.waitForSelector('.sizes');
+    is('저장', await db(p, 'd.grinds.filter(x=>!x.example).map(x=>[x.grinderId,x.grind,x.um])'), [['domus', 21.2, v]]);
+    is('사진은 저장하지 않는다', (await db(p, 'JSON.stringify(d.grinds).length')) < 1200, true);
+    await p.reload();
+    await p.waitForSelector('.sizes');
+    is('다시 열면 예시 없이', await p.locator('.sizes li').count(), 1);
+    await p.tap('[data-act=grind-del]');
+    is('지우면 다시 예시', await db(p, 'd.grinds.map(x=>x.id)'), ['ex-grind']);
+    await p.tap('#toast button');
+    await p.waitForSelector('.sizes');
+    is('되돌리기', await p.locator('.sizes li').count(), 1);
+    await p.close();
+  };
+  const linked = async () => {
+    const p = await open('#grind', true);
+    await p.evaluate(async () => {
+      const { db, save } = await import('./js/store.js'),
+        { setupOf } = await import('./js/drip.js');
+      db.drips = [{ id: 'd1', at: Date.now() - 6e5, setup: { ...setupOf(db), grinderId: 'c40', grind: 25 }, data: { t: [0, 100], w: [0, 300] }, starts: [0], endT: 150, w: 300 }]; // prettier-ignore
+      save();
+    });
+    await p.goto(url + '#dripshot/d1');
+    await p.reload();
+    await p.tap('[data-act=drip-um]');
+    await p.tap('[data-act=drip-photo]');
+    await show(p, 'grind');
+    const um = await give(p, 'paste', { um: 860, seed: 4, w: 1200, h: 1600, scale: 15 }),
+      v = await near(p, '붙여넣기 글쇠', um);
+    const box = await p.locator('#view-grind canvas').boundingBox();
+    is('세로로 긴 사진도 화면 안에', [box.y + box.height < 745, Math.abs(box.height / box.width - 4 / 3) < 0.02], [true, true]);
+    is('그 잔의 눈금', await p.inputValue('#g-dial'), '25');
+    // 동전을 눌러 빼고 넣기
+    const spot = async (u, w) => {
+      const r = await p.locator('#view-grind canvas').boundingBox();
+      await p.touchscreen.tap(r.x + r.width * u, r.y + r.height * w);
+    };
+    await spot(0.15, 0.22);
+    await p.waitForFunction(() => /1개/.test((document.querySelector('#view-grind .left>.mute') || {}).textContent));
+    await spot(0.15, 0.22);
+    await p.waitForFunction(() => /2개/.test((document.querySelector('#view-grind .left>.mute') || {}).textContent));
+    is('도로 넣으면 같은 값', parseInt(await text(p, '.size>b')), v);
+    await p.tap('[data-act=grind-keep]');
+    await p.tap('#toast button');
+    await show(p, 'dripshot');
+    is('핸드드립 기록에도', [await db(p, 'd.drips[0].um'), parseInt(await p.textContent('.um b'))], [v, v]);
+    await p.tap('[data-act=drip-um]');
+    is('모인 크기는 한 번만', await p.locator('.grains div').count(), 1);
+    await p.tap('[data-act=drip-photo]');
+    await show(p, 'grind');
+    await p.goBack();
+    await show(p, 'dripshot');
+    await p.close();
+  };
+  const wrong = async () => {
+    const p = await open('#grind', true);
+    await p.waitForSelector('#view-grind canvas');
+    await give(p, 'file', { coins: [] });
+    await p.waitForSelector('.oops');
+    is('동전이 없으면', await text(p, '.oops h3'), '동전을 찾지 못했어요');
+    const dim = await p.evaluate(faint);
+    if (dim.length) errs.push('안 보이는 글자: ' + JSON.stringify(dim));
+    // 잘못된 것 위에 새 사진을 바로 넣는다
+    const um = await give(p, 'file', { um: 800, w: 1600, h: 1200, scale: 15 });
+    await near(p, '고르기', um);
+    await p.tap('[data-act=grind-drop]');
+    await p.waitForSelector('#view-grind .size .tag');
+    is('취소하면 남지 않는다', await db(p, 'd.grinds.length'), 1);
+    await p.evaluate(() => navigator.clipboard.writeText('글자'));
+    await p.tap('[data-act=grind-paste]');
+    await p.waitForFunction(() => /복사한 사진이 없어요/.test(document.getElementById('toast').textContent));
+    await p.close();
+  };
+  await Promise.all([first(), linked(), wrong()].map(x => x.catch(e => errs.push(e.stack))));
+  await b.close();
+  srv.close();
+  done(errs);
+};

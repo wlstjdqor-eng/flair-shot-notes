@@ -254,6 +254,7 @@ const fill = async p =>
       day = 864e5,
       now = Date.now(),
       sim = co.simShot(co.RECIPES[0], { seed: 4 });
+    d.drips = []; // 예시 없이
     d.beans = [
       ['k1', '에티오피아 알로 타미루 파피초 미니 74158 내추럴'],
       ['k2', '콜롬비아 엘 파라이소 리치 더블 애너로빅'],

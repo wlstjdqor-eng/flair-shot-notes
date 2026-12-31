@@ -32,7 +32,7 @@ export function beanMenu(id) {
   const b = by(db.beans, id);
   if (!b) return;
   const n = beanShots(id).length,
-    m = (db.drips || []).filter(s => s.setup.beanId === id).length,
+    m = (db.drips || []).filter(s => real(s) && s.setup.beanId === id).length,
     left = b.done ? null : stock(b),
     paid = bills(b, db.beans),
     c = cost(b, aimed(planOf(b.id))),

@@ -3,6 +3,7 @@ import { RECIPES, simShot } from './coach.js';
 import { toRecord } from './ai.js';
 import { ASKS } from './code.js';
 import { freshStart } from './drip.js';
+import { examples } from './grind.js';
 const KEY = 'flair-shot-notes-1',
   RAW = 'flair-shot-notes-raw';
 const day = 864e5;
@@ -14,7 +15,7 @@ export const localDate = (ms = Date.now()) => {
 function seed() {
   const s = {
     v: 1,
-    scale: 8,
+    scale: 9,
     settings: { beep: true, look: 'auto', auto: true, drip: 1.6, ghost: true },
     grinders: [
       { id: 'domus', name: 'WPM 도무스', step: 0.2, finer: 'down' },
@@ -96,7 +97,7 @@ function seed() {
       90,
     ),
   ];
-  return s;
+  return examples(s);
 }
 // 첫 버전은 도무스 눈금을 임시로 12, 한 단계를 1로 두었다. 직접 바꾼 값은 건드리지 않고 임시 값만 실제 눈금으로 옮긴다.
 export function migrate(x) {
@@ -109,6 +110,10 @@ export function migrate(x) {
   if (x.scale < 8) {
     freshStart(x);
     x.scale = 8;
+  }
+  if (x.scale < 9) {
+    examples(x);
+    x.scale = 9;
   }
   return x;
 }

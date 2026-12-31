@@ -127,8 +127,14 @@ const KEYS = ['grinderId', 'grind', 'dose', 'water', 'pour'],
   WAY = ['soak', 'wait', 'n', 'gap', 'end'];
 export const same = (a, b) => KEYS.every(k => a[k] === b[k]) && WAY.every(k => a.way[k] === b.way[k]);
 // 이 원두로 내린 것, 최신순. 핫과 아이스는 서로 견주지 않는다
-export const drips = (db, id, ice) => (db.drips || []).filter(x => x.setup.beanId === id && !!x.setup.ice === !!ice).sort((a, b) => b.at - a.at);
-export const allDrips = db => [...(db.drips || [])].sort((a, b) => b.at - a.at);
+export const drips = (db, id, ice) =>
+  (db.drips || []).filter(x => !x.example && x.setup.beanId === id && !!x.setup.ice === !!ice).sort((a, b) => b.at - a.at);
+// 기록에 보일 것. 실제로 내린 것이 있으면 예시는 뺀다
+export const allDrips = db => {
+  const l = [...(db.drips || [])].sort((a, b) => b.at - a.at),
+    mine = l.filter(x => !x.example);
+  return mine.length ? mine : l;
+};
 // 쓴 원두. 저울로 쟀으면 잰 것, 아니면 담으려던 것
 export const usedOf = s => s.beans ?? s.setup.dose;
 // 실제로 부은 차례. at: 붓기 시작한 때, to: 그 차례에 저울이 가리킨 물
@@ -153,7 +159,9 @@ export function grainOf(db, s) {
 // 지금까지 잰 것을 그라인더와 눈금마다 모아 고운 것부터. 다른 그라인더에서 비슷한 눈금을 찾을 때 본다
 export function grains(db) {
   const m = new Map();
-  for (const { um, setup } of db.drips || []) {
+  const real = l => (l || []).filter(x => !x.example),
+    shots = new Set(real(db.grinds).map(x => x.shotId)); // 분쇄도 탭에서 재어 그 잔에도 적은 것은 한 번만 센다
+  for (const { um, setup } of [...real(db.drips).filter(s => !shots.has(s.id)), ...real(db.grinds).map(x => ({ um: x.um, setup: x }))]) {
     if (!um) continue;
     const k = setup.grinderId + '|' + setup.grind,
       o = m.get(k) || { grinderId: setup.grinderId, grind: setup.grind, sum: 0, n: 0 };

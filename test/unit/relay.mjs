@@ -147,7 +147,7 @@ ok('코치의 답을 샷에도 적어 둔다', () => {
   ];
   const d = store.migrate(o),
     of = id => (d.shots.find(s => s.id === id).coach || []).map(n => [n.text, n.title, n.detail]);
-  assert.equal(d.scale, 8);
+  assert.equal(d.scale, 9);
   assert.deepEqual(of('ex-2'), [
     ['그대로 좋아요', undefined, undefined],
     ['물을 올려요', '물 온도 바꾸기', '90℃ → 94℃'],

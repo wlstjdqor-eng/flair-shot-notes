@@ -13,7 +13,7 @@ const myBeans = () =>
 export const lastUse = id => once('use ' + id, () => Math.max(0, ...db.shots.filter(s => s.setup.beanId === id && real(s)).map(s => s.at)));
 export const grouped = () => once('beans', () => groupBeans(myBeans(), lastUse, b => hurry(b, cups(), aimed(planOf(b.id)))));
 // 원두를 쓴 일 모두. 에스프레소와 핸드드립
-const cups = () => once('cups', () => [...db.shots, ...(db.drips || [])]);
+const cups = () => once('cups', () => [...db.shots, ...(db.drips || []).filter(real)]);
 // 남은 원두. 구매한 양을 적은 원두만 센다
 export const stock = b => (b ? once('stock ' + b.id, () => supply(b, cups(), aimed(planOf(b.id)))) : null);
 export const beanShots = id => once('shots ' + id, () => latest().filter(s => s.setup.beanId === id && !s.demo));

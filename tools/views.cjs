@@ -107,6 +107,24 @@ const day = 864e5,
     drank(d);
     [752, 798, 690, 741].forEach((um, i) => (d.drips[i].um = um));
   },
+  // 분쇄도 탭에서 여러 번 쟀다
+  ground = d => {
+    const [x] = d.grinds;
+    d.grinds = [
+      ['g1', 0.1, 'c40', 26, 752],
+      ['g2', 1, 'c40', 27, 806],
+      ['g3', 3, 'domus', 22, 741],
+    ].map(([id, ago, grinderId, grind, um]) => ({
+      ...x,
+      example: undefined,
+      shotId: undefined,
+      id,
+      at: Date.now() - ago * day,
+      grinderId,
+      grind,
+      um,
+    }));
+  },
   priced = d => d.beans.forEach((b, i) => Object.assign(b, { size: 200, price: 18000 + i * 3000 }));
 
 module.exports = {
@@ -170,7 +188,12 @@ module.exports = {
   dripblind: ['#dripgo', '[data-act=drip-alone]', '[data-act=drip-next]', '[data-act=drip-next]', '[data-act=drip-start]', 3],
   driplog: ['#driplog', drank],
   driplogpick: ['#driplog', drank, '[data-act=pick]', '.shots a >> nth=1'],
-  driplognone: ['#driplog'],
+  driplognone: ['#driplog', d => (d.drips = [])],
+  driplogex: ['#driplog'],
+  dripshotex: ['#dripshot/ex-drip'],
+  grind: ['#grind', 2],
+  grindnone: ['#grind', d => (d.grinds = [])],
+  grindlist: ['#grind', ground],
   dripshot: ['#dripshot/d1', drank],
   driptaste: ['#dripshot/d1', d => (drank(d), (d.drips[0].draft = { notes: ['딸기'], lv: { 딸기: 1 }, memo: '메모', overall: 4, sour: 3, dry: 1 }))],
   driprated: ['#dripshot/d2', drank],

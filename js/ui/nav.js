@@ -10,6 +10,7 @@ import { DRIP, mine, renderDrip, renderDripPlan } from './drip.js';
 import { leave, paintDrip } from './dripgo.js';
 import { relearn, renderLog } from './log.js';
 import { renderDripLog, renderDripShot } from './driplog.js';
+import { renderGrind } from './grind.js';
 import { learnDrips } from '../next.js';
 import { writing, leaveTaste, openCup } from './taste.js';
 import { renderShot } from './shot.js';
@@ -34,7 +35,7 @@ export const quiet = to => {
 };
 // 추출 탭의 첫 화면. 마지막에 쓰던 갈래를 연다
 export const home = () => (db.settings.way === 'drip' ? '#drip' : '#brew');
-const VIEWS = ['brew', 'plan', 'go', 'drip', 'dripplan', 'dripgo', 'log', 'shot', 'driplog', 'dripshot', 'coach', 'gear'],
+const VIEWS = ['brew', 'plan', 'go', 'drip', 'dripplan', 'dripgo', 'log', 'shot', 'driplog', 'dripshot', 'grind', 'coach', 'gear'],
   LOGS = ['log', 'driplog'],
   lanes = () => [BREW, DRIP],
   laneOf = v => lanes().find(l => l.includes(v)),
@@ -152,10 +153,11 @@ export function route() {
     shot: renderShot,
     driplog: renderDripLog,
     dripshot: renderDripShot,
+    grind: renderGrind,
     coach: renderCoach,
     gear: renderGear,
   })[S.view]();
-  if (from && !['shot', 'dripshot', 'coach', 'go', 'dripgo'].includes(S.view)) $('view-' + S.view).scrollTop = tops[S.view] || 0;
+  if (from && !['shot', 'dripshot', 'grind', 'coach', 'go', 'dripgo'].includes(S.view)) $('view-' + S.view).scrollTop = tops[S.view] || 0;
   else if (from && openCup()) $('view-' + S.view).scrollTop = 0;
   if (openCup() && toast.of === openCup()) hush();
   settle();
