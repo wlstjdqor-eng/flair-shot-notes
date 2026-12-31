@@ -68,7 +68,7 @@ module.exports = async () => {
   await p.fill('#b-cup', X.cup);
   await p.click('[data-size="200"]');
   await p.click('#dlg-form [type=submit]');
-  await p.waitForSelector('#dlg', { state: 'hidden' });
+  await closed(p);
   is(
     '오는 중',
     [
@@ -92,13 +92,13 @@ module.exports = async () => {
   await p.click('#dlg-form [data-act=edit-bean]');
   await p.fill('#b-name', '잠깐 고친 이름');
   await p.click('#dlg-form [type=submit]');
-  await p.waitForSelector('#dlg', { state: 'hidden' });
+  await closed(p);
   is('오는 중에 고치기', await saved('[d.beans[0].wait, d.beans[0].name, d.beans[0].size]'), [true, '잠깐 고친 이름', 200]);
   await p.click('[data-wait]');
   await p.click('#dlg-form [data-act=edit-bean]');
   await p.fill('#b-name', X.name);
   await p.click('#dlg-form [type=submit]');
-  await p.waitForSelector('#dlg', { state: 'hidden' });
+  await closed(p);
   // 받았다. 저울이 없으면 연결부터
   await p.click('.shelf [data-act=got-bean]');
   is('저울이 없을 때', [await p.textContent('#wb-say'), await val('size')], ['저울을 연결하면 무게를 재서 적어 드려요', '200']);
@@ -172,7 +172,7 @@ module.exports = async () => {
   await set(251.2, 1800);
   is('다시 재기', [await val('size'), await p.textContent('#wb-tip')], ['201.2', '198.6g 봉투보다 2.6g 많아요']);
   await p.click('#dlg-form [type=submit]');
-  await p.waitForSelector('#dlg', { state: 'hidden' });
+  await closed(p);
   is('다시 잰 무게', await saved('[d.beans[0].size, d.beans[0].bought, d.beans[0].past === undefined]'), [201.2, 198.6, true]);
   await set(0);
   // 같은 원두를 또 샀다, 이름 칸에 주소를 붙여 넣었다, 주소가 깨졌다
@@ -185,7 +185,7 @@ module.exports = async () => {
   await p.click('#dlg [data-act=new-bag]');
   await p.fill('#b-size', '100');
   await p.click('#dlg-form [type=submit]');
-  await p.waitForSelector('#dlg', { state: 'hidden' });
+  await closed(p);
   is('새 봉투', await saved('[d.beans.length, d.beans[0].size, d.beans[0].past.length, d.beans[0].title.length > 20]'), [2, 100, 1, true]);
   await p.click('#nav-brew');
   await p.click('[data-act=add-bean]');

@@ -44,7 +44,7 @@ while (!live()) {
 }
 const { chromium } = createRequire(import.meta.url)('playwright'),
   errs = [];
-const b = await chromium.launch({ proxy: { server: process.env.HTTPS_PROXY } }),
+const b = await chromium.launch(process.env.HTTPS_PROXY ? { proxy: { server: process.env.HTTPS_PROXY } } : {}),
   p = await b.newPage({ viewport: { width: 1194, height: 745 } });
 p.on('pageerror', e => errs.push(e.message));
 await p.goto(LIVE);

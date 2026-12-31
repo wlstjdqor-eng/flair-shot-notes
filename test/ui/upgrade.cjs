@@ -1,6 +1,6 @@
 // 지금 올라가 있는 버전(마지막 커밋)에서 만든 기록을, 고친 버전이 그대로 여는지 본다
 const { chromium, http, fs, path, root: R, fake, font, hurry } = require('./common.cjs'),
-  { execSync } = require('child_process'),
+  { execFileSync } = require('child_process'),
   os = require('os');
 const S = fs.mkdtempSync(path.join(os.tmpdir(), 'flair-old-'));
 const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml' };
@@ -13,7 +13,8 @@ module.exports = async () => {
       const dir = path.join(S, c);
       fs.rmSync(dir, { recursive: true, force: true });
       fs.mkdirSync(dir);
-      execSync(`cd ${R} && git archive ${c} | tar -x -C ${dir}`);
+      execFileSync('git', ['archive', '-o', path.join(dir, 'old.tar'), c], { cwd: R });
+      execFileSync('tar', ['-xf', 'old.tar'], { cwd: dir });
       let root = dir;
       const errs = [],
         log = [];

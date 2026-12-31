@@ -10,7 +10,9 @@ const tag = d => createHash('sha256').update(d).digest('hex').slice(0, 8);
 const START = '<script type="module" src="js/app.js">';
 
 export function stamp(html = read('index.html').toString()) {
+  // 윈도우는 폴더를 \로 적는다. 주소에 쓰는 이름이니 늘 /로 맞춘다
   const mods = readdirSync(new URL('js/', root), { recursive: true })
+    .map(f => f.replaceAll('\\', '/'))
     .filter(f => f.endsWith('.js'))
     .sort();
   const v = Object.fromEntries(mods.map(f => [f, tag(read('js/' + f))])),

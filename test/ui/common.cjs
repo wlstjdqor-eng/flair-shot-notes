@@ -2,9 +2,12 @@
 const { chromium } = require('playwright');
 const http = require('http'),
   fs = require('fs'),
-  path = require('path');
+  path = require('path'),
+  { pathToFileURL } = require('url');
 const root = path.join(__dirname, '..', '..'),
-  out = process.argv[2];
+  out = process.argv[2],
+  // 앱의 js를 시험에서 불러온다. 윈도우에서는 주소 모양이어야 열린다
+  load = f => import(pathToFileURL(path.join(root, f)).href);
 const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.webp': 'image/webp' };
 // 추출을 실제 시간으로 흉내 내는 시험은 페이지의 시계를 fast배로 돌리고, 시험이 기다리는 시간도 그만큼 줄인다
 const began = Date.now();
@@ -297,4 +300,4 @@ const done = errs => {
   console.log(errs.length ? '오류:\n' + errs.join('\n') : '화면 오류 없음');
   process.exitCode = errs.length ? 1 : 0;
 };
-module.exports = { chromium, http, fs, path, root, out, mime, font, boot, tapPad, fake, fill, done, hurry, faint, closed };
+module.exports = { chromium, http, fs, path, root, out, mime, font, boot, tapPad, fake, fill, done, hurry, faint, closed, load };

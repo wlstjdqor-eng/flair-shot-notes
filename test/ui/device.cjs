@@ -1,5 +1,5 @@
 // 실제 기기 경로: 규격대로 신호를 보내는 가짜 저울(120g 컵, 영점 명령을 무시하는 모드)과 압력계
-const { fs, path, root, out, boot, fake, done } = require('./common.cjs');
+const { fs, out, boot, fake, done, load } = require('./common.cjs');
 
 module.exports = async () => {
   const { url, b, errs, srv } = await boot(2),
@@ -157,7 +157,7 @@ module.exports = async () => {
   await p.screenshot({ path: `${out}/s4-shot.png` });
   if (s.demo || Math.abs(s.w - 42) > 1.5 || Math.abs(s.end - 28.9) > 0.5) errs.push('측정값 이상');
   // 남겨 둔 신호를 다시 흘리면 같은 순서와 같은 기록이 나온다
-  const { replay } = await import(path.join(root, 'tools/replay.mjs')),
+  const { replay } = await load('tools/replay.mjs'),
     raw = await p.evaluate(() => JSON.parse(localStorage.getItem('flair-shot-notes-raw'))),
     x = replay(raw[0]),
     steps = l =>

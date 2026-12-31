@@ -18,6 +18,12 @@ Flair 58로 내린 샷을 부쿠 저울과 압력계로 기록하는 웹앱. 아
 글자 모양은 `npx -y prettier@3 --write <고친 js 파일>`로 맞춘다(설정은 `.prettierrc.json`). `app.css`는 한 줄에 규칙 하나로 손으로 적는다.
 시험을 새로 쓸 때는 `test/unit/<주제>.mjs`(계산)나 `test/ui/<묶음>.cjs`(화면)에 더한다. 새 js 파일을 만들면 `tools/check.mjs`의 `AREAS`에 관련 시험을 적는다. 새 모습(창, 상태, 띠)을 만들면 `tools/views.cjs`에 한 줄 더한다. 사진과 글자 시험이 그 표를 같이 쓴다.
 
+## 처음 쓰는 컴퓨터라면
+
+git, Node.js 22 이상이 있어야 한다. 이 폴더에서 `npm install`, `npx playwright install chromium`을 한 번 하고 `npm test`로 확인한다. 클라우드에는 이미 있으니 건너뛴다.
+공개 저장소라 커밋한 사람의 이메일이 그대로 보인다. `git config user.email`이 진짜 주소이면 이 폴더만 `noreply@anthropic.com`(이름은 `Claude`)으로 바꾼다.
+도구는 윈도우에서도 돌아야 한다. 경로는 `join`과 `pathToFileURL`로 만들고, 파일 이름을 주소로 쓸 때는 `\`를 `/`로 바꾼다. 명령을 글자로 이어 붙이지 않는다(폴더 이름에 띄어쓰기와 한글이 있다).
+
 ## 어디에 무엇이 있나
 
 | 화면 (주소) | 파일 `js/ui/` | 스타일 `app.css`의 주석 |
@@ -52,6 +58,8 @@ Flair 58로 내린 샷을 부쿠 저울과 압력계로 기록하는 웹앱. 아
 1. `read_artifact`로 첫 두 줄만 읽는다(`limit: 2`). `data-from`이 지난번에 올린 커밋이다.
 2. `node tools/coach.mjs <빈 폴더> <그 커밋>` — 달라진 파일의 목록(`files`, `remove`)이 나온다.
 3. `list_files`를 한 번 보고, 그 목록을 그대로 `publish_files`에 넣는다. 나만 보는 상태는 바꾸지 않는다.
+
+로컬에서는 이 이름의 도구 대신 `Artifact` 도구가 있을 수 있다. 하는 일은 같다. 코치 창의 주소를 주고 읽기, 파일 목록, 올리기를 한다. **새 아티팩트를 만들지 않는다.** 주소가 바뀌면 앱의 단추가 엉뚱한 곳을 연다.
 
 ## 지킬 것
 

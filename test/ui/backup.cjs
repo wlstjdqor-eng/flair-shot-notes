@@ -1,9 +1,9 @@
 // 백업 파일
-const { fs, path, root, out, boot, done } = require('./common.cjs');
+const { fs, out, boot, done, load } = require('./common.cjs');
 
 module.exports = async () => {
   const { url, b, errs, srv } = await boot(),
-    { decode } = await import(path.join(root, 'js/code.js')),
+    { decode } = await load('js/code.js'),
     tail = u => u.slice(u.indexOf('#'));
   // 파일로 저장하고 다시 불러오기, 쌓였을 때만 알리기, 예시는 Claude에게 보내지 않기
   const bk = await b.newContext({ viewport: { width: 1194, height: 760 }, acceptDownloads: true }),

@@ -1,5 +1,5 @@
 // 코치: Claude 열기, 답 가져오기, 음성 입력 (claude.ai에는 접속하지 않는다)
-const { path, root, out, boot, tapPad, done, closed } = require('./common.cjs');
+const { out, boot, tapPad, done, closed, load } = require('./common.cjs');
 
 module.exports = async () => {
   const { url, b, errs, srv } = await boot(2),
@@ -34,8 +34,8 @@ module.exports = async () => {
   await p.click('.mic');
   await p.waitForFunction(() => document.getElementById('ask').value === '끝이 시었어요');
   await p.screenshot({ path: `${out}/c2-mic.png` });
-  const { decode } = await import(path.join(root, 'js/code.js')),
-    { answerHash } = await import(path.join(root, 'js/relay.js')),
+  const { decode } = await load('js/code.js'),
+    { answerHash } = await load('js/relay.js'),
     tail = u => u.slice(u.indexOf('#'));
   const pops = async act => {
     const [w] = await Promise.all([ctx.waitForEvent('page'), act()]);

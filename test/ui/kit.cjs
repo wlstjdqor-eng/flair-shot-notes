@@ -1,5 +1,5 @@
 // 도구: 종이필터는 어느 바스켓에서든 고르고, 주소 하나로 여러 개를 등록한다. 이미 있던 것은 이름과 스펙만 바뀐다
-const { out, boot, done } = require('./common.cjs');
+const { out, boot, done, closed } = require('./common.cjs');
 
 module.exports = async () => {
   const { url, b, errs, srv } = await boot(2),
@@ -57,7 +57,7 @@ module.exports = async () => {
     '새로 추가',
   ]);
   await p.click('#dlg [type=submit]');
-  await p.waitForSelector('#dlg', { state: 'hidden' });
+  await closed(p);
   const list = () =>
       saved(
         '[d.baskets.filter(b => !b.off).map(b => [b.name, b.spec || "", !!b.convex]), d.kit.pf.map(x => x.name), d.kit.tools.map(x => [x.name, x.spec])]',
@@ -87,7 +87,7 @@ module.exports = async () => {
     }, link);
     await p.waitForSelector('.goods');
     await p.click('#dlg [type=submit]');
-    await p.waitForSelector('#dlg', { state: 'hidden' });
+    await closed(p);
   }
   is('두 번 열어도 하나씩', await list(), all);
   await p.evaluate(() => {
