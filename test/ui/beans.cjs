@@ -1,5 +1,5 @@
 // 새로 산 원두: 등록, 남은 양, 먼저 마시기, 오래 쉰 뒤의 분쇄도, 새 봉투. 그리고 맛 적기
-const { out, boot, tapPad, done } = require('./common.cjs');
+const { out, boot, tapPad, done, closed } = require('./common.cjs');
 
 module.exports = async () => {
   const { url, b, errs, srv } = await boot(2),
@@ -251,6 +251,7 @@ module.exports = async () => {
       const t = await p.textContent('.stock b');
       await pic('menu');
       await p.click('#dlg [data-act=close]');
+      await closed(p);
       return t;
     };
   is('남은 양', [await cups(), await p.locator('.hero .life').count(), await bar()], ['9', 1, '163.6g 남음']);

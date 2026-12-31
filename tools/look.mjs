@@ -1,4 +1,4 @@
-// 화면 사진을 찍는다(지어낸 기록으로). 오류와 넘치는 곳도 알려 준다. 여럿이면 한 장에 모은다
+// 화면 사진을 찍는다(지어낸 기록으로). 오류와 넘치는 곳도 알려 준다. 여럿이면 한 장에 모은다. 이름은 views.cjs의 표에 있다
 // node tools/look.mjs plan
 // node tools/look.mjs plan log shot rate --size 834x1120 --dark
 // node tools/look.mjs plan --tap "[data-act=advice]" --tap "[data-act=read-advice]"
@@ -9,18 +9,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { font } from './font.mjs';
 
-const VIEWS = {
-  brew: ['#brew'],
-  plan: ['#plan'],
-  menu: ['#plan', '#view-plan [data-act=bean-menu]:last-child'],
-  add: ['#brew', '[data-act=add-bean]'],
-  go: ['#go'],
-  log: ['#log'],
-  shot: ['#shot/s1'],
-  rate: ['#shot/s2', '[data-act=edit-taste]'],
-  coach: ['#coach'],
-  gear: ['#gear'],
-};
 const names = [],
   taps = [],
   o = { size: '1194x745', out: '' };
@@ -31,12 +19,14 @@ for (let a; (a = args.shift());) {
   else if (a.startsWith('--')) o[a.slice(2)] = true;
   else names.push(a);
 }
-if (!names.length) names.push(...Object.keys(VIEWS));
+if (!names.length) names.push('brew', 'plan', 'menu', 'add', 'go', 'log', 'shot', 'rate', 'coach', 'gear');
 process.env.FONT = font();
 
 const need = createRequire(import.meta.url),
   { boot, chromium, font: withFont } = need('../test/ui/common.cjs'),
-  demo = need('./demo.cjs');
+  demo = need('./demo.cjs'),
+  VIEWS = need('./views.cjs'),
+  KEY = 'flair-shot-notes-1';
 const [width, height] = o.size.split('x').map(Number),
   dir = o.out || mkdtempSync(join(tmpdir(), 'look-')),
   LIVE = 'https://wlstjdqor-eng.github.io/flair-shot-notes/';
@@ -55,11 +45,18 @@ const shots = await Promise.all(
     p.on('pageerror', e => errs.push(e.message));
     await p.goto(url);
     await p.evaluate(demo);
-    await p.goto(url + VIEWS[n][0]);
+    const [hash, ...steps] = VIEWS[n];
+    if (steps.some(x => typeof x === 'function')) {
+      const d = JSON.parse(await p.evaluate(k => localStorage.getItem(k), KEY));
+      for (const f of steps) if (typeof f === 'function') f(d);
+      await p.goto(url + 'favicon.svg');
+      await p.evaluate(([k, v]) => localStorage.setItem(k, v), [KEY, JSON.stringify(d)]);
+    }
+    await p.goto(url + hash);
     await p.reload();
     await p.waitForTimeout(500);
-    for (const q of [...VIEWS[n].slice(1), ...taps]) {
-      await p.tap(`${q} >> nth=0`);
+    for (const q of [...steps.filter(x => typeof x === 'string'), ...taps]) {
+      await p.tap(q.includes('>>') ? q : `${q} >> nth=0`);
       await p.waitForTimeout(350);
     }
     await p

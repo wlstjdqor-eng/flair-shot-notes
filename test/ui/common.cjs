@@ -73,6 +73,110 @@ const boot = async fast => {
     .listen(0);
   return { srv, url: `http://localhost:${srv.address().port}/`, b: await font(await chromium.launch(), fast), errs: [] };
 };
+// 창을 닫으면 앱이 뒤로 한 칸 간다. 그 일이 끝나기를 기다린다. 닫자마자 주소를 바꾸면 서로 꼬인다
+const closed = p => p.waitForFunction(() => !document.getElementById('dlg').open && !(history.state || {}).win);
+// 지금 화면에서 바탕과 구별되지 않는 글자와 아이콘을 찾는다. 앱의 페이지 안에서 돈다. [명암비, 글자, 자리]
+// 창이 열려 있으면 창 안만 본다. 사진이나 번지는 색 위의 글자는 잴 수 없어 넘긴다
+const faint = (least = 3) => {
+  const pen = document.createElement('canvas').getContext('2d', { willReadFrequently: true }),
+    known = new Map();
+  const rgba = c => {
+    if (!known.has(c)) {
+      pen.clearRect(0, 0, 1, 1);
+      pen.fillStyle = c;
+      pen.fillRect(0, 0, 1, 1);
+      const [r, g, b, a] = pen.getImageData(0, 0, 1, 1).data;
+      known.set(c, [r, g, b, a / 255]);
+    }
+    return known.get(c);
+  };
+  const over = (t, u, a = t[3]) => [0, 1, 2].map(i => t[i] * a + u[i] * (1 - a));
+  const light = c => [0.2126, 0.7152, 0.0722].reduce((s, k, i) => s + k * ((c[i] / 255 + 0.055) / 1.055) ** 2.4, 0);
+  const ratio = (a, b) => (Math.max(light(a), light(b)) + 0.05) / (Math.min(light(a), light(b)) + 0.05);
+  // 손가락이 통과하는 글자도 자리를 물을 수 있게 잠깐 바꾼다
+  const all = document.createElement('style');
+  all.textContent = '*{pointer-events:auto!important}';
+  document.head.append(all);
+  // 색이나 진하기가 지금 바뀌고 있는 것만 넘긴다. 다 끝난 움직임도 목록에 남아 있으니 걸러야 한다
+  const PAINT = ['opacity', 'color', 'backgroundColor', 'fill', 'stroke', 'filter'];
+  const moving = new Set(
+      document
+        .getAnimations()
+        .filter(a => a.playState === 'running' && a.effect && a.effect.getKeyframes().some(k => PAINT.some(x => x in k)))
+        .map(a => a.effect.target),
+    ),
+    bad = [];
+  // el의 x, y 자리에서 뒤로 가며 바탕색을 겹친다
+  const under = (el, x, y) => {
+    const stack = document.elementsFromPoint(x, y),
+      i = stack.indexOf(el);
+    if (i < 0 || stack.slice(0, i).some(e => !el.contains(e) && !e.contains(el) && rgba(getComputedStyle(e).backgroundColor)[3] > 0.5)) return null;
+    const layers = [];
+    let fade = 1,
+      e = el;
+    for (const s of stack.slice(i)) {
+      const c = getComputedStyle(s);
+      for (; e && !e.contains(s); e = e.parentElement) fade *= +getComputedStyle(e).opacity;
+      if (/^(CANVAS|IMG|VIDEO)$/.test(s.tagName) || /url|gradient/.test(c.backgroundImage)) return null;
+      layers.push(rgba(c.backgroundColor));
+      if (layers.at(-1)[3] > 0.99) break;
+    }
+    return { back: layers.reverse().reduce((u, t) => over(t, u), [255, 255, 255]), fade };
+  };
+  const look = (el, box, color, what, min = least) => {
+    const x = box.left + box.width / 2,
+      y = box.top + box.height / 2;
+    if (box.width < 2 || box.height < 2 || x < 0 || y < 0 || x > innerWidth || y > innerHeight) return;
+    for (let e = el; e; e = e.parentElement) if (moving.has(e)) return;
+    const u = under(el, x, y);
+    if (!u) return;
+    const c = rgba(color),
+      r = ratio(over(c, u.back, c[3] * u.fade), u.back);
+    if (r < min)
+      bad.push([
+        +r.toFixed(1),
+        what,
+        `${el.closest('[data-act]')?.dataset.act || ''} ${el.parentElement.className || el.parentElement.tagName}>${el.className?.baseVal ?? el.className ?? ''}${el.tagName}`,
+      ]);
+  };
+  const dlg = document.getElementById('dlg'),
+    root = dlg && dlg.open ? dlg : document.body,
+    shown = e => e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
+  const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let n; (n = walk.nextNode());) {
+    const el = n.parentElement;
+    if (!n.data.trim() || /^(SCRIPT|STYLE|OPTION|TITLE)$/i.test(el.tagName) || !shown(el)) continue;
+    const at = document.createRange();
+    at.selectNodeContents(n);
+    const c = getComputedStyle(el);
+    look(el, at.getClientRects()[0] || { width: 0 }, el instanceof SVGElement ? c.fill : c.color, n.data.trim().slice(0, 24));
+  }
+  for (const el of root.querySelectorAll('input,textarea,select')) {
+    if (!shown(el) || /checkbox|radio|range|file|hidden/.test(el.type)) continue;
+    look(
+      el,
+      el.getBoundingClientRect(),
+      el.value ? getComputedStyle(el).color : getComputedStyle(el, '::placeholder').color,
+      `칸 ${el.value || el.placeholder}`.slice(0, 24),
+      el.value ? least : 2,
+    );
+  }
+  for (const el of root.querySelectorAll('button svg,a svg,summary svg')) {
+    if (!shown(el) || el.closest(':disabled')) continue;
+    // 그림을 이루는 선 가운데 하나라도 보이면 된다
+    const paints = [...el.querySelectorAll('path,line,circle,polyline,rect')]
+        .map(x => getComputedStyle(x))
+        .map(c => (c.stroke !== 'none' ? c.stroke : c.fill)),
+      was = bad.length;
+    for (const c of paints.filter(c => c !== 'none' && !c.startsWith('url'))) {
+      bad.length = was;
+      look(el, el.getBoundingClientRect(), c, '아이콘', 2);
+      if (bad.length === was) break;
+    }
+  }
+  all.remove();
+  return bad;
+};
 // 맛 지도에서 [신맛-쓴맛, 농도] 자리를 누른다
 const tapPad = (p, x, y = 0) =>
   p.evaluate(
@@ -193,4 +297,4 @@ const done = errs => {
   console.log(errs.length ? '오류:\n' + errs.join('\n') : '화면 오류 없음');
   process.exitCode = errs.length ? 1 : 0;
 };
-module.exports = { chromium, http, fs, path, root, out, mime, font, boot, tapPad, fake, fill, done, hurry };
+module.exports = { chromium, http, fs, path, root, out, mime, font, boot, tapPad, fake, fill, done, hurry, faint, closed };

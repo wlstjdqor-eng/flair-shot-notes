@@ -12,7 +12,7 @@ import { plain } from './stamp.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 // 오래 걸리는 것부터 시작해야 전체가 빨리 끝난다
-const SLOW = ['upgrade', 'device', 'purge', 'flow', 'coach', 'random', 'rules', 'cups', 'beans', 'manage', 'bag'];
+const SLOW = ['upgrade', 'device', 'purge', 'flow', 'coach', 'random', 'ink', 'rules', 'cups', 'beans', 'manage', 'bag'];
 const ALL = readdirSync(join(root, 'test/ui'))
   .map(f => f.replace('.cjs', ''))
   .filter(f => f !== 'common')
@@ -59,6 +59,8 @@ export function pick(files) {
   for (const f of files) {
     const ui = f.match(/^test\/ui\/(\w+)\.cjs$/),
       area = AREAS.find(a => a[0].test(f));
+    // 화면이나 색을 고쳤으면 안 보이는 글자가 생기지 않았는지 늘 본다
+    if (/^(app\.css|js\/ui\/|js\/(relay|chart)\.js|tools\/(views|demo)\.cjs)/.test(f)) want.add('ink');
     if (ui && ui[1] !== 'common') want.add(ui[1]);
     else if (area) area[1].forEach(x => want.add(x));
     else if (/^(js\/|index\.html|test\/ui)/.test(f)) ALL.forEach(x => want.add(x));

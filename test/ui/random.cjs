@@ -1,5 +1,5 @@
 // 아무 단추나 마구 눌러 숨은 오류를 찾는다. 씨앗이 같으면 같은 순서로 누른다
-const { chromium, http, fs, path, root, fake: device } = require('./common.cjs');
+const { chromium, http, fs, path, root, fake: device, faint } = require('./common.cjs');
 const secs = 25,
   seeds = [1, 2, 3, Math.floor(Math.random() * 1e6)],
   fake = device.toString();
@@ -253,6 +253,13 @@ module.exports = async () => {
             }
             log.push(what);
             total++;
+            // 어떤 화면에 가 있든 글자가 바탕에 묻히지 않는다. 바뀌는 중일 수 있으니 잠시 뒤에도 그대로인 것만 센다
+            const dim = await p.evaluate(faint).catch(() => []);
+            if (dim.length) {
+              await p.waitForTimeout(350);
+              const still = (await p.evaluate(faint).catch(() => [])).map(x => x[1] + x[2]);
+              for (const [r, text, where] of dim) if (still.includes(text + where)) err(`안 보이는 글자 ${r}: ${text} (${where})`);
+            }
             const s = await p
               .evaluate(() => {
                 const t = document.body.innerText,

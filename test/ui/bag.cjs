@@ -1,5 +1,5 @@
 // 판매처에서 읽은 원두: 주소를 열면 칸이 채워지고, 원두가 오면 용기를 올려 영점을 잡고 담은 만큼 잰다. 원두마다 그림이 있다
-const { out, boot, fake, done } = require('./common.cjs');
+const { out, boot, fake, done, closed } = require('./common.cjs');
 
 module.exports = async () => {
   const { url, b, errs, srv } = await boot(2),
@@ -193,6 +193,7 @@ module.exports = async () => {
   await p.waitForFunction(() => document.getElementById('b-name').value === '게샤 워시드');
   is('붙여 넣은 주소', [await val('cup'), await p.locator('.lone').count()], ['자스민', 0]);
   await p.click('#dlg [data-act=close]');
+  await closed(p);
   await p.evaluate(() => {
     location.hash = '#bean-abc';
   });

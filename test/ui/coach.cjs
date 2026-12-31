@@ -1,5 +1,5 @@
 // 코치: Claude 열기, 답 가져오기, 음성 입력 (claude.ai에는 접속하지 않는다)
-const { path, root, out, boot, tapPad, done } = require('./common.cjs');
+const { path, root, out, boot, tapPad, done, closed } = require('./common.cjs');
 
 module.exports = async () => {
   const { url, b, errs, srv } = await boot(2),
@@ -139,7 +139,7 @@ module.exports = async () => {
   await p.click('.adv [data-act=drop-advice]');
   await val('#s-water', '94', '내역에서 취소');
   await p.click('#dlg [data-act=close]');
-  await p.waitForFunction(() => !(history.state || {}).win);
+  await closed(p);
   // 받은 피드백은 대화를 지워도 기록에 남아 있다
   await p.evaluate(() => {
     location.hash = '#log';

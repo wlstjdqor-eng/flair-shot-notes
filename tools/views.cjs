@@ -1,0 +1,88 @@
+// 앱의 모든 모습. 사진(tools/look.mjs)과 글자 시험(test/ui/ink.cjs)이 함께 쓴다. 새 모습을 만들면 여기에도 더한다
+// 이름: [주소, 할 일…]. 글자로 적은 일은 화면에서 누를 곳, 함수는 지어낸 기록 d를 열기 전에 고치는 일이다
+const MENU = '#view-plan [data-act=bean-menu]:last-child',
+  MORE = '#more>summary',
+  RATE = '[data-act=edit-taste]',
+  HAND = ['[data-act=alone]', '[data-act=seq-skip]', '[data-act=seq-skip]', '[data-act=arm]', '[data-act=start]'];
+// 판매처와 장비를 등록하는 주소. tools/bean.mjs와 tools/gear.mjs로 만든 지어낸 것이다
+const OLD =
+    '#bean-eyJuIjoi7JeQ7Yuw7Jik7ZS87JWEIOyVjOuhnCDtg4Drr7jro6gg7YyM7ZS87LSIIOuvuOuLiCA3NDE1OCDrgrTstpTrn7QiLCJyIjoi7Luk64Sl7Lig7Luk7ZS8IiwibCI6IuykkeyVveuwsOyghCIsImMiOiLrlLjquLAsIOyekOuRkCwg6r-AIiwiZyI6WzIwMF0sInAiOlsyMTAwMF19',
+  NEW =
+    '#bean-eyJuIjoi6528IOyXkOyKpO2OmOuegOyCrCDsm4zsi5zrk5wiLCJ0Ijoi6rO87YWM66eQ6528IOudvCDsl5DsiqTtjpjrnoDsgqwg7JuM7Iuc65OcIiwiciI6Iu2FjOyKpO2KuCDroZzsiqTthLDrpqwiLCJsIjoi7KSR67Cw7KCEIiwiYyI6IuyCrOqzvCwg7LqQ65-s66mcIiwiZyI6WzIwMF0sInAiOlsxNzAwMF19',
+  KIT =
+    '#gear-W3siayI6ImIiLCJuIjoi7ZSM66CI7Ja0NTgg6riw67O4IDE4ZyIsInMiOiLsp4DrpoQgNThtbSIsImwiOiJmbGF0In0seyJrIjoidCIsIm4iOiLtg6ztjbwiLCJzIjoiNTguNW1tIn1d';
+const day = 864e5,
+  taste = o => d => Object.assign(d.shots[0], o),
+  asked = ago => d => d.chat.push({ role: 'user', text: '이 샷에서 바꿀 한 가지를 알려 주세요.', shotId: d.shots[0].id, at: Date.now() - ago }),
+  none = d => Object.assign(d, { beans: [], shots: [], chat: [], plans: {}, setup: { ...d.setup, beanId: '' } }),
+  coming = d => {
+    d.beans = d.beans.slice(0, 3);
+    Object.assign(d.beans[1], { wait: true, size: 200, price: 21000 });
+    d.shots = d.shots.filter(s => s.setup.beanId !== d.beans[1].id);
+  },
+  priced = d => d.beans.forEach((b, i) => Object.assign(b, { size: 200, price: 18000 + i * 3000 }));
+
+module.exports = {
+  brew: ['#brew'],
+  brewrate: ['#brew', taste({ taste: { notes: [], memo: '' } })],
+  brewdraft: ['#brew', taste({ draft: { notes: [], memo: '', overall: 4 } })],
+  brewasked: ['#brew', asked(1000)],
+  brewcoming: ['#brew', coming],
+  brewprice: ['#brew', priced],
+  brewone: ['#brew', d => Object.assign(d, { beans: d.beans.slice(0, 1) })],
+  brewnone: ['#brew', none],
+  gone: ['#brew', '[data-act=gone-beans]'],
+  add: ['#brew', '[data-act=add-bean]'],
+  addlink: [NEW],
+  again: [OLD],
+  price: [OLD, '[data-act=bean-price]'],
+  kitlink: [KIT],
+  weigh: ['#brew', coming, '.shelf [data-act=got-bean]'],
+  plan: ['#plan'],
+  planmore: ['#plan', MORE],
+  planset: ['#plan', '[data-step]'],
+  plansour: ['#plan', taste({ taste: { notes: [], memo: '', overall: 3, balance: -1 }, endT: 22 })],
+  planspurt: ['#plan', taste({ taste: { notes: [], memo: '', overall: 2, balance: 1, spurt: 2 } })],
+  planold: ['#plan', d => (d.beans[0].roast = new Date(Date.now() - 41 * day).toISOString().slice(0, 10))],
+  planother: ['#brew', '.shelf [data-act=use-bean] >> nth=1'],
+  plannew: ['#brew', d => (d.shots = d.shots.filter(s => s.setup.beanId !== d.beans[0].id))],
+  menu: ['#plan', MENU],
+  menuprice: ['#plan', priced, MENU],
+  edit: ['#plan', MENU, '[data-act=edit-bean]'],
+  newbag: ['#plan', MENU, '[data-act=new-bag]'],
+  advice: ['#plan', '[data-act=advice]'],
+  read: ['#plan', '[data-act=advice]', '[data-act=read-advice]'],
+  advised: ['#plan', '[data-act=advice]', '[data-act=set-advice]'],
+  recipe: ['#plan', MORE, '[data-act=save-recipe]'],
+  go: ['#go'],
+  hand1: ['#go', ...HAND.slice(0, 1)],
+  hand2: ['#go', ...HAND.slice(0, 2)],
+  hand3: ['#go', ...HAND.slice(0, 3)],
+  hand4: ['#go', ...HAND.slice(0, 4)],
+  hand5: ['#go', ...HAND],
+  log: ['#log'],
+  logbean: ['#log', '[data-act=f-log] >> nth=1'],
+  logpicknone: ['#log', '[data-act=pick]'],
+  logpick: ['#log', '[data-act=pick]', '.shots a >> nth=1'],
+  lognone: ['#log', none],
+  shot: ['#shot/s1'],
+  shotrate: ['#shot/s1', taste({ taste: { notes: [], memo: '' } })],
+  shotasked: ['#shot/s1', asked(1000)],
+  shotdeep: ['#shot/s3', '#deep>summary'],
+  shotcoach: ['#shot/s3'],
+  shotmenu: ['#shot/s3', '[data-act=fix-shot]'],
+  rate: ['#shot/s2', RATE],
+  ratemore: ['#shot/s2', RATE, '[data-act=more-feel]'],
+  scents: ['#shot/s2', RATE, '[data-act=scents]'],
+  coach: ['#coach'],
+  coachasked: ['#coach', asked(1000)],
+  coachlate: ['#coach', asked(36e5)],
+  coachnone: ['#coach', none],
+  gear: ['#gear'],
+  gearpf: ['#gear', '[data-row=pf]>summary'],
+  geartools: ['#gear', '[data-row=tools]>summary'],
+  gearcups: ['#gear', '[data-row=cups]>summary'],
+  gearhelp: ['#gear', '[data-row=help]>summary'],
+  gearbackup: ['#gear', '[data-row=backup]>summary'],
+  toast: ['#plan', '[data-act=advice]', '[data-act=set-advice]', '[data-act=advice]', '[data-act=drop-advice]', '#dlg [data-act=close]'],
+};
