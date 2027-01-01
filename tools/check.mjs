@@ -36,7 +36,7 @@ const reach = (f, seen = new Set()) => {
 export const units = files =>
   UNITS.filter(u => {
     const r = reach(`test/unit/${u}.mjs`);
-    return files.some(f => r.has(f)) || (u === 'stamp' && files.some(f => /^(js\/|app\.css|index\.html)/.test(f)));
+    return files.some(f => r.has(f)) || (u === 'stamp' && files.some(f => /^(js\/|app\.css|index\.html)/.test(f))) || (u === 'type' && files.includes('app.css'));
   });
 
 // 화면 시험: 파일을 고치면 돌릴 것. 여기에 없는 js는 전부 돌린다
