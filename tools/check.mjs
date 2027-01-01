@@ -47,7 +47,7 @@ const AREAS = [
   [/^js\/ui\/plan\.js$|^js\/(plan|fit)\.js$/, ['flow', 'layout', 'manage', 'hand', 'coach', 'rules']],
   [/^js\/ui\/(session|go)\.js$|^js\/(ble|follow|record|beat|zero|road)\.js$/, ['device', 'purge', 'cups', 'hand', 'flow', 'bag', 'drip']],
   [/^js\/ui\/drip(go|log)?\.js$|^js\/(drip|next|pot|pours)\.js$/, ['drip', 'layout', 'rules']],
-  [/^js\/(ui\/)?grind\.js$|^js\/(speck|sample)\.js$/, ['grind', 'drip', 'layout', 'rules']],
+  [/^js\/(ui\/)?grind\.js$|^js\/(speck|sample|sizes)\.js$/, ['grind', 'drip', 'layout', 'rules']],
   [/^js\/trace\.js$|^js\/pour\.js$/, ['device', 'bag']],
   [/^js\/ui\/log\.js$/, ['flow', 'layout', 'manage', 'resume', 'rules']],
   [/^js\/ui\/(shot|taste)\.js$|^js\/(taste|read|chart)\.js$/, ['flow', 'layout', 'manage', 'resume', 'coach', 'rules']],

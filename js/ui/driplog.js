@@ -3,8 +3,8 @@ import { db } from '../store.js';
 import { spark } from '../chart.js';
 import { dripWord, feelOf, noteWords, sameTaste } from '../taste.js';
 import { lose } from '../fresh.js';
-import { allDrips, clockOf, drips, endOf, flowed, grainOf, grains, pickBean, ratioOf, same, stagesOf, usedOf } from '../drip.js';
-import { bare, drainOf, learnDrips, nextCup, undone } from '../next.js';
+import { allDrips, clockOf, drips, endOf, flowed, grainOf, grains, pickBean, ratioOf, same, sizeOf, stagesOf, usedOf } from '../drip.js';
+import { about, bare, drainOf, learnDrips, nextCup, undone } from '../next.js';
 import { draw, small } from '../pours.js';
 import { S } from './state.js';
 import { $, by, beanName, clock, dayName, dots, esc, grinderOf, n1, opts, persist, r1, r2, toast, when } from './base.js';
@@ -121,6 +121,9 @@ export function renderDripShot() {
 }
 // 사진으로 잰 입자 크기. 적은 것이 없으면 적는 길만 둔다
 function grain(s) {
+  const guess = !s.um && sizeOf(db, s.setup);
+  if (guess)
+    return `<button type="button" class="um" data-act="drip-um" aria-label="입자 크기 적기"><small>입자 크기</small><b>약 ${about(guess.um)}<small>μm</small></b><span>잰 기록에서 어림했어요</span></button>`;
   if (!s.um) return '<button type="button" class="link" data-act="drip-um">입자 크기 적기</button>';
   const say = grainOf(db, s).map(x => (x.gap ? `${x.name}보다 ${Math.abs(x.gap)}μm ${x.gap > 0 ? '굵어요' : '고와요'}` : `${x.name}과 거의 같아요`));
   return `<button type="button" class="um" data-act="drip-um" aria-label="입자 크기 고치기"><small>입자 크기</small><b>${s.um}<small>μm</small></b>${say.map(x => `<span>${x}</span>`).join('')}</button>`;
@@ -145,6 +148,7 @@ export function saveGrain() {
   if (!s) return;
   if (!text) delete s.um;
   else if (v >= 50 && v <= 3000) s.um = v;
+  learnDrips(db);
 }
 // 그 원두로 마지막에 내린 잔이라 다음 잔이 여기서 이어지는지
 const fresh = s => {

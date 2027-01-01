@@ -215,6 +215,43 @@ function rim(g, w, h, c) {
   return { x: c.x + (out.x - half) * k, y: c.y + (out.y - half) * k, r: out.r * k };
 }
 
+// 멀리서 찍은 사진은 알갱이가 몇 칸밖에 되지 않아 작은 것을 놓친다. 매끄럽게 키워 놓고 센다
+function enlarge(g, w, h, k) {
+  const W = Math.floor(w * k),
+    H = Math.floor(h * k),
+    o = new Uint8Array(W * H),
+    // 한 줄에서 이웃 네 칸의 몫(캣멀 롬)
+    row = (n, max) =>
+      Array.from({ length: n }, (_, i) => {
+        const u = (i + 0.5) / k - 0.5,
+          a = Math.floor(u),
+          t = u - a;
+        return [
+          [-1, 0, 1, 2].map(d => Math.min(max - 1, Math.max(0, a + d))),
+          [((2 - t) * t - 1) * t, (3 * t - 5) * t * t + 2, ((4 - 3 * t) * t + 1) * t, (t - 1) * t * t].map(v => v / 2),
+        ];
+      }),
+    X = row(W, w),
+    line = new Map(),
+    wide = y => {
+      if (!line.has(y)) {
+        const l = new Float32Array(W);
+        for (let x = 0; x < W; x++) {
+          const [p, q] = X[x];
+          l[x] = g[y * w + p[0]] * q[0] + g[y * w + p[1]] * q[1] + g[y * w + p[2]] * q[2] + g[y * w + p[3]] * q[3];
+        }
+        line.set(y, l);
+        line.delete(y - 6);
+      }
+      return line.get(y);
+    };
+  row(H, h).forEach(([p, q], y) => {
+    const [a, b, c, d] = p.map(wide);
+    for (let x = 0; x < W; x++) o[y * W + x] = Math.min(255, Math.max(0, a[x] * q[0] + b[x] * q[1] + c[x] * q[2] + d[x] * q[3] + 0.5));
+  });
+  return o;
+}
+
 // 바탕의 밝기. 그늘이 져도 되게 칸마다 재고, 동전이나 가루로 덮인 칸은 옆 칸에서 메운다
 function ground(g, w, h, coins) {
   const k = Math.max(8, Math.round(Math.max(w, h) / 72)),
@@ -400,6 +437,15 @@ export function measure(img, taps = []) {
   }
   const base = { w, h, coins: coins.map(({ x, y, r }) => ({ x, y, r })), spots: [] };
   if (!coins.length) return { ...base, err: 'coin' };
+  // 1mm가 20칸쯤 되게 키운다. 이미 크거나 사진이 너무 크면 그대로 센다
+  const zoom = Math.min(2, 20 / ((2 * med(coins.map(c => c.r))) / COIN), Math.sqrt(125e5 / (w * h)));
+  if (zoom < 1.15) return { ...base, ...count(g, w, h, coins, seen) };
+  const big = c => ({ x: c.x * zoom, y: c.y * zoom, r: c.r * zoom }),
+    r = count(enlarge(g, w, h, zoom), Math.floor(w * zoom), Math.floor(h * zoom), coins.map(big), seen.map(big));
+  return { ...base, ...r, spots: r.spots.map(p => p.map(v => v / zoom)) };
+}
+// 동전으로 자를 만들고 가루를 센다. seen: 동전이 아닌 동그라미까지. 그 안은 세지 않는다
+function count(g, w, h, coins, seen) {
   // 1mm가 몇 칸인지. 가까운 동전을 더 믿는다
   const mm = (x, y) => {
     let s = 0,
@@ -428,7 +474,7 @@ export function measure(img, taps = []) {
   let c = 0,
     dark = 0;
   while (dark < 255 && (c += bars[dark]) < all / 2) dark++;
-  if (bg.mid < 70) return { ...base, err: 'dark' };
+  if (bg.mid < 70) return { spots: [], err: 'dark' };
   const cut = 200 - (200 - Math.min(dark, 110)) * 0.56, // 알갱이 둘레의 옅은 그림자를 빼려고 한가운데보다 조금 어둡게
     pale = dark + (cut - dark) * 0.8,
     size = mm(w / 2, h / 2),
@@ -504,8 +550,8 @@ export function measure(img, taps = []) {
     }
     spots.push([cx, cy, Math.sqrt(n / Math.PI)]);
   }
-  if (lumps > fine) return { ...base, err: 'clump' };
-  if (grains.length < 40) return { ...base, err: dark > 105 && all > w * h * 0.02 ? 'dark' : 'few' };
+  if (lumps > fine) return { spots: [], err: 'clump' };
+  if (grains.length < 40) return { spots: [], err: dark > 105 && all > w * h * 0.02 ? 'dark' : 'few' };
   const r = average(grains, (least / size) * 1000),
     rs = coins.map(c => c.r),
     warn = [
@@ -514,5 +560,5 @@ export function measure(img, taps = []) {
       grains.length < 150 && 'few',
       Math.max(...rs) / Math.min(...rs) > 1.07 && 'tilt',
     ].filter(Boolean);
-  return { ...base, um: r.um, lo: r.lo, hi: r.hi, n: r.n, curve: r.curve, spots, warn };
+  return { um: r.um, lo: r.lo, hi: r.hi, n: r.n, curve: r.curve, spots, warn };
 }

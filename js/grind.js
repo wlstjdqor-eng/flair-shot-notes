@@ -1,5 +1,5 @@
 // 가루 크기를 잰 기록(db.grinds)과 예시. 화면을 모른다
-// 하나의 모양: { id, at, grinderId, grind, um, lo, hi, n, curve, shotId?, example?, old?, lot? }. lot는 한꺼번에 고른 사진들의 표시이고, shotId는 그 가루로 내린 핸드드립이다
+// 하나의 모양: { id, at, grinderId, grind, um, lo, hi, n, curve, beanId?, level?, shotId?, example?, old?, lot? }. level은 잴 때의 배전도(원두를 지워도 남는다), lot는 한꺼번에 고른 사진들의 표시이고, shotId는 그 가루로 내린 핸드드립이다
 import { grains, startOf } from './drip.js';
 
 export const EX = 'ex-bean'; // 예시 기록의 원두
@@ -28,11 +28,11 @@ export function examples(x, now = Date.now()) {
         example: true,
         grinderId: 'c40',
         grind: 26,
-        um: 1096,
-        lo: 694,
-        hi: 1609,
-        n: 408,
-        curve: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 9, 20, 33, 48, 71, 93, 100, 97, 87, 66, 46, 33, 23, 15, 9, 3, 1, 0],
+        um: 1097,
+        lo: 702,
+        hi: 1611,
+        n: 412,
+        curve: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 8, 20, 33, 48, 69, 92, 100, 97, 87, 65, 45, 33, 23, 15, 9, 3, 1, 0],
         shotId: 'ex-drip',
       },
     ];
@@ -48,7 +48,7 @@ export function examples(x, now = Date.now()) {
         starts: [0, 42, 88],
         endT: 158,
         w: 301,
-        um: 1096,
+        um: 1097,
         taste: {
           overall: 4,
           sour: 2,
@@ -95,7 +95,14 @@ export const twin = (db, x) =>
 // 방금 내린 핸드드립의 가루를 잰 것인지. 같은 그라인더와 눈금으로 12시간 안에 내렸고 아직 크기를 적지 않은 마지막 잔
 export const shotFor = (db, x) => {
   const s = (db.drips || []).filter(s => !s.example).sort((a, b) => b.at - a.at)[0];
-  return s && !s.um && s.setup.grinderId === x.grinderId && s.setup.grind === x.grind && Math.abs(x.at - s.at) < 432e5 ? s : null;
+  return s &&
+    !s.um &&
+    (!x.beanId || x.beanId === s.setup.beanId) &&
+    s.setup.grinderId === x.grinderId &&
+    s.setup.grind === x.grind &&
+    Math.abs(x.at - s.at) < 432e5
+    ? s
+    : null;
 };
 // 한 잔의 가루를 여러 장 찍었으면 그 평균을 그 잔에 적는다
 const mean = (db, id) => {
@@ -103,6 +110,9 @@ const mean = (db, id) => {
   return l.length ? Math.round(l.reduce((s, o) => s + o.um, 0) / l.length) : undefined;
 };
 export function keep(db, x) {
+  const cup = (db.drips || []).find(s => s.id === x.shotId),
+    b = db.beans && db.beans.find(b => b.id === (cup ? cup.setup.beanId : x.beanId));
+  if (b) Object.assign(x, { beanId: b.id, level: b.level || '' });
   db.grinds = [x, ...(db.grinds || []).filter(o => o.id !== x.id)];
   const s = (db.drips || []).find(s => s.id === x.shotId);
   if (s) s.um = x.old ? x.um : mean(db, s.id);

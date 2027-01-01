@@ -1,9 +1,12 @@
 // 핸드드립의 다음 잔. 내린 잔의 맛과 물이 빠진 시간에서 바꿀 것 한 가지를 정한다. 화면을 모르는 순수한 계산.
 // 서버와 드리퍼를 함께 저울에 올려 물이 빠지는 것은 볼 수 없다. 그래서 다 부은 뒤 드리퍼를 들 때까지를 재어, 같은 원두로 내리던 때와 견준다
-// 분쇄도는 맛과 시간이 같은 쪽을 가리킬 때만 바꾼다. 시간이 다르게 말하거나 견줄 것이 없으면 물 온도를 바꾸고, 맛은 괜찮은데 묽거나 진하기만 하면 물의 양을 바꾼다
+// 분쇄도는 맛과 시간이, 또는 맛과 가루 크기가 같은 쪽을 가리킬 때만 바꾼다. 크기는 같은 원두로 맛있던 잔과 견준다. 시간이 다르게 말하거나 견줄 것이 없으면 물 온도를 바꾸고, 맛은 괜찮은데 묽거나 진하기만 하면 물의 양을 바꾼다
 import { dripTones, feelOf } from './taste.js';
-import { change, drips, ratiosOf, same } from './drip.js';
+import { change, drips, ratiosOf, same, sizeOf } from './drip.js';
+import { dialFor, umOf } from './sizes.js';
+import { LEVELS } from './fit.js';
 
+export const about = um => Math.round(um / 10) * 10; // 어림한 크기는 10μm까지만 말한다
 const HEAT = [84, 96],
   by = (l, id) => (l || []).find(x => x.id === id),
   mid = l => [...l].sort((a, b) => a - b)[l.length >> 1];
@@ -30,6 +33,19 @@ export function pace(db, s) {
     usual = d == null || !l.length ? null : mid(l),
     gap = usual == null ? 0 : d - usual;
   return { d, usual, off: Math.abs(gap) >= Math.max(10, usual * 0.15) ? gap : 0 };
+}
+
+// 같은 원두로 맛있던 잔보다 가루가 얼마나 굵었는지(+), 고왔는지(-) μm. 5%까지는 같은 것으로 본다. to: 그 크기가 나올 눈금
+function coarser(db, s) {
+  const u = s.setup,
+    best = drips(db, u.beanId, u.ice)
+      .filter(x => x !== s && x.taste && x.taste.overall >= 4 && umOf(db, x))
+      .sort((a, b) => b.taste.overall - a.taste.overall || b.at - a.at)[0],
+    um = best && umOf(db, s);
+  if (!um) return { gap: 0 };
+  const fit = umOf(db, best),
+    level = LEVELS.indexOf((by(db.beans, u.beanId) || {}).level);
+  return { gap: Math.abs(um / fit - 1) >= 0.05 ? um - fit : 0, to: dialFor(db, u.grinderId, fit, level < 0 ? null : level) };
 }
 
 // 다음 잔. apply: { k, to } 바꿀 값 하나, wait: 맛을 아직 적지 않음, good: 바꿀 것이 없음
@@ -63,14 +79,28 @@ export function nextCup(db, s) {
           ? '신맛이 너무 강해요.'
           : '단맛이 거의 없어요.',
       gone = `평소보다 ${Math.abs(off)}초 ${off < 0 ? '빨리' : '늦게'} 빠졌어요.`;
-    if (off && off < 0 === more) {
+    const size = coarser(db, s),
+      apart = size.gap && size.gap > 0 === more; // 맛있던 잔과 크기가 달라 생긴 맛인지
+    if ((off && off < 0 === more) || (apart && !off)) {
       const g = by(db.grinders, u.grinderId) || { step: 1 },
         unit = g.step < 1 ? 0.5 : 1,
         far = Math.abs(off) >= 25 && (sour || t.bitter === 3 || t.dry === 2),
         way = more === (g.finer === 'up') ? 1 : -1,
-        to = Math.max(0, step('grind', way * unit * (far ? 2 : 1), way * unit)),
-        n = Math.abs(to - u.grind);
-      return move('grind', to, `${u.grinderId === 'c40' ? `${n}클릭` : `분쇄도를 ${n}`} ${more ? '곱게' : '굵게'}`, `${say} ${gone}`);
+        // 맛있던 크기의 눈금을 알면 거기로 간다. 한 번에 세 단계까지만
+        known = apart && (size.to - u.grind) * way > 0,
+        to = known
+          ? u.grind + way * Math.min(unit * 3, Math.abs(size.to - u.grind))
+          : Math.max(0, step('grind', way * unit * (far ? 2 : 1), way * unit)),
+        n = Math.round(Math.abs(to - u.grind) * 100) / 100,
+        a = sizeOf(db, u),
+        b = sizeOf(db, { ...u, grind: to }),
+        out = move(
+          'grind',
+          to,
+          `${u.grinderId === 'c40' ? `${n}클릭` : `분쇄도를 ${n}`} ${more ? '곱게' : '굵게'}`,
+          `${say} ${apart ? `맛있던 잔보다 ${Math.abs(size.gap)}μm ${more ? '굵게' : '곱게'} 갈렸어요.` : gone}`,
+        );
+      return a && b ? { ...out, detail: `${out.detail} (약 ${about(b.um)}μm)` } : out;
     }
     const dir = more ? 1 : -1,
       to = Math.min(HEAT[1], Math.max(HEAT[0], step('water', dir * 2, dir))),
@@ -103,6 +133,7 @@ const mark = s =>
     s.setup.water,
     s.setup.pour,
     s.endT,
+    s.um,
     s.taste && s.taste.overall,
     dripTones(s.taste),
     feelOf(s.taste),

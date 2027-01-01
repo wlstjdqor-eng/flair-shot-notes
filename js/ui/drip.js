@@ -16,12 +16,14 @@ import {
   ratiosOf,
   same,
   setupOf,
+  firstOf,
+  sizeOf,
+  swap,
   stagesOf,
-  startOf,
   valueOf,
   wayOf,
 } from '../drip.js';
-import { learnDrips, nextCup } from '../next.js';
+import { about, learnDrips, nextCup } from '../next.js';
 import { drawnSteps, small, steps } from '../pours.js';
 import { S } from './state.js';
 import { $, by, dayName, dots, esc, grinderOf, n1, opts, persist, persistSoon, r2, toast } from './base.js';
@@ -80,7 +82,7 @@ const dial = (
   step,
   cap,
 ) => `<div class="cl" data-cl="${key}"><p><label for="d-${key}">${label}</label><small></small><button type="button" data-step="${-step}" data-key="${key}" aria-label="${label} 줄이기">${MINUS}</button><button type="button" data-step="${step}" data-key="${key}" aria-label="${label} 늘리기">${PLUS}</button></p>
-  <div class="nu"><span class="grow"><input id="d-${key}" data-set="${key}" type="number" inputmode="decimal" step="any"></span><i>${unit}</i></div>${cap}</div>`;
+  <div class="nu"><span class="grow"><input id="d-${key}" data-set="${key}" type="number" inputmode="decimal" step="any"></span><i${key === 'grind' ? ' id="d-um"' : ''}>${unit}</i></div>${cap}</div>`;
 const pick = (key, name, list, val) =>
   `<label class="cap"><b></b>${CHEV}<select id="d-${key}" data-set="${key}" aria-label="${name}">${opts(list, val)}</select></label>`;
 const stepper = (key, label, step, unit) =>
@@ -140,6 +142,8 @@ function live() {
     su.grinderId,
   );
   list('d-way', [...(by(WAYS, su.way.id) ? [] : [['', su.way.name]]), ...WAYS.map(w => [w.id, w.name])], su.way.id);
+  const um = sizeOf(db, su);
+  $('d-um').textContent = um ? `약 ${about(um.um)}μm` : '';
   put($('d-course'), steps(stagesOf(su), endOf(su)));
   put($('d-word'), word());
 }
@@ -160,8 +164,9 @@ function word() {
       : line(past, x.title, x.apply ? link('drip-take', '적용') : '');
   }
   const top = su.ice ? '아이스로는 처음이에요' : '핸드드립으로는 처음이에요';
-  return same(su, startOf(b, { ...su, way: undefined }))
-    ? line(top, b ? `${fitName(b)}에 맞춘 시작값` : '흔히 쓰는 시작값')
+  const { su: start, good } = firstOf(db, b, { ...su, way: undefined });
+  return same(su, start)
+    ? line(top, good ? `비슷한 배전도에서 맛있던 크기로 시작해요` : b ? `${fitName(b)}에 맞춘 시작값` : '흔히 쓰는 시작값')
     : line(top, '시작값과 다르게 맞췄어요', link('drip-fit', '시작값대로'));
 }
 const save = su => {
@@ -173,9 +178,7 @@ export function setDrip(key, el) {
   const su = mine();
   if (key === 'way') save({ ...su, way: el.value ? wayOf(el.value, su.ice) : su.way });
   else if (key === 'grinderId') {
-    const s = drips(db, su.beanId, su.ice).find(x => x.setup.grinderId === el.value),
-      grind = s ? s.setup.grind : startOf(by(db.beans, su.beanId), { ...su, grinderId: el.value }).grind;
-    save({ ...su, grinderId: el.value, grind });
+    save(swap(db, su, el.value));
     renderDripPlan();
     $('d-grinderId').focus({ preventScroll: true });
     return;
@@ -234,4 +237,4 @@ export function takeNext() {
   persist();
   renderDripPlan();
 }
-export const likeStart = () => turnTo(startOf(by(db.beans, mine().beanId), { ...mine(), way: undefined }), '시작값으로 맞췄어요.');
+export const likeStart = () => turnTo(firstOf(db, by(db.beans, mine().beanId), { ...mine(), way: undefined }).su, '시작값으로 맞췄어요.');

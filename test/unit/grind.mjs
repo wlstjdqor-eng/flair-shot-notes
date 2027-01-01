@@ -26,6 +26,12 @@ ok('같은 가루는 멀리서 찍어도, 흐려도 비슷하게 나온다', () 
   const l = [{ scale: 26, w: 2700, h: 2000 }, { scale: 13, w: 1400, h: 1050 }, { blur: 4 }].map(o => measure(sample({ ...close, um: 1300, n: 300, ...o })).um); // prettier-ignore
   assert.ok(Math.max(...l) / Math.min(...l) < 1.08, l.join());
 });
+ok('멀리서 찍은 고운 가루도 작은 알을 놓치지 않는다', () => {
+  const p = sample({ w: 1500, h: 1100, scale: 9.7, um: 760, n: 450, seed: 2 }),
+    r = measure(p);
+  assert.ok(off(r, p) < 0.07, `참 ${p.um} 잰 ${r.um}`);
+  assert.ok(r.coins.every((c, i) => c.x < p.w && c.r < 130) && r.spots.every(([x, y]) => x < p.w && y < p.h)); // 자리는 원래 사진의 칸으로
+});
 ok('더 굵게 갈면 더 크게 나온다', () => {
   const l = [600, 700, 800, 900].map(um => measure(sample({ ...close, um, seed: 5 })).um);
   assert.deepEqual(
@@ -105,7 +111,7 @@ ok('예전 방식으로 잰 것은 남겨 두되 새로 잰 것과 견주지 않
   const e = examples({});
   e.grinds[0].um = 764;
   oldSizes(e);
-  assert.equal(e.grinds[0].um, 1096);
+  assert.equal(e.grinds[0].um, 1097);
 });
 ok('방금 내린 잔의 가루면 그 기록에도 적고, 지우면 함께 지운다', () => {
   const s = { id: 's', at: 1000, setup: { grinderId: 'c40', grind: 26, beanId: 'k' } },

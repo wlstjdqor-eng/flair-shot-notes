@@ -110,14 +110,21 @@ const day = 864e5,
   // 분쇄도 탭에서 여러 번 쟀다
   ground = d => {
     const [x] = d.grinds;
+    drank(d);
     d.grinds = [
-      ['g1', 0.1, 'c40', 26, 752],
-      ['g2', 1, 'c40', 27, 806],
-      ['g3', 3, 'domus', 22, 741],
-    ].map(([id, ago, grinderId, grind, um]) => ({
+      ['g1', 0.1, 'c40', 26, 1088, 'd1'],
+      ['g2', 0.11, 'c40', 26, 1121, 'd1'],
+      ['g3', 0.12, 'c40', 26, 1059, 'd1'],
+      ['g4', 1, 'c40', 28, 1196],
+      ['g5', 2, 'c40', 24, 1012],
+      ['g6', 2.01, 'c40', 24, 1041],
+      ['g7', 3, 'domus', 22, 1052],
+    ].map(([id, ago, grinderId, grind, um, shotId]) => ({
       ...x,
       example: undefined,
-      shotId: undefined,
+      shotId,
+      beanId: 'k1',
+      level: d.beans.find(b => b.id === 'k1').level,
       id,
       at: Date.now() - ago * day,
       grinderId,
@@ -194,6 +201,10 @@ module.exports = {
   grind: ['#grind', 2],
   grindnone: ['#grind', d => (d.grinds = [])],
   grindlist: ['#grind', ground],
+  grindone: ['#grind', ground, '[data-act=grind-see] >> nth=0'],
+  grindempty: ['#grind', d => (ground(d), (d.grinds = d.grinds.filter(x => x.grinderId === 'c40'))), '[data-act=grind-of][data-id=domus]'],
+  dripplansize: ['#dripplan', ground],
+  dripshotsize: ['#dripshot/d2', ground],
   grindpaste: ['#grind', 2, '[data-act=grind-paste]'],
   dripshot: ['#dripshot/d1', drank],
   driptaste: ['#dripshot/d1', d => (drank(d), (d.drips[0].draft = { notes: ['딸기'], lv: { 딸기: 1 }, memo: '메모', overall: 4, sour: 3, dry: 1 }))],

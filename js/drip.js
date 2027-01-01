@@ -1,6 +1,7 @@
 // 핸드드립의 시작값과 붓는 순서. 화면을 모르는 순수한 계산.
 // 원두와 물의 양은 평소 내리던 대로(핫 16g에 300g, 아이스 18g에 200g이고 얼음은 따로), 분쇄도는 평소 드립에 쓰던 범위(코만단테 24~30, 도무스 22~24)다. 물 온도와 아이스에서 더 곱게 가는 만큼은 어림값이다
 import { LEVELS, levelOf, processOf } from './fit.js';
+import { dialFor, dials, goodSize, points, sizeAt, sized } from './sizes.js';
 
 // 붓는 법. 맨 앞이 처음 쓰는 것이다. ice: 아이스는 물이 적어 끝이 이만큼 이르다(초). soak: 뜸에 붓는 물이 원두의 몇 배인지, wait: 뜸 들이는 시간, n: 뜸 뒤에 나눠 붓는 수, gap: 붓기 시작하는 사이, end: 다 내려오는 때(초)
 // 4:6은 카스야 테츠의 방식으로, 똑같이 다섯 번을 45초마다 붓고 3분 30초에 드리퍼를 뺀다
@@ -42,6 +43,30 @@ export function startOf(b, { grinderId = 'c40', ice = false, dose = (ice ? ICE :
     water: HEAT[i] - cool,
     pour: Math.round((dose * cup.pour) / cup.dose / 5) * 5,
     way: { ...way },
+  };
+}
+// 처음 내리는 원두의 값에, 지금까지 재어 온 가루 크기를 더한다. 배전도가 비슷한 원두로 맛있던 잔이 있으면 그 크기가 나오는 눈금에서 시작한다. good: 무엇에 맞췄는지
+const levelIn = b => {
+  const i = LEVELS.indexOf((b || {}).level);
+  return i < 0 ? null : i;
+};
+export function firstOf(db, b, o) {
+  const su = startOf(b, o),
+    good = goodSize(db, levelIn(b), su.ice),
+    grind = good && dialFor(db, su.grinderId, good.um, levelIn(b));
+  return grind == null ? { su, good: null } : { su: { ...su, grind }, good };
+}
+// 이 값으로 갈면 나올 크기. 잰 기록이 모자라면 null
+export const sizeOf = (db, su) => sizeAt(db, su.grinderId, su.grind, levelIn(by(db.beans, su.beanId)));
+// 그라인더를 바꿀 때의 눈금. 이 원두를 그 그라인더로 내린 적이 있으면 그 눈금, 없으면 지금과 같은 크기가 나오는 눈금
+export function swap(db, su, grinderId) {
+  const b = by(db.beans, su.beanId),
+    s = drips(db, su.beanId, su.ice).find(x => x.setup.grinderId === grinderId),
+    now = sizeOf(db, su);
+  return {
+    ...su,
+    grinderId,
+    grind: s ? s.setup.grind : ((now && dialFor(db, grinderId, now.um, levelIn(b))) ?? firstOf(db, b, { ...su, grinderId }).su.grind),
   };
 }
 export const fitName = b => [LEVELS[levelOf(b)], processOf(b)].filter(Boolean).join(' · ');
@@ -98,7 +123,7 @@ export function pickBean(db, id, ice = !!(db.drip && db.drip.setup && db.drip.se
 export function planFor(db, id, ice = !!(db.drip && db.drip.setup && db.drip.setup.ice)) {
   const { setup: was, plans } = db.drip || { plans: {} };
   if (was && was.beanId === id && !!was.ice === ice) return was;
-  return plans[keyOf(id, ice)] || startOf(by(db.beans, id), was ? (!!was.ice === ice ? was : { grinderId: was.grinderId, ice }) : { ice });
+  return plans[keyOf(id, ice)] || firstOf(db, by(db.beans, id), was ? (!!was.ice === ice ? was : { grinderId: was.grinderId, ice }) : { ice }).su;
 }
 // 값 하나를 바꾼다. 원두 양을 바꾸면 비율을 지켜 물도 따라간다
 const LIMIT = {
@@ -148,9 +173,8 @@ export const flowed = s =>
       });
 // 사진으로 잰 입자의 평균 크기(um, μm). 같은 원두로 먼저 내린 잔과, 가장 맛있던 잔에 견준다. gap: 0이면 거의 같다(재는 방법의 오차라 3%까지는 같은 것으로 본다)
 export function grainOf(db, s) {
-  const now = x => x.um && x.um !== x.oldUm; // oldUm: 예전 방식으로 잰 크기
-  if (!now(s)) return [];
-  const l = drips(db, s.setup.beanId, s.setup.ice).filter(x => x !== s && now(x)),
+  if (!sized(s)) return [];
+  const l = drips(db, s.setup.beanId, s.setup.ice).filter(x => x !== s && sized(x)),
     last = l.find(x => x.at < s.at),
     best = l.filter(x => x.taste && x.taste.overall >= 4).sort((a, b) => b.taste.overall - a.taste.overall || b.at - a.at)[0],
     gap = x => (Math.abs(s.um - x.um) <= x.um * 0.03 ? 0 : s.um - x.um);
@@ -158,25 +182,7 @@ export function grainOf(db, s) {
   return [last && { name: '지난 잔', s: last, gap: gap(last) }, best && { name: '맛있던 잔', s: best, gap: gap(best) }].filter(Boolean);
 }
 // 지금까지 잰 것을 그라인더와 눈금마다 모아 고운 것부터. 다른 그라인더에서 비슷한 눈금을 찾을 때 본다
-export function grains(db) {
-  const m = new Map();
-  const real = l => (l || []).filter(x => !x.example),
-    shots = new Set(real(db.grinds).map(x => x.shotId)); // 분쇄도 탭에서 재어 그 잔에도 적은 것은 한 번만 센다
-  for (const { um, setup } of [
-    ...real(db.drips).filter(s => !shots.has(s.id) && s.um !== s.oldUm),
-    ...real(db.grinds)
-      .filter(x => !x.old)
-      .map(x => ({ um: x.um, setup: x })),
-  ]) {
-    if (!um) continue;
-    const k = setup.grinderId + '|' + setup.grind,
-      o = m.get(k) || { grinderId: setup.grinderId, grind: setup.grind, sum: 0, n: 0 };
-    o.sum += um;
-    o.n++;
-    m.set(k, o);
-  }
-  return [...m.values()].map(({ sum, n, ...o }) => ({ ...o, n, um: Math.round(sum / n) })).sort((a, b) => a.um - b.um);
-}
+export const grains = db => [...new Set(points(db).map(p => p.grinderId))].flatMap(id => dials(db, id)).sort((a, b) => a.um - b.um);
 // 첫 버전은 도무스, 20g에 300g쯤, 세 번을, 그다음은 코만단테 24~28을 시작값으로 두었다. 한 번도 내리지 않고 손대지 않은 것만 새 시작값으로 바꾼다
 export function freshStart(x) {
   const d = x.drip;

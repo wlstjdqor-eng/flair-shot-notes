@@ -542,6 +542,19 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:18px;heigh
 .sizes em{font-style:normal;font-size:20px;font-weight:300;font-variant-numeric:tabular-nums;color:var(--mute)}
 .sizes em small{display:inline;margin-left:2px}
 .sizes [aria-pressed=true] em{color:var(--ink);font-weight:500}
+.sizes ul{list-style:none;margin:0 0 8px;padding:0 0 0 16px}
+.sizes .one{min-height:52px;font-size:15px}
+.sizes button>span{min-width:0}
+.sizes button small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sizes em{white-space:nowrap}
+.sizes .one em{font-size:17px}
+.roasts{margin:-6px 0 0}
+.roasts div{display:flex;justify-content:space-between;gap:16px;padding:7px 0;font-size:15px}
+.roasts dt{color:var(--mute)}
+.roasts dd{margin:0;font-variant-numeric:tabular-nums}
+.roasts small{font-size:14px;color:var(--mute);margin-left:8px}
+#view-grind .line+.line{margin-top:-25px}
+.line.bean .cap{min-width:0;justify-content:flex-end}
 .how{margin:0;padding:18px 0 28px 20px;border-top:1px solid var(--line);display:grid;gap:8px;font-size:15px;line-height:1.5;color:var(--mute)}
 .box{height:220px;margin:4px 0 12px;border:1px dashed var(--edge);overflow:hidden;line-height:218px;text-align:center;font-size:17px;cursor:text;-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
 .box:focus{outline:0;border-color:var(--ink)}

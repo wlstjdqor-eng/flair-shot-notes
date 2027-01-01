@@ -381,7 +381,7 @@ module.exports = async () => {
     await p.evaluate(() => document.getElementById('dlg').querySelector('[data-act=close]').click());
     await p.waitForFunction(() => !document.getElementById('dlg').open);
     is('닫으면 그대로', await db(p, 'd.drips.find(x=>x.id==="d1").um'), 752);
-    is('비우면 지운다', [await grain('d1', ''), await p.isVisible('#view-dripshot .link[data-act=drip-um]')], [null, true]);
+    is('비우면 지운다', [await grain('d1', ''), (await p.textContent('#view-dripshot .um b')).startsWith('약 ')], [null, true]);
     // 에스프레소 평가와 칸이 섞이지 않는다
     await p.evaluate(() => (location.hash = '#shot/' + JSON.parse(localStorage['flair-shot-notes-1']).shots[0].id));
     await show(p, 'shot');
