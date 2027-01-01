@@ -12,6 +12,9 @@ const midnight = t => {
 // 로스터와 홈바리스타들이 에스프레소에 권하는 날짜를 모아 어림한 값이다. 원두마다 다르다
 const WINDOW = { 약배전: [12, 40, 60], 중약배전: [9, 35, 50], 중배전: [7, 30, 45], 중강배전: [5, 25, 40], 강배전: [4, 21, 35] };
 
+// 걸러 내리는 커피는 압력을 쓰지 않아 가스의 영향이 덜하다. 에스프레소보다 일찍 열린다
+const DRIP_WINDOW = { 약배전: [7, 35, 55], 중약배전: [5, 30, 45], 중배전: [4, 25, 40], 중강배전: [3, 21, 35], 강배전: [2, 18, 30] };
+
 // 그때 쓰던 봉투의 로스팅 날짜. 같은 원두를 새로 사도 지난 샷의 날짜는 바뀌지 않는다
 export const roastAt = (b, t) => (((b && b.past) || []).find(x => t < x.until) || b || {}).roast || '';
 export function ageAt(b, t = Date.now()) {
@@ -21,10 +24,11 @@ export function ageAt(b, t = Date.now()) {
   return isNaN(d) ? null : d;
 }
 // 지금이 어떤 때인지. rest 아직 이르다, peak 맛있을 때, late 서둘러 마실 때, old 향이 줄었을 때. days: 다음 때까지 남은 날
-export function fresh(b, t = Date.now()) {
+export function fresh(b, t = Date.now(), drip = false) {
   const age = b && b.care ? ageAt(b, t) : null;
   if (age == null || age < 0) return null;
-  const [from, to, end] = WINDOW[b.level] || WINDOW.중약배전,
+  const w = drip ? DRIP_WINDOW : WINDOW,
+    [from, to, end] = w[b.level] || w.중약배전,
     state = age < from ? 'rest' : age <= to ? 'peak' : age <= end ? 'late' : 'old';
   return { age, from, to, end, state, days: state === 'rest' ? from - age : state === 'peak' ? to - age : state === 'late' ? end - age : 0 };
 }
@@ -52,8 +56,8 @@ export const pace = (shots, t = Date.now()) => {
   return n < 3 ? 1 : n / 14;
 };
 // 맛있을 때 다 마시려면 하루에 몇 잔인지. 지금 속도로 충분하면 0
-export function rush(b, shots, dose, t = Date.now()) {
-  const f = fresh(b, t),
+export function rush(b, shots, dose, t = Date.now(), drip = false) {
+  const f = fresh(b, t, drip),
     s = supply(b, shots, dose);
   if (!f || !s || !s.cups || f.state === 'old' || f.state === 'rest') return 0;
   const need = s.cups / Math.max(1, f.days + 1);

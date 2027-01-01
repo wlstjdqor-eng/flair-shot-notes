@@ -61,7 +61,7 @@ main{height:100%;overflow:hidden}
 :is(#view-brew,#view-drip) .now{height:100%;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);gap:26px}
 :is(#view-brew,#view-drip) .now:has(.due2,.prior){grid-template-rows:auto auto minmax(0,1fr);gap:22px}
 /* 아래에 다 마신 원두가 있으면 그 제목이 화면 끝에 보이게 자리를 남긴다 */
-#view-brew:has(.past) .now{height:calc(100% - 44px)}
+:is(#view-brew,#view-drip):has(.past) .now{height:calc(100% - 44px)}
 :is(#view-brew,#view-drip) .now:not(:has(.shelf)){height:auto}
 .hh{display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px;min-height:48px}
 .ways{display:flex;gap:28px;margin:0 0 0 -2px}

@@ -1,5 +1,6 @@
 // 원두 하나에 대해 아는 것: 남은 양, 마실 때, 점수, 그림
 import { db } from '../store.js';
+import { planFor } from '../drip.js';
 import { aimed, guideP } from '../coach.js';
 import { groupBeans } from '../beans.js';
 import { hurry, supply, ageAt, fresh as prime, rush } from '../fresh.js';
@@ -15,7 +16,9 @@ export const grouped = () => once('beans', () => groupBeans(myBeans(), lastUse, 
 // 원두를 쓴 일 모두. 에스프레소와 핸드드립
 const cups = () => once('cups', () => [...db.shots, ...(db.drips || []).filter(real)]);
 // 남은 원두. 구매한 양을 적은 원두만 센다
-export const stock = b => (b ? once('stock ' + b.id, () => supply(b, cups(), aimed(planOf(b.id)))) : null);
+// 한 잔에 담는 양. drip이면 핸드드립의 값
+export const cupDose = (b, drip) => (drip ? planFor(db, b.id).dose : aimed(planOf(b.id)));
+export const stock = (b, drip) => (b ? once(`stock ${drip ? 'drip ' : ''}${b.id}`, () => supply(b, cups(), cupDose(b, drip))) : null);
 export const beanShots = id => once('shots ' + id, () => latest().filter(s => s.setup.beanId === id && !s.demo));
 export const rated = s => !!(s.taste && (s.taste.overall != null || told(s.taste)));
 export const score = T => (T && T.overall != null ? `${T.overall}점` : '');
@@ -39,12 +42,11 @@ export function aboutBean(b) {
   return [b.roaster, roasted(b), f && whenGood(f), s && (s.cups ? `${s.cups}잔 남음` : `${n1(s.g)}g 남음`)].filter(Boolean);
 }
 // 로스팅한 날부터 언제가 맛있는 때이고 지금은 어디인지
-export function life(b, small) {
-  const f = b.done ? null : prime(b);
+export function life(b, small, drip) {
+  const f = b.done ? null : prime(b, Date.now(), drip);
   if (!f) return '';
   const at = x => Math.round(Math.min(1, x / f.end) * 1000) / 10,
-    s = stock(b),
-    n = small ? 0 : rush(b, cups(), aimed(planOf(b.id)));
+    n = small ? 0 : rush(b, cups(), cupDose(b, drip), Date.now(), drip);
   return `<div class="life ${f.state}${small ? ' small' : ''}"><p><b>${whenGood(f)}</b><span>${n ? `적기 안에 마시려면 하루 ${n}잔` : small ? `로스팅 ${f.age}일째` : esc(roasted(b))}</span></p><div class="track" style="--a:${at(f.from)}%;--b:${at(f.to)}%;--n:${at(f.age)}%"><i></i></div>${small ? '' : `<div class="ends" style="--a:${at(f.from)}%;--b:${at(f.to)}%"><span>${f.from}일</span><span>${f.to}일</span></div>`}</div>`;
 }
 // 아직 내린 적이 없는 원두는 내릴 곡선을 그려 보여 준다

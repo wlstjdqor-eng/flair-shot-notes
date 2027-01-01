@@ -165,3 +165,10 @@ ok('떫음, 풋내를 향에서 떼어 옮긴다', () => {
   assert.deepEqual(d.shots[0].taste, { notes: ['딸기'], feel: ['떫음', '풋내'] });
   assert.deepEqual(d.shots[1].taste, {});
 });
+
+ok('핸드드립은 에스프레소보다 일찍 적기가 되고 일찍 끝난다', () => {
+  const b = bag(6, { level: '중약배전' });
+  assert.equal(fr.fresh(b, NOW).state, 'rest');
+  assert.equal(fr.fresh(b, NOW, true).state, 'peak');
+  assert.equal(fr.fresh(bag(33, { level: '중약배전' }), NOW, true).state, 'late');
+});

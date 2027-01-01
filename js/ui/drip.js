@@ -2,6 +2,7 @@
 import { db } from '../store.js';
 import { spark } from '../chart.js';
 import { ageAt } from '../fresh.js';
+import { cost, won } from '../cost.js';
 import { cupOf } from '../taste.js';
 import {
   WAYS,
@@ -27,8 +28,8 @@ import { about, learnDrips, nextCup } from '../next.js';
 import { drawnSteps, small, steps } from '../pours.js';
 import { S } from './state.js';
 import { $, by, dayName, dots, esc, grinderOf, n1, opts, persist, persistSoon, r2, toast } from './base.js';
-import { art, arts, grouped, score, stock } from './beaninfo.js';
-import { band, hues, lamps, named, tabs } from './brew.js';
+import { art, arts, grouped, life, score, stock } from './beaninfo.js';
+import { band, hues, lamps, named, pastHead, pastList, tabs } from './brew.js';
 import { MINUS, PLUS, CHEV } from './plan.js';
 import { goTo, tops } from './nav.js';
 import { forget } from './dripgo.js';
@@ -42,19 +43,34 @@ const age = b => {
 };
 
 export function renderDrip() {
-  const { groups } = grouped(),
+  const { groups, done } = grouped(),
     cur = by(db.beans, mine().beanId),
     all = groups.flatMap(g => g.beans.map(b => [b, !!g.wait])).filter(([b]) => b !== cur),
     list = [cur, ...all.filter(x => !x[1]).map(x => x[0]), ...all.filter(x => x[1]).map(x => x[0])].filter(Boolean),
+    gone = done.filter(b => b !== cur),
     n = list.length,
     was = $('view-drip').querySelector('.shelf'),
     x = was ? was.scrollLeft : 0;
   $('view-drip').innerHTML =
     `<div class="now"><header class="hh">${tabs('drip')}<div class="lamps"></div>${n ? '<button class="btn" data-act="add-bean">+ 새 원두</button>' : ''}</header>
-  ${n ? `<div class="shelf n${Math.min(n, 5)}">${list.map(b => poster(b, b === cur, n === 1)).join('')}</div>` : '<div class="acts"><button class="btn main" data-act="add-bean">+ 새 원두</button><a class="btn" href="#dripplan">원두 없이 내리기</a></div>'}</div>`;
+  ${n ? `<div class="shelf n${Math.min(n, 5)}">${list.map(b => poster(b, b === cur, n === 1)).join('')}</div>` : '<div class="acts"><button class="btn main" data-act="add-bean">+ 새 원두</button><a class="btn" href="#dripplan">원두 없이 내리기</a></div>'}</div>${pastList(gone, past)}`;
   if (n) $('view-drip').querySelector('.shelf').scrollLeft = x;
   arts($('view-drip'));
   lamps();
+}
+// 다 마신 원두 한 줄. 핫과 아이스를 통틀어 가장 좋았던 잔, 평가가 없으면 마지막 잔
+function past(b) {
+  const l = [false, true].flatMap(ice => drips(db, b.id, ice)).sort((x, y) => y.at - x.at),
+    rank = x => (x.taste && x.taste.overall) || 0,
+    s = [...l].sort((x, y) => rank(y) - rank(x))[0],
+    { who, more, bare } = pastHead(b);
+  if (!s) return bare('#drip', '핸드드립으로 내린 적이 없어요');
+  const u = s.setup,
+    c = cost(b, u.dose),
+    seen = s.data.w.some(w => w != null),
+    f = (k, v, x = '') => `<div><dt>${k}</dt><dd>${v}<small>${x}</small></dd></div>`,
+    why = rank(s) ? (l.length > 1 ? '가장 좋았던 잔' : '내린 잔') : '마지막 잔';
+  return `<li><a href="#dripshot/${esc(s.id)}">${who}<div class="set"><p><b>${why}</b><span>${esc(dots([score(s.taste), dayName(s.at), u.ice && '아이스', u.grinderId !== mine().grinderId && grinderOf(u.grinderId).name, c && `한 잔 ${won(c.cup)}원`]))}</span></p><dl class="facts">${f('분쇄도', esc(u.grind))}${f('원두', n1(u.dose), 'g')}${f('온도', n1(u.water), '℃')}${f('물', n1(u.pour), 'g')}${f('시간', s.endT != null ? clockOf(s.endT) : '–')}</dl></div>${seen ? spark(small(s.data.t, s.data.w), Math.max(s.endT || 0, s.data.t.at(-1)), 'big') : '<i></i>'}</a>${more}</li>`;
 }
 // 원두 하나. 곡선은 마지막에 부은 물이고, 아직 없으면 부을 순서다
 function poster(b, cur, solo) {
@@ -67,12 +83,20 @@ function poster(b, cur, solo) {
     s = drips(db, b.id, su.ice)[0],
     seen = s && s.data.w.some(w => w != null),
     end = endOf(su),
-    left = b.wait ? null : stock(b),
-    f = (k, v, u = '') => `<div><dt>${k}</dt><dd>${esc(v)}<small>${u}</small></dd></div>`,
+    left = b.wait ? null : stock(b, true),
+    c = cost(b, su.dose),
+    f = (k, v, u = '', x = '') => `<div${x}><dt>${k}</dt><dd>${esc(v)}<small>${u}</small></dd></div>`,
+    mix = [`${n1(su.water)}℃`, `${n1(su.pour)}g`],
     go = t => (solo ? `<b class="btn main">${t}</b>` : '');
   return `<a ${to}>${band(b)}<div class="nm"><p>${esc(b.wait ? dots([b.roaster, '배송 중']) : b.roaster || (b.example ? '예시' : ' '))}</p><h2>${named(b)}</h2><span>${esc(b.level || '')}</span><span class="cn">${esc(cupOf(b).slice(0, 6).join(', '))}</span></div>
-    <div class="cv"><p><b>${su.ice ? '아이스 ' : ''}${s ? `${dayName(s.at)} 추출` : '레시피'}</b><span>${s ? dots([score(s.taste), s.endT != null && clockOf(s.endT)]) : `${esc(su.way.name)} · ${clockOf(end)}`}</span></p>${seen ? spark(small(s.data.t, s.data.w), Math.max(s.endT || 0, s.data.t.at(-1)), 'big') : spark(drawnSteps(stagesOf(su), end), end, 'big')}</div>
-    <p class="got">${b.wait ? '도착하면 무게 재기' : dots([age(b), left && `${Math.round(left.g)}g 남음`])}</p><dl class="facts">${b.wait ? '' : f('분쇄도', su.grind) + f('온도', n1(su.water), '℃') + f('물', n1(su.pour), 'g')}</dl>${go(b.wait ? '무게 재기' : '이 원두로 내리기')}</a>`;
+    <div class="cv"><p><b>${su.ice ? '아이스 ' : ''}${s ? `${dayName(s.at)} 추출` : '레시피'}</b><span>${dots(s ? [score(s.taste), ...mix] : [...mix, clockOf(end)])}</span></p>${seen ? spark(small(s.data.t, s.data.w), Math.max(s.endT || 0, s.data.t.at(-1)), 'big') : spark(drawnSteps(stagesOf(su), end), end, 'big')}</div>
+    ${b.wait ? '<p class="got">도착하면 무게 재기</p>' : life(b, true, true) || `<p class="got">${age(b)}</p>`}<dl class="facts">${
+      b.wait
+        ? (b.size ? f('주문한 양', n1(b.size), 'g') : '') + (c ? f('한 잔', won(c.cup), '원') : '')
+        : f('분쇄도', su.grind) +
+          (left ? f('남은 양', left.cups || n1(left.g), left.cups ? '잔' : 'g', left.cups < 3 ? ' class="low"' : '') : '') +
+          (c ? f('한 잔', won(c.cup), '원') : '')
+    }</dl>${go(b.wait ? '무게 재기' : '이 원두로 내리기')}</a>`;
 }
 
 const dial = (

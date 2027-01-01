@@ -67,26 +67,33 @@ export function renderHome() {
   $('view-brew').innerHTML =
     `<div class="now"><header class="hh">${tabs('brew')}<div class="lamps"></div>${n ? '<button class="btn" data-act="add-bean">+ 새 원두</button>' : ''}</header>
   ${ask ? lastRow(s) : ''}
-  ${n ? `<div class="shelf n${Math.min(n, 5)}">${list.map(b => poster(b, b === cur, n === 1)).join('')}</div>` : '<div class="acts"><button class="btn main" data-act="add-bean">+ 새 원두</button><a class="btn" href="#plan">원두 없이 내리기</a></div>'}</div>${gone.length ? `<section class="past"><h2>다 마신 원두</h2><ul>${gone.map(past).join('')}</ul></section>` : ''}`;
+  ${n ? `<div class="shelf n${Math.min(n, 5)}">${list.map(b => poster(b, b === cur, n === 1)).join('')}</div>` : '<div class="acts"><button class="btn main" data-act="add-bean">+ 새 원두</button><a class="btn" href="#plan">원두 없이 내리기</a></div>'}</div>${pastList(gone, past)}`;
   if (n) document.querySelector('.shelf').scrollLeft = shelfAt[1];
   arts($('view-brew'));
   lamps();
 }
+export const pastList = (gone, row) => (gone.length ? `<section class="past"><h2>다 마신 원두</h2><ul>${gone.map(row).join('')}</ul></section>` : '');
 // 다 마신 원두 한 줄: 어떤 원두였고, 어떻게 내렸을 때 가장 좋았는지. 누르면 그 샷이 열리고, 다시 꺼내는 일은 ⋯에 있다
 function past(b) {
   const l = beanShots(b.id),
     s = keeper(l, db.refs),
-    id = esc(b.id),
-    from = originOf(b),
-    who = `<i>${art(b, true)}</i><div class="who"><h3>${named(b)}</h3><p>${esc(dots([b.roaster, from === OTHER || b.name.includes(from) ? '' : from, b.level]))}</p><p class="cn">${esc(cupOf(b).join(', '))}</p></div>`,
-    more = `<button type="button" class="back" data-act="bean-menu" data-id="${id}" aria-label="${esc(b.name)} 메뉴"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.500 12h.01M12 12h.01M18.500 12h.01"/></svg></button>`;
-  if (!s) return `<li><a href="#brew" data-act="bean-menu" data-id="${id}">${who}<p class="none">내린 샷이 없어요</p></a>${more}</li>`;
+    { who, more, bare } = pastHead(b);
+  if (!s) return bare('#brew', '내린 샷이 없어요');
   const u = s.setup,
     T = s.taste || {},
     did = measure(s),
     f = (k, v, x = '') => `<div><dt>${k}</dt><dd>${v}<small>${x}</small></dd></div>`,
     why = Object.values(db.refs).includes(s.id) ? '기준 샷' : T.overall != null ? (l.length > 1 ? '가장 좋았던 샷' : '내린 샷') : '마지막 샷';
   return `<li><a href="#shot/${esc(s.id)}">${who}<div class="set"><p><b>${why}</b><span>${esc(dots([T.overall != null && `${T.overall}점`, dayName(s.at), u.grinderId !== db.setup.grinderId && grinderOf(u.grinderId).name]))}</span></p><dl class="facts">${f('분쇄도', esc(u.grind))}${f('원두', n1(u.dose), 'g')}${f('물', n1(u.water), '℃')}${f('추출', n1(s.finalW), 'g')}${f('시간', Math.round(s.endT), '초')}${f('압력', n1(did ? did.holdP : s.recipe.holdP), '바')}</dl></div>${sees(s, 'p') ? spark(s.data, s.endT, 'big') : '<i></i>'}</a>${more}</li>`;
+}
+// 다 마신 원두 줄의 앞(그림과 이름)과 뒤(⋯). bare: 내린 적이 없는 원두의 줄
+export function pastHead(b) {
+  const id = esc(b.id),
+    from = originOf(b),
+    who = `<i>${art(b, true)}</i><div class="who"><h3>${named(b)}</h3><p>${esc(dots([b.roaster, from === OTHER || b.name.includes(from) ? '' : from, b.level]))}</p><p class="cn">${esc(cupOf(b).join(', '))}</p></div>`,
+    more = `<button type="button" class="back" data-act="bean-menu" data-id="${id}" aria-label="${esc(b.name)} 메뉴"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.500 12h.01M12 12h.01M18.500 12h.01"/></svg></button>`,
+    bare = (href, say) => `<li><a href="${href}" data-act="bean-menu" data-id="${id}">${who}<p class="none">${say}</p></a>${more}</li>`;
+  return { who, more, bare };
 }
 // 이름 끝의 가공 방식은 다음 줄에 옅게 적는다
 const PROCESS =

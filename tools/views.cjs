@@ -183,6 +183,8 @@ module.exports = {
   dripdone: ['#drip', dripped],
   dripone: ['#drip', d => Object.assign(d, { beans: d.beans.slice(0, 1) })],
   dripnone: ['#drip', none],
+  drippast: ['#drip', d => (dripped(d), drunk(d), d.beans.forEach(b => (b.price = 18000)), (d.drips[0].setup.beanId = d.beans[2].id))],
+  dripallpast: ['#drip', d => (dripped(d), d.beans.forEach(b => ((b.done = true), (b.price = 18000))), (d.setup.beanId = ''), (d.drip = undefined))],
   dripplan: ['#dripplan'],
   dripmore: ['#dripplan', '#d-more>summary'],
   dripset: ['#dripplan', dripped],
