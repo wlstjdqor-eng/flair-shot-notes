@@ -18,6 +18,7 @@ export class Pot {
     this.beans = null;
     this.skipped = false;
     this.rinsed = this.loaded = false; // 필터를 적셨는지, 드리퍼에 커피가 담긴 것을 봤는지
+    this.left = null; // 적신 물을 비운 줄 알았던 때의 기록
     this.bare = null; // 커피도 물도 없는 서버와 드리퍼의 무게
     this.base = 0;
     this.L = 0;
@@ -33,7 +34,11 @@ export class Pot {
     this.filled = this.rested = false;
     this.poured = 0;
     this.mark = 0;
-    this.press = null;
+    this.less = this.high = null;
+    this.jar = null; // 저울이 흔들리는 동안
+    this.extra = 0; // 도중에 얹힌 것의 무게
+    this.froms = [0]; // 차례마다 붓기 시작할 때까지 부은 물
+    this.auto = false;
     this.blind = false;
   }
   get net() {
@@ -56,6 +61,7 @@ export class Pot {
     this.stages = stages;
     this.step = 'run';
     this.blind = blind;
+    this.sure = true; // 적시는 물이 아니라 추출인 것이 분명하다
     this.t0 = from ? from[0] : t;
     this.base = from ? from[1] : this.L;
     this.poured = t;
@@ -68,7 +74,7 @@ export class Pot {
     ws.push(w == null ? null : r1(w));
   }
   // L: 저울에 올라간 무게(신호가 없으면 null), still: 멈춰 있는지, plan: {dose, stages, end}
-  // 일어난 일을 돌려준다. put 용기, beans 원두를 쟀다, start 붓기 시작, due 다음 물을 부을 때, fill 이번 물을 다 부었다, rinse 필터를 적신다, drop 적신 물을 비웠다, done 끝
+  // 일어난 일을 돌려준다. put 용기, beans 원두를 쟀다, start 붓기 시작, due 다음 물을 부을 때, fill 이번 물을 다 부었다, rinse 필터를 적신다, drop 적신 물을 비웠다, back 비운 것이 아니었다, undo 붓기 시작한 것이 아니었다, done 끝
   feed(t, L, still, plan) {
     if (this.step === 'done') return null;
     if (L != null) {
@@ -76,7 +82,7 @@ export class Pot {
       this.win.push([t, L]);
       while (t - this.win[0][0] > 9) this.win.shift();
     }
-    if (this.step === 'run') return this.watch(t, L);
+    if (this.step === 'run') return this.watch(t, L, plan.end);
     if (this.step === 'wet') return L == null ? null : this.wet(t, L, still);
     if (L == null) return null;
     return this.prep(t, L, still, plan);
@@ -86,6 +92,8 @@ export class Pot {
     if (from) {
       const rinse = this.step !== 'off' && !this.rinsed && !this.loaded;
       this.begin(t, stages, false, from);
+      this.auto = true;
+      this.sure = !rinse;
       if (rinse) {
         this.step = 'wet';
         this.bare = this.base;
@@ -104,6 +112,12 @@ export class Pot {
       return was === 'off' ? null : 'lift';
     }
     if (this.full) return null;
+    // 물을 비우러 든 줄 알았는데 물이 그대로 담겨 돌아왔다. 가루를 적시며 흔든 것이니 이어 간다
+    const { left } = this;
+    if (left && t - left.t < 60 && left.w >= 40 && Math.abs(L - left.base - left.w) < 6) {
+      Object.assign(this, left.was, { step: 'wet', up: null, jar: null, left: null, rinsed: false, base: L - left.w, poured: t });
+      return 'back';
+    }
     if (this.step === 'off' || net < -3) {
       // 비우고 다시 올렸는데 원두만큼 무거워졌으면 커피를 담아 온 것이다. 젖은 필터와 남은 물은 그보다 가볍다
       // 서버에 담아 온 얼음은 커피가 아니다
@@ -127,9 +141,13 @@ export class Pot {
       return 'beans';
     }
     if (this.beans == null) this.beans = g;
-    this.loaded = true;
+    if (L >= HEAVY) this.loaded = true; // 가벼운 도징 컵에 다시 담은 것은 드리퍼의 커피가 아니다
     this.base = L;
     return 'beans';
+  }
+  // 추출하다가 드리퍼를 들고 있는지. 스치듯 가벼워진 것은 말하지 않는다
+  lifted(t) {
+    return this.up != null && t - this.up > 0.8;
   }
   put(L) {
     this.base = L;
@@ -151,36 +169,146 @@ export class Pot {
     if (this.thrown || up < 0) return null;
     const ago = this.win.findLast(x => t - x[0] >= 1),
       even = ago && L - ago[1] > 1 && L - ago[1] < 14,
-      sure = this.loaded || this.step === 'off' ? 6 : this.step === 'ready' ? Math.min(dose * 1.6, first * 0.8) : dose * 1.6; // 커피를 아직 담지 않았으면 원두보다 많이 늘어야 물이다
+      sure = this.loaded || this.step === 'off' ? 6 : this.step === 'ready' ? Math.max(dose * 1.25, Math.min(dose * 1.6, first * 0.8)) : dose * 1.6; // 커피를 아직 담지 않았으면 원두보다 많이 늘어야 물이다
     if (!even || sec < 1.5 || up < sure) return null;
     // 멈춘 것으로 보던 동안에 이미 붓기 시작했을 수 있다. 실제로 늘기 시작한 자리를 찾는다
     const from = this.win.find(x => x[0] >= this.low[0] - 0.7 && x[1] > this.low[1] + 0.4);
     return [from ? Math.max(this.low[0] - 0.7, from[0] - 0.1) : this.low[0], this.low[1]];
   }
+  // 저울이 갑자기 뛰거나 꺼졌는지. 물은 아무리 빨리 부어도 이렇게 바뀌지 않는다
+  jolt(t, L) {
+    const back = this.win.findLast(x => t - x[0] >= 0.25);
+    return back && Math.abs(L - back[1]) > Math.max(10, 28 * (t - back[0])) ? back : null;
+  }
+  // 1초 동안 그대로이거나 물처럼 고르게 늘었으면 그 1초의 처음 무게. 아직 흔들리면 null
+  calm(t, flat = false) {
+    const l = this.win.filter(x => t - x[0] <= 1.05);
+    if (l.length < 3 || t - l[0][0] < 0.85) return null;
+    let top = -Infinity;
+    for (const [, L] of l) {
+      if (L < top - 1.5) return null;
+      top = Math.max(top, L);
+    }
+    return top - l[0][1] <= (flat ? 0.6 : 20) ? l[0][1] : null;
+  }
+  // 물이 아닌 무게를 걸러 낸다. 스위치를 누르는 손, 들었다 놓기, 돌리기, 얹었다 치운 것.
+  // 흔들리는 동안에는 부은 물을 그대로 두고, 가라앉으면 어디서 이어 갈지 정한다. hold 기다린다, undo 붓기 시작한 것이 아니었다, null 그대로 믿는다
+  settle(t, L) {
+    const back = this.jolt(t, L);
+    let { jar } = this;
+    if (!jar) {
+      const w = L - this.base;
+      if (!back && w >= this.w - LIFT) {
+        const c = w < this.w - 3 ? this.calm(t, true) : null;
+        if (w >= this.w - 3) this.less = null;
+        if (w >= this.w - 1) this.high = t;
+        if (c == null) return null;
+        if (this.seen(this.high, c)) return this.sink(t, c - this.base);
+        // 위로 당기고 있거나 무엇을 치웠다. 3초 넘게 그대로면 치운 것이다
+        this.less ??= t;
+        if (t - this.less > 3) this.base = c - this.w;
+        return null;
+      }
+      // 뛰는 것을 알아채기 전에 조금 딸려 올라간 무게를 되돌린다
+      if (
+        back &&
+        L > back[1] &&
+        t - this.high < 0.5 &&
+        back[1] - this.base < this.w - 0.5 &&
+        this.sink(t, Math.max(0, back[1] - this.base)) === 'undo'
+      )
+        return 'undo';
+      jar = this.jar = { ref: this.w, from: this.high ?? t, at: t, lo: w, hi: w };
+    }
+    const { ref } = jar,
+      now = L - this.base;
+    if (back) jar.at = t;
+    jar.lo = Math.min(jar.lo, now);
+    jar.hi = Math.max(jar.hi, now);
+    this.flow = 0;
+    if (now >= ref - LIFT) this.up = null;
+    else this.up ??= t;
+    let c = t - jar.at < 1.5 ? null : this.calm(t); // 놓은 직후에는 저울이 아직 따라오는 중이다
+    if (c == null && t - jar.at > 6) c = Math.min(...this.win.filter(x => t - x[0] <= 1).map(x => x[1]));
+    if (c == null) return 'hold';
+    const w = c - this.base,
+      raised = jar.lo < ref - LIFT && (jar.lo < -5 || w > ref - LIFT);
+    if (this.extra && w + this.extra - ref >= -8 && w + this.extra - ref < Math.max(8, Math.min(25, this.extra / 3))) {
+      // 얹혔던 것을 치웠다
+      this.base -= this.extra;
+      this.extra = 0;
+    } else if (w < ref - LIFT && (w < -5 || !this.seen(jar.from, c))) {
+      return 'hold'; // 아직 들고 있다
+    } else if (raised) {
+      // 들었다 놓았다. 그동안 물은 늘지 않았다
+      this.base = c - ref;
+      this.mark = ref;
+      if (this.filled) this.rested = true;
+    } else if (w > ref + 8 && jar.hi - w < 8) {
+      // 뛴 채로 그대로다. 손을 얹고 있거나 무엇을 올려 두었다
+      this.extra += w - ref;
+      this.base += w - ref;
+    } else if (w < ref - 3 && this.seen(jar.from, c)) {
+      this.jar = this.up = null;
+      return this.sink(t, w);
+    } else if (w > ref && w <= ref + 8 && this.calm(t, true) != null) this.base = c - ref;
+    this.jar = this.up = null;
+    return null;
+  }
+  // 바로 앞에도 저울이 이 무게였는지. 그랬으면 그 뒤에 는 것은 손의 무게였다
+  seen(t, L) {
+    return this.win.some(x => x[0] < t && t - x[0] < 5 && Math.abs(x[1] - L) < 4);
+  }
+  // 물은 줄지 않는다. 줄었으면 앞서 는 것이 손의 무게였으니 그만큼 되돌리고, 넘어간 차례도 되돌린다
+  sink(t, w) {
+    w = Math.max(0, w);
+    if (this.auto && this.i === 0 && t - this.t0 < 60 && w < 5 && w < this.w * 0.3) return this.undo();
+    this.w = w;
+    this.data.w = this.data.w.map(x => (x == null ? x : Math.min(x, r1(w))));
+    while (this.i && w < this.froms[this.i] + 2) {
+      this.i--;
+      this.starts.pop();
+      this.froms.pop();
+      this.filled = this.rested = true;
+    }
+    const x = this.stages[this.i];
+    if (this.filled && w < x.from + (x.to - x.from) * 0.5) this.filled = false;
+    this.mark = Math.min(this.mark, w);
+    return null;
+  }
+  // 물을 부은 것이 아니었다. 기다리던 데로 돌아간다
+  undo(step = 'ready') {
+    this.clear();
+    this.step = step;
+    this.base = step === 'off' ? 0 : this.L;
+    this.low = null;
+    return 'undo';
+  }
   // 필터를 적시는 물. 비우고 다시 올리기를 기다린다
   wet(t, L, still) {
     const s = t - this.t0,
-      w = L - this.base;
-    if (this.up) {
-      const gone = t - this.up;
-      if (w > this.w - 8) this.up = null;
-      else return gone > 4 || (still && gone > 0.8 && Math.abs(w) < this.w / 2) ? this.drop() : null;
-    } else if (w < this.w - LIFT || (still && w < this.w / 2)) {
-      this.up = t;
-      return null;
+      r = this.settle(t, L);
+    if (r === 'undo') return r;
+    if (r === 'hold') {
+      const gone = this.up ? t - this.up : 0,
+        w = L - this.base;
+      if (s < 240) this.keep(s, this.w);
+      return gone > 4 || (still && gone > 0.8 && Math.abs(w) < this.w / 2) ? this.drop(t) : null;
     }
-    const ago = this.win.findLast(x => t - x[0] >= 1.2) || this.win[0],
+    const w = L - this.base,
+      ago = this.win.findLast(x => t - x[0] >= 1.2) || this.win[0],
       rest = t - this.poured;
     if (w > this.w) this.w = w;
     if (s < 240) this.keep(s, this.w);
     if (rest <= 12) {
       this.mark = this.w;
       if (L - ago[1] > 1) this.poured = t;
-    } else if (w > this.mark + 3) {
+    } else if (w > this.mark + 6 && this.win.findLast(x => t - x[0] >= 2)?.[1] - this.base > this.mark + 2 && this.calm(t) != null) {
+      // 2초 넘게 고르게 는 것만 물로 본다. 스위치를 누르는 손은 금방 돌아온다
       this.poured = t;
       if (s > 120) return null;
       this.step = 'run';
-      this.filled = this.rested = true;
+      this.sure = this.filled = this.rested = true;
       this.turn(t, s);
       return 'start';
     }
@@ -189,10 +317,13 @@ export class Pot {
   // 적시는 물이 아니라 추출이라고 손으로 알려 줬다
   brew() {
     this.step = 'run';
-    this.up = null;
+    this.sure = true;
+    this.up = this.jar = null;
   }
   // 적신 물을 비웠다. 원두를 잰 것은 남긴다
-  drop() {
+  drop(t) {
+    const { t0, base, w, data, mark, auto, stages } = this;
+    this.left = t == null ? null : { t, base, w, was: { t0, w, data, mark, auto, stages } };
     this.clear();
     this.step = 'off';
     this.base = 0;
@@ -214,7 +345,7 @@ export class Pot {
   due(t) {
     return this.step === 'run' && this.filled && !this.last && !this.up && this.sec(t) >= this.at(this.i + 1);
   }
-  watch(t, L) {
+  watch(t, L, end) {
     const s = t - this.t0,
       { stages } = this;
     if (this.blind) {
@@ -232,46 +363,38 @@ export class Pot {
       this.keep(s, null);
       return null;
     }
+    const r = this.settle(t, L);
+    if (r === 'undo') return r;
+    if (r === 'hold') {
+      this.keep(s, this.w);
+      return this.up ? this.raised(t, end) : null;
+    }
     const w = L - this.base;
-    // 스위치를 누르는 손의 무게. 물은 그렇게 한 번에 늘지 않는다. 손을 떼면 돌아오니 그때까지 무게를 그대로 둔다
-    const just = this.win.at(-2);
-    if (!this.up && !this.press && just && t - just[0] < 0.4 && L - just[1] > 14) this.press = { t, w: Math.max(this.w, just[1] - this.base) };
-    if (this.press) {
-      if (w > this.press.w + 8 && t - this.press.t < 4) {
-        this.flow = 0;
-        this.keep(s, this.w);
-        return null;
-      }
-      this.press = null;
-    }
-    // 드리퍼나 서버를 들었다. 흔들고 다시 놓으면 이어 가고, 돌아오지 않으면 끝난 것이다
-    if (this.up) {
-      if (w > this.w - 8) {
-        this.up = null;
-        this.poured = Math.max(this.poured, t - 1.6);
-        this.mark = w;
-      } else {
-        const gone = t - this.up,
-          enough = this.w >= stages.at(-1).to * 0.9;
-        if (enough && gone > 2.5) return this.stop(this.up);
-        if (!enough && this.i === 0 && this.up - this.t0 < 60) {
-          if (gone < 8) return null;
-          return this.drop();
-        }
-        if (gone > 20) return this.stop(this.up);
-        return null;
-      }
-    } else if (w < this.w - LIFT) {
-      this.up = t;
-      this.flow = 0;
-      return null;
-    }
     const ago = this.win.findLast(x => t - x[0] >= 1.2) || this.win[0];
     this.flow = t - ago[0] > 0.5 ? Math.max(0, (L - ago[1]) / (t - ago[0])) : 0;
     if (w > this.w + 0.3) this.w = w;
     if (this.flow > 0.8) this.poured = t;
     this.keep(s, this.w);
-    return this.turn(t, s) || (s > 900 || t - this.poured > 300 ? this.stop(null) : null);
+    return (
+      this.turn(t, s) ||
+      (s > 1200 || (t - this.poured > 300 && s > this.endAt(end) + 120) ? /* 오래 담그는 레시피는 붓지 않는 때가 길다 */ this.stop(null) : null)
+    );
+  }
+  // 드리퍼나 서버를 들고 있다. 흔들고 다시 놓으면 이어 가고, 돌아오지 않으면 끝난 것이다.
+  // 끝날 때가 아닌데 들었으면 돌리거나 고르는 것일 수 있으니 더 기다린다. 끝난 때는 늘 든 때로 적는다
+  raised(t, end) {
+    const gone = t - this.up,
+      x = this.stages[this.i];
+    if (this.w >= this.stages.at(-1).to * 0.9) return gone > (this.soon(end) ? 2.5 : 12) ? this.stop(this.up) : null;
+    if (this.i === 0) {
+      if (this.auto && !this.filled && this.w < x.to * 0.5 && gone > 0.8) return this.undo('off'); // 평탄화하며 건드린 것을 물로 보았다
+      return gone > (this.sure ? 45 : 8) ? this.drop(t) : null;
+    }
+    return gone > 45 ? this.stop(this.up) : null;
+  }
+  // 지금 들면 끝난 것으로 볼 때인지
+  soon(end) {
+    return this.up - this.t0 >= this.endAt(end) - 12;
   }
   // 몇 번째 물을 붓고 있는지. 정한 양에 거의 닿았거나, 조금 모자라도 한참 쉬었으면 그 차례는 끝난 것이다
   turn(t, s) {
@@ -295,10 +418,14 @@ export class Pot {
       this.mark = w;
     }
     const next = stages[i + 1];
+    // 잠깐 튄 것이 아니라 반 초 전에도 늘어 있었는지
+    const was = this.win.findLast(x => this.t0 + s - x[0] >= 0.4);
+    if (was && was[1] - this.base < this.mark + 1) return this.told || !this.due(t) ? null : ((this.told = true), 'due');
     if ((this.rested && w > this.mark + 3) || w > next.from + (next.to - next.from) * 0.4) {
       const { t: ts, w: ws } = this.data,
         k = ws.findLastIndex(v => v != null && v <= this.mark + 0.5);
       this.starts[i + 1] = this.rested && k >= 0 ? ts[k] : Math.min(s, this.at(i + 1));
+      this.froms[i + 1] = Math.min(w, this.mark);
       this.i++;
       this.filled = this.told = false;
       return this.turn(t, s);

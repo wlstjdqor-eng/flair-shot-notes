@@ -237,7 +237,23 @@ module.exports = async () => {
     await say(p, '물을 부으면');
     is('뜸에는 스위치를 닫는다', await p.textContent('#d-sub'), '스위치는 닫고');
     await wait(1);
+    // 고르게 하려고 들었다 놓아도 그대로 기다린다
+    await put(-360);
+    await wait(3);
+    await put(360);
+    await wait(2);
+    is(
+      '들었다 놓아도 기다린다',
+      [await p.textContent('#d-sub'), await p.evaluate(() => document.getElementById('d-say').textContent.includes('물을 부으면'))],
+      ['스위치는 닫고', true],
+    );
     await put(50, 9);
+    await say(p, '기다리기');
+    // 들고 돌리는 동안에도 끊기지 않는다
+    await put(-380);
+    await say(p, '다시 올리면 이어져요');
+    await p.screenshot({ path: `${out}/drip-lift.png` });
+    await put(380);
     await say(p, '기다리기');
     await p.evaluate(() => (window.__shot.p = 4)); // 압력계가 흔들려도 에스프레소로 넘어가지 않는다
     await say(p, '스위치를 열고 150g까지 부어 주세요');

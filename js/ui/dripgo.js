@@ -53,7 +53,10 @@ function took(ev) {
   if (ev === 'start') started();
   if (ev === 'due') beep(880, 2);
   if (ev === 'fill') beep(1175);
-  if (ev === 'drop') S.dripping = false;
+  if (ev === 'drop' || ev === 'undo') {
+    S.dripping = false;
+    me.setup = null;
+  }
   if (ev === 'done') return finish();
   if (S.view === 'dripplan' && ['beans', 'rinse', 'start'].includes(ev)) goTo('#dripgo');
 }
@@ -241,6 +244,8 @@ function prep() {
       one: water,
       acts: re + btn('drip-start', '시작'),
     };
+  if (pot.step === 'off' && pot.loaded)
+    return { on: 3, say: '드리퍼를 다시 올려 주세요', sub: begins(), one: water, acts: re + btn('drip-start', '시작') };
   if (pot.step === 'off' && pot.rinsed) return { on: 2, say: '물을 비우고 다시 올려 주세요', sub: cold, one: water, acts: re };
   if (pot.step === 'off' && (pot.beans != null || pot.skipped))
     return { on: 1, say: '갈고, 드리퍼를 올려 주세요', sub: `물 ${su.water}℃ 준비`, one: grind, acts: re + btn('drip-start', '시작') };
@@ -272,6 +277,14 @@ function telling(t) {
     x = stages[i],
     next = stages[i + 1],
     stop = (n, main) => btn('drip-stop', n, main);
+  // 돌리거나 고르려고 들었다. 놓으면 그대로 이어진다
+  if (pot.lifted(t) && !(pot.last && pot.soon(plan().end)))
+    return {
+      say: '다시 올리면 이어져요',
+      sub: pot.last && pot.filled ? '다 내렸으면 그대로 두세요' : '',
+      acts: stop(pot.last && pot.filled ? '끝' : '정지'),
+      how: { kind: 'swirl', job: 'swirl', when: '지금' },
+    };
   if (!pot.filled)
     return {
       say: i ? `${x.to}g까지 붓기` : `${next ? '뜸 ' : ''}${x.to}g까지`,

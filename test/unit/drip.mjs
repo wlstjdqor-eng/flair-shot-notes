@@ -351,13 +351,15 @@ const act = (steps, pot = new Pot()) => {
   };
   go(1.5);
   const marks = [];
-  for (const [k, a, b] of steps) {
+  for (const [k, a, b, c] of steps) {
     const from = L;
     marks.push(t);
     if (k === 'put') go(1.8, s => from + a * Math.min(1, s / 0.3));
     if (k === 'off') go(a || 1.8, () => 0);
     if (k === 'pour') go(a / b, s => from + b * s);
     if (k === 'tip') go(1.2, s => from + a * Math.min(1, s / 1.2));
+    if (k === 'press') go(a + 2 * c, s => (s > a + 2 * c - 0.1 ? from : from + b * Math.min(1, s / c, Math.max(0, (a + 2 * c - s) / c)))); // 손으로 누르기 [초, g, 누르고 떼는 데 걸리는 초]
+    if (k === 'shake') go(a, s => (a - s < 0.05 ? from : from + b * Math.sin(s * 9))); // 잡고 돌리기 [초, g]
     if (k === 'wait') go(a);
     if (k === 'until') go(Math.max(0, pot.t0 + a - t));
   }
@@ -693,4 +695,137 @@ ok('스위치를 누르는 손의 무게는 물로 세지 않는다', () => {
   for (let t = 0; t < 190 && pot.step === 'run'; t += 0.1) pot.feed(t, pour(t) + (t > 106 && t < 107.5 ? 180 : 0), false, plan);
   near(pot.w, 280, 1);
   assert.equal(pot.starts.length, 3);
+});
+
+// 손이 저울을 건드리는 일들. 어느 것도 물로 세지 않고, 차례를 넘기지 않고, 추출을 끊지 않아야 한다
+const WEIGHED = [['put', 90], ['pour', 20, 8], ['wait', 2], ['off'], ['wait', 3]],
+  RINSED = [
+    ['put', 640],
+    ['wait', 1],
+    ['pour', 90, 8],
+    ['wait', 3],
+    ['off', 6],
+    ['put', 648],
+    ['wait', 1],
+  ],
+  FILLED = [...WEIGHED, ...RINSED, ['tip', 20], ['wait', 2]],
+  END = [
+    ['put', -380],
+    ['wait', 14],
+  ],
+  whole = (n, steps) => {
+    const r = act([...steps, ...END]),
+      said = r.ev.join(' ');
+    assert.equal(r.pot.step, 'done', `${n}: ${said}`);
+    near(r.pot.w, 300, 4, `${n}: 물 ${said}`);
+    assert.equal(r.pot.starts.length, 4, `${n}: 차례 ${r.pot.starts}`);
+    [0, 40, 75, 110].forEach((x, i) => near(r.pot.starts[i], x, 2.5, `${n}: ${i + 1}번째 시작`));
+    near(r.pot.endT, 183, 2.5, `${n}: 끝`);
+    assert.equal(r.ev.filter(x => x === 'done').length, 1);
+    return r;
+  };
+ok('저울: 커피를 고르게 하려고 들었다 놓거나 두드려도 시작하지 않고, 부으면 제때 시작한다', () => {
+  for (const [n, steps] of Object.entries({
+    '드리퍼만 들었다 놓기': [
+      ['put', -360],
+      ['wait', 5],
+      ['put', 360],
+      ['wait', 2],
+    ],
+    '통째로 들었다 놓기': [
+      ['off', 8],
+      ['put', 668],
+      ['wait', 2],
+    ],
+    '여러 번 들었다 놓기': [
+      ['put', -360],
+      ['put', 360],
+      ['put', -360],
+      ['wait', 20],
+      ['put', 360],
+      ['wait', 2],
+    ],
+    '저울 위에서 두드리기': [
+      ['shake', 4, 60],
+      ['wait', 2],
+    ],
+    '손을 천천히 얹었다 떼기': [
+      ['press', 1, 14, 2.5],
+      ['wait', 2],
+    ],
+    '손을 얹고 고르기': [
+      ['press', 4, 40, 0.5],
+      ['wait', 2],
+    ],
+    '얹었다 떼고 들었다 놓기': [
+      ['press', 1, 14, 2.5],
+      ['put', -360],
+      ['wait', 4],
+      ['put', 360],
+      ['wait', 2],
+    ],
+  })) {
+    const r = whole(n, [...FILLED, ...steps, ...BREW]);
+    near(r.pot.beans, 20, 0.3, n);
+  }
+  // 커피를 담자마자 멈추기 전에 들어 올려도
+  whole('담자마자 들기', [...WEIGHED, ...RINSED, ['tip', 20], ['put', -360], ['wait', 4], ['put', 360], ['wait', 2], ...BREW]);
+});
+ok('저울: 추출하는 동안 스위치를 누르거나 돌리거나 들거나 기대도 물과 차례가 그대로다', () => {
+  const at = (sec, ...x) => [BREW[0], ['until', sec], ...x, ...BREW.slice(1)];
+  for (const [n, steps] of Object.entries({
+    '스위치 짧게': at(25, ['press', 0.3, 200, 0.15]),
+    '스위치 천천히': at(25, ['press', 0.5, 80, 1]),
+    '아주 천천히 기대기': at(20, ['press', 1, 30, 2.5]),
+    '스위치 오래 누르기': at(15, ['press', 9, 150, 0.3]),
+    '스위치를 위로 당기기': at(25, ['press', 0.5, -90, 0.3]),
+    '누르자마자 붓기': at(38.2, ['press', 0.3, 200, 0.2]),
+    '저울 위에서 돌리기': at(12, ['shake', 6, 70]),
+    '뜸에서 들고 돌리기': at(13, ['put', -380], ['wait', 12], ['put', 380]),
+    '다 붓고 들어 돌리기': [...BREW.slice(0, 7), ['wait', 4], ['put', -380], ['wait', 5], ['put', 380], ['until', 183]],
+    '두 번째 물 뒤에 오래 들기': [...BREW.slice(0, 3), ['wait', 2], ['put', -380], ['wait', 14], ['put', 380], ...BREW.slice(3)],
+    '들었다 놓을 때 물이 조금 빠짐': at(13, ['put', -380], ['wait', 3], ['put', 366]),
+    '숟가락을 얹어 두었다 치우기': at(13, ['put', 30], ['wait', 5], ['put', -30]),
+  }))
+    whole(n, [...FILLED, ...steps]);
+});
+ok('저울: 적시는 물을 담아 둔 채 스위치를 눌러도 추출로 넘어가지 않고, 흔들려고 든 것과 비운 것을 가린다', () => {
+  const wet = RINSED.slice(0, 3);
+  for (const press of [
+    ['press', 0.4, 200, 0.2],
+    ['press', 0.5, 40, 1],
+  ]) {
+    const r = act([...WEIGHED, ...wet, ['wait', 20], press, ['wait', 4]]);
+    assert.deepEqual([r.pot.step, r.ev.includes('start')], ['wet', false], r.ev.join(' '));
+  }
+  // 적시지 않고 담아 온 커피. 뜸을 들이며 6초 들었다 놓아도 처음부터 이어서 센다
+  whole('적시지 않고 뜸에서 들기', [
+    ...WEIGHED,
+    ['put', 668],
+    ['wait', 2],
+    BREW[0],
+    ['wait', 4],
+    ['put', -380],
+    ['wait', 6],
+    ['put', 380],
+    ...BREW.slice(1),
+  ]);
+  // 도징 컵에 커피를 다시 담아 잰 뒤에도 처음 물은 적시는 물이다
+  const cup = act([...WEIGHED, ['put', 90], ['wait', 1], ['tip', 20], ['wait', 2], ['off'], ...RINSED, ['tip', 20], ['wait', 2], ...BREW, ...END]);
+  assert.deepEqual(
+    cup.ev.filter(x => ['rinse', 'drop', 'start', 'done'].includes(x)),
+    ['rinse', 'drop', 'start', 'done'],
+  );
+});
+ok('저울: 오래 담그는 레시피도 도중에 끊기지 않는다', () => {
+  const su = recipeFor({ beans: [], grinders: [], drips: [] }, startOf(null, { ice: true }), 'icelong'),
+    stages = stagesOf(su),
+    end = endOf(su),
+    pour = hand(stages, end),
+    pot = new Pot();
+  pot.begin(0, stages);
+  for (let t = 0; t < end + 20 && pot.step === 'run'; t += 0.1)
+    pot.feed(t, pour(t) + (t > 481 && t < 481.6 ? 200 : 0), false, { dose: 20, stages, end });
+  near(pot.endT, end + 1, 0.5);
+  near(pot.w, 200, 1);
 });
