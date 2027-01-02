@@ -44,9 +44,11 @@ import { readAdvice, openAdvice } from './advice.js';
 import { finishBean, leaveBean, priced, billed, typedWon, grams, offered, newBag, editBean, takeKit, saveBag, nameCup, beanMenu } from './beans.js';
 import { coachActs } from './coachlist.js';
 import { shotOfAdvice, PLAN, busy, send, setTalk, renderCoach, waitingTab, talkOn } from './coach.js';
+import { CUP_PLAN, askCupAgain, dropCupAsk, sendCup, stopCup, talkCup } from './dripcoach.js';
+import { ASKS as CUP_ASKS } from '../dripask.js';
 import { toggleMic } from './mic.js';
 import { dripActs } from './dripgo.js';
-import { dripLogActs, dropDrips, renderDripLog, saveDripFix, saveGrain } from './driplog.js';
+import { againCup, dripLogActs, dropDrips, renderDripLog, saveDripFix, saveGrain } from './driplog.js';
 import { grindActs } from './grind.js';
 import { likeLast, takeNext, likeStart, setIce } from './drip.js';
 import { renderGear, knownText, connect, onScale, LEAST, copy, report, bring, saveFile } from './gear.js';
@@ -134,8 +136,10 @@ $('dlg-form').addEventListener('submit', e => {
   route();
 });
 export const acts = {
-  plan: () => send(PLAN),
+  // 코치의 두 화면은 누르는 것의 이름이 같다
+  plan: () => (S.view === 'dripcoach' ? sendCup(CUP_PLAN) : send(PLAN)),
   'ask-again': () => {
+    if (S.view === 'dripcoach') return askCupAgain();
     const m = db.chat[db.chat.length - 1];
     if (!m || m.role !== 'user') return renderCoach();
     if (by(db.shots, m.shotId)) setTalk(m.shotId);
@@ -145,10 +149,11 @@ export const acts = {
     dropChange();
     renderCoach();
   },
-  'stop-ask': () => busy && busy.abort(),
+  'stop-ask': () => (S.view === 'dripcoach' ? stopCup() : busy && busy.abort()),
   mic: toggleMic,
   // 답을 가져오지 않은 질문을 거둔다
   'drop-ask': () => {
+    if (S.view === 'dripcoach') return dropCupAsk();
     const m = db.chat[db.chat.length - 1];
     if (!m || m.role !== 'user') return;
     db.chat.pop();
@@ -209,7 +214,14 @@ export const acts = {
     send(ASKS[0]);
   },
   // 이 샷에서 하던 이야기로 돌아간다
-  'again-ask': () => send(ASKS[0]),
+  'again-ask': () => (S.view === 'dripcoach' ? sendCup(CUP_ASKS[0]) : send(ASKS[0])),
+  // 핸드드립 기록에서 바로 묻는다
+  'cup-talk': () => now() - keptAt >= 0.6 && talkCup(S.dripId, true),
+  'cup-on': () => now() - keptAt >= 0.6 && talkCup(S.dripId),
+  'cup-set': el => {
+    againCup(by(db.drips, el.dataset.id), true);
+    toast('코치 제안대로 맞췄어요.');
+  },
   resume: el => talkOn(el.dataset.id),
   'talk-on': () => {
     if (now() - keptAt < 0.6) return;
@@ -591,7 +603,7 @@ document.addEventListener('click', e => {
   const el = e.target.closest('[data-quick],[data-act],[data-step],[data-taste],[data-tone],[data-note],[data-feel],[data-size],.picking a');
   if (!el) return;
   const d = el.dataset;
-  if (d.quick) return send(d.quick);
+  if (d.quick) return S.view === 'dripcoach' ? sendCup(d.quick) : send(d.quick);
   if (d.act) {
     trace.tap(d.act);
     return acts[d.act](el);

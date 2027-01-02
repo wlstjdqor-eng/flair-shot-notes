@@ -24,7 +24,7 @@ import {
   valueOf,
   wayOf,
 } from '../drip.js';
-import { about, learnDrips, nextCup } from '../next.js';
+import { about, learnDrips, nextOf } from '../next.js';
 import { drawnSteps, small, steps } from '../pours.js';
 import { S } from './state.js';
 import { $, by, dayName, dots, esc, grinderOf, n1, opts, persist, persistSoon, r2, toast } from './base.js';
@@ -180,9 +180,9 @@ function word() {
     line = (top, main, act = '') => `<p>${esc(top)}</p><p><b>${esc(main)}</b>${act}</p>`;
   if (s) {
     const past = dots([`${dayName(s.at)} 추출`, s.endT != null && clockOf(s.endT), s.w != null && `${Math.round(s.w)}g`, score(s.taste)]);
-    if (su.changed && su[su.changed.k] === su.changed.to) return line(past, su.changed.title, link('drip-last', '지난번대로'));
+    if (su.changed && valueOf(su, su.changed.k) === su.changed.to) return line(past, su.changed.title, link('drip-last', '지난번대로'));
     if (!same(su, s.setup)) return line(past, '지난번과 다르게 맞췄어요', link('drip-last', '지난번대로'));
-    const x = nextCup(db, s);
+    const x = nextOf(db, s);
     return x.wait
       ? line(past, '맛을 적으면 다음에 바꿀 것을 알려 드려요', `<a class="link" href="#dripshot/${esc(s.id)}">맛 적기</a>`)
       : line(past, x.title, x.apply ? link('drip-take', '적용') : '');

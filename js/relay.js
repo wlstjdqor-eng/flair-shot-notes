@@ -1,20 +1,23 @@
 // 앱(블루투스가 되는 브라우저)과 claude.ai 안의 코치 창을 주소로 잇는다.
-// 앱 → 코치 창: #a-…  샷 기록과 질문(code.js)   /   코치 창 → 앱: #set-…  답
+// 앱 → 코치 창: #a-…  샷 기록과 질문(code.js), #d-…  핸드드립 기록과 질문(dripask.js)   /   코치 창 → 앱: #set-…, #cup-…  답
 import { ask, FIELDS, tagLine } from './ai.js';
 import { decode, tell } from './code.js';
 import { tasteLine } from './taste.js';
 import { card, split } from './answer.js';
 import { flowSent } from './read.js';
+import * as cup from './dripask.js';
+import { clockOf, lineOf } from './drip.js';
 export const APP = 'https://wlstjdqor-eng.github.io/flair-shot-notes/';
 export const COACH = 'https://claude.ai/artifact/6ni8ntqL3vyDd4qnYuHxpr';
 
-export const answerHash = raw => {
+// kind: set 에스프레소의 답, cup 핸드드립의 답
+export const answerHash = (raw, kind = 'set') => {
   let s = '';
   for (const b of new TextEncoder().encode(raw)) s += String.fromCharCode(b);
-  return '#set-' + btoa(s).replace(/=+$/, '').replace(/\+/g, '-A').replace(/\//g, '-B');
+  return `#${kind}-` + btoa(s).replace(/=+$/, '').replace(/\+/g, '-A').replace(/\//g, '-B');
 };
-export function readAnswer(hash) {
-  const m = String(hash || '').match(/^#set-([\w-]+)$/);
+export function readAnswer(hash, kind = 'set') {
+  const m = String(hash || '').match(new RegExp(`^#${kind}-([\\w-]+)$`));
   if (!m) return null;
   try {
     return new TextDecoder('utf-8', { fatal: true }).decode(
@@ -102,43 +105,17 @@ const curve = d => {
         : h + ((e - h) * (t - pt - up)) / Math.max(1, T - pt - up);
   });
 };
-function scan(d) {
+// 훑어 보일 곡선 p, 걸린 시간 T, 짚어 줄 점, 함께 건넨 기록
+function pulling(d) {
   const p = [0, ...curve(d)],
-    n = p.length,
-    top = Math.max(7, ...p) * 1.45,
     T = d.time || 30,
-    X = i => (i ? ((i - 0.5) / (n - 1)) * 100 : 0),
-    Y = v => 100 - (Math.max(0, v) / top) * 100;
-  let line = `M0 ${Y(0)}`;
-  for (let i = 1; i < n; i++) {
-    const m = (X(i - 1) + X(i)) / 2;
-    line += `C${m} ${Y(p[i - 1])} ${m} ${Y(p[i])} ${X(i)} ${Y(p[i])}`;
-  }
-  line += `L100 ${Y(p[n - 1])}`;
-  const box = el('div', 'scan'),
-    plot = el('div', 'scan-plot'),
-    facts = el('div', 'scan-facts');
-  box.setAttribute('aria-hidden', 'true');
-  const svg = c =>
-    `<svg viewBox="0 0 100 100" preserveAspectRatio="none" class="${c}"><path class="area" d="${line}V100H0Z"/><path class="line" d="${line}"/></svg>`;
-  plot.innerHTML = svg('dim') + `<div class="lit">${svg('hot')}</div><i class="beam"></i>`;
-  const near = t => Math.max(1, Math.min(n - 1, Math.round((t / T) * (n - 1) + 0.5))); // 점이 곡선 위에 오도록 가장 가까운 자리에 붙인다
-  const pins = [
-    d.piT > 2 && [d.piT / 2, `적시기 ${d.piT}초`, ''],
-    d.drop != null && d.drop > 3 && [d.drop, `첫 방울 ${Math.round(d.drop)}초`, 'low'],
-    d.holdP != null && [T * 0.6, `${d.holdP}바 유지`, ''],
-    d.flag0 != null && [d.flag0, `유량 튐 ${d.flag0}초`, 'low'],
-    d.out != null && [T, `${d.out}g · ${Math.round(T)}초`, 'last'],
-  ].filter(Boolean);
-  for (const [t, text, cls] of pins) {
-    const e = el('div', `pin ${cls}`, text),
-      i = near(t),
-      x = cls === 'last' ? 100 : X(i);
-    e.style.left = x + '%';
-    e.style.top = Y(p[i]) + '%';
-    e.style.setProperty('--at', x / 100);
-    plot.append(e);
-  }
+    pins = [
+      d.piT > 2 && [d.piT / 2, `적시기 ${d.piT}초`, ''],
+      d.drop != null && d.drop > 3 && [d.drop, `첫 방울 ${Math.round(d.drop)}초`, 'low'],
+      d.holdP != null && [T * 0.6, `${d.holdP}바 유지`, ''],
+      d.flag0 != null && [d.flag0, `유량 튐 ${d.flag0}초`, 'low'],
+      d.out != null && [T, `${d.out}g · ${Math.round(T)}초`, 'last'],
+    ].filter(Boolean);
   const old = d.past.length,
     rows = [
       `${d.main ? '' : '질문과 '}이번 샷의 추출 곡선`,
@@ -149,6 +126,75 @@ function scan(d) {
           .join(' → ')} → ${d.grind}`,
       tasteLine(d.taste).length && `맛 · ${tasteLine(d.taste).slice(0, 4).join(', ')}`,
     ].filter(Boolean);
+  return { p, T, pins, rows, top: Math.max(7, ...p) };
+}
+// 핸드드립은 저울이 본 물. 부은 차례가 안 실려 왔으면 부을 차례로 그린다
+function pouring(d) {
+  const T = d.time || d.end || 180,
+    five = x => Math.round(x / 5) * 5,
+    plan = [
+      { at: 0, to: d.soak || five(d.dose * 2.5) },
+      ...Array.from({ length: d.n || 1 }, (_, i, l) => ({ at: (d.wait || 40) + (d.gap || 45) * i, to: 0 })),
+    ],
+    flow = d.flow.length ? d.flow : plan.map((x, i) => (i ? { ...x, to: five(plan[0].to + ((d.pour - plan[0].to) * i) / (plan.length - 1)) } : x)),
+    steps = flow.map((x, i) => ({ ...x, from: i ? flow[i - 1].to : 0 })),
+    line = lineOf(steps, Math.max(T, flow.at(-1).at + 2)),
+    at = t => {
+      const i = line.findIndex(x => x[0] >= t);
+      if (i < 1) return i ? line.at(-1)[1] : 0;
+      const [a, b] = [line[i - 1], line[i]];
+      return a[1] + ((b[1] - a[1]) * (t - a[0])) / (b[0] - a[0] || 1);
+    },
+    old = d.past.length,
+    say = cup.tasteLine(d.taste).slice(0, 4).join(', ');
+  return {
+    T,
+    top: Math.max(50, flow.at(-1).to),
+    p: Array.from({ length: 41 }, (_, i) => at((T * Math.max(0, i - 0.5)) / 40)),
+    pins: [
+      ...steps.slice(0, -1).map((x, i) => [(x.at + steps[i + 1].at) / 2, `${i ? '' : '뜸 '}${x.to}g`, '']),
+      [T, [d.out && `${d.out}g`, d.time && clockOf(d.time)].filter(Boolean).join(' · ') || `${d.pour}g`, 'last'],
+    ],
+    rows: [
+      `${d.main ? '' : '질문과 '}이번 잔에 부은 물`,
+      old &&
+        `지난 잔 ${old}개 · 분쇄도 ${d.past
+          .map(x => x.grind)
+          .reverse()
+          .join(' → ')} → ${d.grind}`,
+      say && `맛 · ${say}`,
+    ].filter(Boolean),
+  };
+}
+function scan(d) {
+  const { p, T, pins, rows, top: high } = d.drip ? pouring(d) : pulling(d),
+    n = p.length,
+    top = high * 1.45,
+    X = i => (i ? ((i - 0.5) / (n - 1)) * 100 : 0),
+    Y = v => 100 - (Math.max(0, v) / top) * 100;
+  let line = `M0 ${Y(0)}`;
+  for (let i = 1; i < n; i++) {
+    const m = (X(i - 1) + X(i)) / 2;
+    line += d.drip ? `L${X(i)} ${Y(p[i])}` : `C${m} ${Y(p[i - 1])} ${m} ${Y(p[i])} ${X(i)} ${Y(p[i])}`;
+  }
+  line += `L100 ${Y(p[n - 1])}`;
+  const box = el('div', d.drip ? 'scan pour' : 'scan'),
+    plot = el('div', 'scan-plot'),
+    facts = el('div', 'scan-facts');
+  box.setAttribute('aria-hidden', 'true');
+  const svg = c =>
+    `<svg viewBox="0 0 100 100" preserveAspectRatio="none" class="${c}"><path class="area" d="${line}V100H0Z"/><path class="line" d="${line}"/></svg>`;
+  plot.innerHTML = svg('dim') + `<div class="lit">${svg('hot')}</div><i class="beam"></i>`;
+  const near = t => Math.max(1, Math.min(n - 1, Math.round((t / T) * (n - 1) + 0.5))); // 점이 곡선 위에 오도록 가장 가까운 자리에 붙인다
+  for (const [t, text, cls] of pins) {
+    const e = el('div', `pin ${cls}`, text),
+      i = near(t),
+      x = cls === 'last' ? 100 : X(i);
+    e.style.left = x + '%';
+    e.style.top = Y(p[i]) + '%';
+    e.style.setProperty('--at', x / 100);
+    plot.append(e);
+  }
   rows.forEach((x, i) => {
     const e = el('span', '', x);
     e.style.setProperty('--at', 0.35 + i * 0.3);
@@ -168,6 +214,25 @@ function writer(p) {
   };
 }
 
+// 답에서 다음에 할 일. move: 바꿀 것이 있는지, num: [이름, 지금 값, 바꾼 값], keep: 그대로 따라 할 값
+const SAME = '그대로 한 번 더',
+  NONE = '이번에는 바꿀 값이 없어요';
+function shotMove(d, g) {
+  const c = g.change,
+    f = c && c.field !== 'prep' && FIELDS[c.field],
+    from = f ? d[NOW[c.field]] : null;
+  if (g.keep || (f && from === c.value))
+    return { title: SAME, keep: [`분쇄도 ${d.grind}`, d.dose && d.out && `${d.dose}g → ${Math.round(d.out)}g`, d.time && `${Math.round(d.time)}초`] };
+  return !c ? { title: NONE } : { move: true, title: c.value, hand: '퍽 준비', num: f && [f[0], from == null ? null : from + f[1], c.value + f[1]] };
+}
+function cupMove(d, g) {
+  const c = g.change,
+    f = c && c.field !== 'prep' && cup.CUP.fields[c.field],
+    from = f ? d[c.field] : null;
+  if (!c && !g.keep) return { title: NONE };
+  if (g.keep || from === c.value) return { title: SAME, keep: [`분쇄도 ${d.grind}`, d.dose && `${d.dose}g → ${d.pour}g`, d.water && `${d.water}℃`] };
+  return { move: true, title: c.value, hand: cup.CUP.hand, num: f && [f[0], from == null ? null : from + f[1], c.value + f[1]] };
+}
 export function start(d) {
   const r = shell(),
     msgs = el('div', 'msgs'),
@@ -175,8 +240,11 @@ export function start(d) {
     ta = el('textarea'),
     go = el('button', 'btn', '더 물어보기'),
     talk = [],
-    data = tell(d),
-    rows = flowSent(d);
+    data = d.drip ? cup.tell(d) : tell(d),
+    rows = d.drip ? cup.rowsOf(d) : flowSent(d),
+    one = d.drip ? '잔' : '샷',
+    kit = d.drip ? cup.CUP : undefined,
+    next = d.drip ? cupMove : shotMove;
   let given = null; // 마지막으로 카드로 드린 답. 이어서 물은 뒤에도 이것을 앱으로 보낸다
   r.classList.remove('wait');
   msgs.id = 'relay-msgs';
@@ -186,7 +254,7 @@ export function start(d) {
   ta.setAttribute('aria-label', '더 물어보기');
   go.type = 'submit';
   form.append(ta, go);
-  r.append(el('h2', '', '이번 샷 분석'), msgs, form);
+  r.append(el('h2', '', `이번 ${one} 분석`), msgs, form);
   const down = () => {
     msgs.scrollTop = msgs.scrollHeight;
   };
@@ -209,9 +277,9 @@ export function start(d) {
       typed = el('div'),
       wait = el('p', 'think', 'Claude가 생각하는 중'),
       write = writer(typed),
-      slot = '<div class="plan wait"><div><span>다음 샷</span><b>–</b></div></div>',
+      slot = '<div class="plan wait"><div><span>' + `다음 ${one}` + '</span><b>–</b></div></div>',
       put = t => {
-        const h = card(t, { rows, move: slot });
+        const h = card(t, { rows, move: slot, cup: d.drip });
         if (h) typed.innerHTML = h;
         else write(split(t).text);
       };
@@ -228,13 +296,19 @@ export function start(d) {
       }
     };
     try {
-      const a = await ask(talk, data, c.signal, t => {
-        if (c !== ctl || !t) return;
-        const end = msgs.scrollHeight - msgs.scrollTop - msgs.clientHeight < 80;
-        begun();
-        put(t);
-        if (end) down();
-      });
+      const a = await ask(
+        talk,
+        data,
+        c.signal,
+        t => {
+          if (c !== ctl || !t) return;
+          const end = msgs.scrollHeight - msgs.scrollTop - msgs.clientHeight < 80;
+          begun();
+          put(t);
+          if (end) down();
+        },
+        kit,
+      );
       if (c !== ctl) return;
       begun();
       put(a.text);
@@ -245,32 +319,20 @@ export function start(d) {
         same0 = given && !full && (!a.change || JSON.stringify(a.change) === JSON.stringify(given.change)),
         g = same0 ? given : a;
       if (full) given = a;
-      const c1 = g.change,
-        f = c1 && c1.field !== 'prep' && FIELDS[c1.field],
-        from = f ? d[NOW[c1.field]] : null,
-        keep = g.keep || (f && from === c1.value),
-        move = c1 && !keep,
+      const x = next(d, g),
         box = el('div', 'plan'),
         say = el('div'),
-        big = el('b', move && f ? '' : 'text'),
-        link = el('a', 'btn main', move ? '다음 샷에 적용' : '앱에 남기기');
-      if (move && f) {
-        big.append(f[0] + ' ');
-        if (from != null) big.append(el('s', '', from + f[1]), ' → ');
-        big.append(c1.value + f[1]);
-      } else big.textContent = move ? c1.value : keep ? '그대로 한 번 더' : '이번에는 바꿀 값이 없어요';
-      say.append(el('span', '', move ? `다음 샷에 바꿀 한 가지${f ? '' : ' · 퍽 준비'}` : '다음 샷'), big);
-      if (keep)
-        say.append(
-          el(
-            'span',
-            '',
-            [`분쇄도 ${d.grind}`, d.dose && d.out && `${d.dose}g → ${Math.round(d.out)}g`, d.time && `${Math.round(d.time)}초`]
-              .filter(Boolean)
-              .join(' · '),
-          ),
-        );
-      link.href = APP + answerHash(`${g.text}\n${tagLine(g.change, g.keep)}`);
+        big = el('b', x.num ? '' : 'text'),
+        link = el('a', 'btn main', x.move ? `다음 ${one}에 적용` : '앱에 남기기');
+      if (x.num) {
+        const [name, from, to] = x.num;
+        big.append(name + ' ');
+        if (from != null) big.append(el('s', '', from), ' → ');
+        big.append(to);
+      } else big.textContent = x.title;
+      say.append(el('span', '', x.move ? `다음 ${one}에 바꿀 한 가지${x.num ? '' : ` · ${x.hand}`}` : `다음 ${one}`), big);
+      if (x.keep) say.append(el('span', '', x.keep.filter(Boolean).join(' · ')));
+      link.href = APP + answerHash(`${g.text}\n${tagLine(g.change, g.keep, kit)}`, d.drip ? 'cup' : 'set');
       link.target = '_blank';
       link.rel = 'noopener';
       box.append(say, link);
@@ -315,4 +377,4 @@ export function start(d) {
   };
   turn(d.q, true);
 }
-export const shotIn = decode;
+export const shotIn = hash => decode(hash) || cup.decode(hash);

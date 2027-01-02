@@ -3,7 +3,8 @@ import { db } from '../store.js';
 import { embedded } from '../ai.js';
 import { S } from './state.js';
 import { persist, toast, $ } from './base.js';
-import { HINT, renderCoach } from './coach.js';
+import { HINT, draft, renderCoach } from './coach.js';
+import { renderDripCoach } from './dripcoach.js';
 
 // 음성 입력. 브라우저가 음성 인식을 막으면 아이패드 키보드의 받아쓰기를 쓴다.
 export let mic = null;
@@ -26,22 +27,24 @@ export function toggleMic() {
   }
   if (!canTalk()) return;
   const r = new Speech(),
-    base = S.draft ? S.draft.trimEnd() + ' ' : '';
+    to = draft(),
+    base = S[to] ? S[to].trimEnd() + ' ' : '';
   r.lang = 'ko-KR';
   r.interimResults = true;
   r.continuous = true;
   r.onresult = e => {
     if (mic !== r) return;
-    S.draft = base + [...e.results].map(x => x[0].transcript).join('');
-    if ($('ask')) $('ask').value = S.draft;
+    S[to] = base + [...e.results].map(x => x[0].transcript).join('');
+    if ($('ask')) $('ask').value = S[to];
   };
   r.onerror = e => {
     if (e.error === 'service-not-allowed' || e.error === 'language-not-supported') {
       db.settings.keyMic = true;
       persist();
-      S.draft = $('ask') ? $('ask').value : S.draft;
+      S[to] = $('ask') ? $('ask').value : S[to];
       mic = null;
       if (S.view === 'coach') renderCoach();
+      else if (S.view === 'dripcoach') renderDripCoach();
       return toast('여기서는 음성 버튼을 쓸 수 없어 숨겼어요.');
     }
     if (e.error !== 'aborted' && e.error !== 'no-speech')

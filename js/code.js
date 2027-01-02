@@ -6,7 +6,7 @@ import { FEELS, NAMES, bloom, cupOf, feelOf, nameIndex, tasteLine, tones } from 
 import { ageAt } from './fresh.js';
 const OLD_NOTES = ['딸기', '베리', '시트러스', '복숭아', '꽃', '꿀', '캐러멜', '초콜릿', '견과', '떫음', '풋내', '탄맛']; // 첫 형식에 실리던 맛
 const FEELS2 = ['단맛', '산뜻한 산미', '깔끔함', '긴 여운', '부드러움', '시면서 씀', '떫음', '텁텁함', '풋내', '탄맛', '밋밋함']; // 둘째 형식의 느낌
-const LEVELS = ['약배전', '중약배전', '중배전', '중강배전', '강배전'];
+export const LEVELS = ['약배전', '중약배전', '중배전', '중강배전', '강배전'];
 export const ASKS = [
   '이 샷 기록과 맛을 보고, 다음 샷에서 바꿀 한 가지를 알려 주세요.',
   '시었어요',
@@ -19,9 +19,10 @@ export const MAX = 124,
   WORDS = 30;
 const HEAD = 'a-',
   AL = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz',
-  ROOM = Math.floor((MAX - HEAD.length) * Math.log2(62)) - 1;
+  BITS = Math.floor((MAX - HEAD.length) * Math.log2(62)) - 1;
+export const ROOM = BITS,
+  GRINDERS = ['domus', 'c40'];
 const VER = 3,
-  GRINDERS = ['domus', 'c40'],
   BASKETS = ['convex', 'flat'];
 
 // [이름, 가장 작은 값, 한 칸, 비트 수]. 비트가 1이면 예/아니오, 그 밖에는 0이 "기록 없음"
@@ -116,18 +117,18 @@ const NP = 20,
     yield: ['추출량', 'g'],
   };
 
-const bin = (v, n) =>
+export const bin = (v, n) =>
   Math.max(0, Math.min(2 ** n - 1, Math.round(v)))
     .toString(2)
     .padStart(n, '0');
-const pick = (o, spec) =>
+export const pick = (o, spec) =>
   spec
     .map(([k, lo, st, n]) => {
       const v = o[k];
       return n === 1 ? (v ? '1' : '0') : v == null || !isFinite(v) ? bin(0, n) : bin(Math.max(1, 1 + (v - lo) / st), n);
     })
     .join('');
-const words = (t, room) => {
+export const words = (t, room) => {
   let s = '',
     n = 0;
   for (const c of t) {
@@ -149,7 +150,7 @@ const words = (t, room) => {
   }
   return n ? bin(n, 5) + s : '';
 };
-class Reader {
+export class Reader {
   constructor(s) {
     this.s = s;
     this.i = 0;
@@ -185,9 +186,54 @@ const sum = s => {
   for (const c of s) h = (h * 31 + (c === '1' ? 5 : 2)) % 251;
   return h;
 };
-const idx = (list, id) => {
+export const idx = (list, id) => {
   const i = list.indexOf(id);
   return i < 0 ? 2 : i;
+};
+
+// 비트를 주소에 실을 글자로. head: 무엇이 실렸는지(a- 에스프레소, d- 핸드드립). 끝의 여덟 비트로 잘리지 않았는지 본다
+export const pack = (head, b) => {
+  let n = BigInt('0b1' + b + bin(sum(b), 8)),
+    t = '';
+  while (n) {
+    t = AL[Number(n % 62n)] + t;
+    n /= 62n;
+  }
+  return '#' + head + t;
+};
+export const unpack = (head, hash) => {
+  const h = String(hash || '');
+  if (!h.startsWith('#' + head) || !/^[0-9A-Za-z]+$/.test(h.slice(head.length + 1))) return null;
+  let n = 0n;
+  for (const c of h.slice(head.length + 1)) n = n * 62n + BigInt(AL.indexOf(c));
+  const all = n.toString(2).slice(1),
+    b = all.slice(0, -8);
+  return sum(b) === parseInt(all.slice(-8), 2) ? b : null;
+};
+// 느낀 향을 센 것부터 다섯 개까지 [순서, 세기], 봉투에 적힌 컵노트 다섯 개까지
+export const feltOf = T =>
+  [...(T.notes || [])]
+    .map(n => [nameIndex(n), (T.lv || {})[n] || 0])
+    .filter(x => x[0] >= 0)
+    .sort((x, y) => y[1] - x[1])
+    .slice(0, 5);
+export const cupIdx = bean =>
+  [
+    ...new Set(
+      cupOf(bean)
+        .map(nameIndex)
+        .filter(i => i >= 0),
+    ),
+  ].slice(0, 5);
+export const listBits = (l, f) => (l.length ? bin(l.length, 3) + l.map(f).join('') : '');
+// 꼭 필요한 것 뒤에, 자리가 남는 만큼 차례로 더 담는다
+export const fill = (b, add, tail = '') => {
+  add.forEach((f, i) => {
+    const room = ROOM - 8 - tail.length - b.length - (add.length - i),
+      x = f(room) || '';
+    b += x && x.length <= room ? '1' + x : '0';
+  });
+  return b + tail;
 };
 
 const tasteOf = s => ({ ...s.taste, ...tones(s.taste), body: (s.taste || {}).body, bloom: bloom(s.taste) });
@@ -286,54 +332,26 @@ export function encode({ focus: s, shots, bean, grinder, last }, q) {
       ? Array.from({ length: n }, (_, i) => bin(1 + (at(s.data, k, (s.endT * (i + 0.5)) / n) ?? 0) / st, 5)).join('')
       : '';
   // 이번에 느낀 향과 세기, 봉투에 적힌 컵노트. 센 것부터 다섯 개까지
-  const felt = [...(T.notes || [])]
-      .map(n => [nameIndex(n), (T.lv || {})[n] || 0])
-      .filter(x => x[0] >= 0)
-      .sort((x, y) => y[1] - x[1])
-      .slice(0, 5),
-    cup = [
-      ...new Set(
-        cupOf(bean)
-          .map(nameIndex)
-          .filter(i => i >= 0),
-      ),
-    ].slice(0, 5);
-  const list = (l, f) => (l.length ? bin(l.length, 3) + l.map(f).join('') : ''),
+  const felt = feltOf(T),
+    cup = cupIdx(bean),
     memo = r => words((T.memo || '').trim(), r);
   const add = [
-    r => list(felt.slice(0, Math.max(0, Math.floor((r - 3) / 9))), ([i, n]) => bin(i, 7) + bin(n, 2)),
+    r => listBits(felt.slice(0, Math.max(0, Math.floor((r - 3) / 9))), ([i, n]) => bin(i, 7) + bin(n, 2)),
     () => old[0],
     () => line('p', NP, 0.4),
-    () => list(cup, i => bin(i, 7)),
+    () => listBits(cup, i => bin(i, 7)),
     () => old[1],
     memo,
     () => old[2],
     () => line('f', NF, 0.2),
     r => words(bean && !bean.example ? bean.name : '', r),
   ];
-  add.forEach((f, i) => {
-    const room = ROOM - 8 - tail.length - b.length - (add.length - i),
-      x = f(room) || '';
-    b += x && x.length <= room ? '1' + x : '0';
-  });
-  b += tail;
-  let n = BigInt('0b1' + b + bin(sum(b), 8)),
-    t = '';
-  while (n) {
-    t = AL[Number(n % 62n)] + t;
-    n /= 62n;
-  }
-  return '#' + HEAD + t;
+  return pack(HEAD, fill(b, add, tail));
 }
 export function decode(hash) {
-  const m = String(hash || '').match(/^#a-([0-9A-Za-z]+)$/);
-  if (!m) return null;
   try {
-    let n = 0n;
-    for (const c of m[1]) n = n * 62n + BigInt(AL.indexOf(c));
-    const all = n.toString(2).slice(1),
-      b = all.slice(0, -8);
-    if (sum(b) !== parseInt(all.slice(-8), 2)) return null;
+    const b = unpack(HEAD, hash);
+    if (b == null) return null;
     const r = new Reader(b),
       ver = r.int(2);
     if (ver < 1 || ver > VER) return null; // 새로 고치지 않은 앱이 보낸 예전 형식도 읽는다

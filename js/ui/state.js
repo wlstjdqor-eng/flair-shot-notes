@@ -31,5 +31,6 @@ export const S = {
   talkId: null, // 이야기 나누는 샷
   talkDrip: null, // 코치에서 펼쳐 둔 핸드드립
   draft: '', // 묻다 만 글
+  cupDraft: '', // 핸드드립에서 같은 것
   chatErr: '',
 };

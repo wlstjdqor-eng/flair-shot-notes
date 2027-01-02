@@ -138,6 +138,17 @@ const LIMIT = {
   gap: [10, 120],
   end: [60, 420],
 };
+// 코치(Claude)가 다음 잔에 바꾸자고 할 수 있는 것 [이름, 단위, 가장 작은 값, 가장 큰 값]
+export const FIELDS = {
+  grind: ['분쇄도', '', 0, 100],
+  water: ['물 온도', '℃', 80, 100],
+  pour: ['물의 양', 'g', 50, 1000],
+  dose: ['원두의 양', 'g', 5, 60],
+  soak: ['뜸 물', 'g', 5, 300],
+  wait: ['뜸 시간', '초', 10, 120],
+  n: ['나눠 붓는 수', '번', 1, 6],
+  gap: ['붓는 간격', '초', 10, 120],
+};
 export const valueOf = (su, k) => (k === 'soak' ? stagesOf(su)[0].to : k === 'ratio' ? ratioOf(su) : (su[k] ?? su.way[k]));
 export function change(su, k, v) {
   const [lo, hi] = LIMIT[k],

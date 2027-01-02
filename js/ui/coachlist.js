@@ -32,6 +32,7 @@ export function frame(view, { list, sel, told, say = () => '코칭 전', rest = 
       }</button></li>`;
     })
     .join('');
+  $(view === 'coach' ? 'view-dripcoach' : 'view-coach').replaceChildren(); // 같은 이름의 칸을 쓴다
   $('view-' + view).innerHTML = `<div class="talk${list.length ? '' : ' lone'}"><div class="top">${tabs(view)}${
     beans.length > 1
       ? `<label class="cap${f.bean ? ' on' : ''}"><b>${esc(f.bean ? beanName(f.bean) : '모든 원두')}</b>${CHEV}<select id="${view}-bean" aria-label="원두로 거르기">${opts([['', '모든 원두'], ...beans.map(id => [id, beanName(id)])], f.bean)}</select></label>`

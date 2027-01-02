@@ -3,6 +3,10 @@ import assert from 'node:assert/strict';
 import * as store from '../../js/store.js';
 import * as cd from '../../js/code.js';
 import * as rl from '../../js/relay.js';
+import * as da from '../../js/dripask.js';
+import * as ai from '../../js/ai.js';
+import { cupRows } from '../../js/next.js';
+import { startOf } from '../../js/drip.js';
 import { ok, mem } from './common.mjs';
 
 // 예시 기록에서 시작한다
@@ -159,4 +163,91 @@ ok('코치의 답을 샷에도 적어 둔다', () => {
   d.chat = [];
   store.noteShots(d);
   assert.equal(JSON.stringify(d.shots), was); // 다시 불러도, 대화를 지워도 그대로
+});
+
+ok('핸드드립 한 잔을 짧은 주소에 담고, 답을 그 모양대로 읽는다', () => {
+  const b = { id: 'b', name: '에티오피아 첼베사 내추럴 🍓', level: '중약배전', roast: '2026-09-01', cup: '딸기, 홍차, 꿀' },
+    cup = (i, more = {}) => {
+      const su = { ...startOf(b), grind: 26 + i, ...more.setup };
+      return {
+        id: 'c' + i,
+        at: 1.79e12 - i * 864e5,
+        setup: su,
+        endT: 161 + i * 4,
+        w: 303,
+        beans: 16.1,
+        starts: [0, 42, 88],
+        um: 760 + i * 30,
+        data: { t: [0, 10, 42, 70, 88, 110, 161 + i * 4], w: [0, 40, 41, 170, 171, 302, 303] },
+        taste: {
+          overall: i === 2 ? 5 : 2,
+          sour: 3,
+          sweet: 0,
+          bitter: 2,
+          dry: 1,
+          body: -1,
+          notes: ['딸기', '꿀'],
+          lv: { 딸기: 3 },
+          feel: ['탁함'],
+          memo: '끝이 떫고 & 식으니 시었다 '.repeat(5),
+        },
+        ...more,
+        ...(more.setup && { setup: su }),
+      };
+    },
+    db = { beans: [b], grinders: store.db.grinders, grinds: [], drips: Array.from({ length: 6 }, (_, i) => cup(i)) };
+  for (const q of [...da.ASKS, '가'.repeat(80), '🍓 ok?'])
+    for (const s of [db.drips[0], db.drips[3], db.drips[5]]) {
+      const h = da.encode(db, s, q),
+        d = da.decode(h);
+      assert.match(h, /^#d-[0-9A-Za-z]+$/);
+      assert.ok(h.length - 1 <= 124, String(h.length));
+      assert.ok(d && !cd.decode(h), q);
+      assert.ok(rl.shotIn(h).drip);
+      assert.deepEqual(
+        [d.grind, d.dose, d.pour, d.water, d.soak, d.wait, d.n, d.gap, d.out, d.time],
+        [s.setup.grind, 16, 300, s.setup.water, 40, 40, 2, 45, 303, s.endT],
+      );
+      assert.deepEqual([d.taste.sour, d.taste.sweet, d.taste.dry, d.taste.body, d.taste.feel], [3, 0, 1, -1, ['탁함']]);
+      assert.deepEqual(da.rowsOf(d), cupRows(db, s)); // 코치 창의 표가 앱과 같다
+      const t = da.tell(d);
+      assert.ok(!/undefined|NaN|null/.test(t), t);
+    }
+  const d = da.decode(da.encode(db, db.drips[0], da.ASKS[0]));
+  assert.deepEqual(d.flow, [
+    { at: 0, to: 41 },
+    { at: 42, to: 171 },
+    { at: 88, to: 303 },
+  ]);
+  assert.deepEqual(
+    d.past.map(x => x.grind),
+    [27, 28, 29],
+  );
+  assert.equal(d.last, undefined); // 앱이 말로만 권한 것은 싣지 않는다
+  Object.assign(db.drips[0].taste, { sour: 1, sweet: 1 });
+  assert.ok(da.tell(da.decode(da.encode(db, db.drips[0], da.ASKS[0]))).includes('앱이 맛과 시간만 보고'));
+  assert.deepEqual(d.taste.notes, ['딸기', '꿀']);
+  // 앞서 받은 제안은 이어서 물을 때만 싣는다. 가장 맛있던 잔은 오래되었어도 함께 간다
+  db.drips[0].coach = [{ at: 1, text: '곱게', change: { field: 'pour', value: 320 } }];
+  assert.deepEqual(da.decode(da.encode(db, db.drips[0], '왜요?')).last, { coach: true, k: 'pour', to: 320 });
+  assert.equal(da.decode(da.encode(db, db.drips[0], da.ASKS[0])).last.coach, false);
+  // 저울 없이, 맛도 적지 않고 내린 잔
+  const bare = { id: 'x', at: 1.8e12, setup: startOf(b, { grinderId: 'domus', ice: true }), endT: null, w: null, data: { t: [0], w: [null] } };
+  const e = da.decode(da.encode({ ...db, drips: [bare] }, bare, da.ASKS[0]));
+  assert.ok(e.ice && !e.past.length && !/undefined|NaN|null/.test(da.tell(e)), da.tell(e));
+  // 답
+  const read = x => ai.parsePasted('[결론] 떫음\n[적용] ' + x, da.CUP);
+  assert.deepEqual(read('분쇄도=27클릭').change, { field: 'grind', value: 27 });
+  assert.deepEqual(read('나눠 붓는 수=3번').change, { field: 'n', value: 3 });
+  assert.equal(read('나눠 붓는 수=2.5').change, null);
+  assert.deepEqual(read('붓는 손=물줄기를 가늘게').change, { field: 'prep', value: '물줄기를 가늘게' });
+  assert.equal(read('유지 압력=6').change, null);
+  assert.ok(read('그대로').keep);
+  for (const c of [
+    { field: 'soak', value: 50 },
+    { field: 'prep', value: '가운데부터' },
+  ])
+    assert.deepEqual(read(ai.tagLine(c, false, da.CUP).slice(5)).change, c);
+  const h = rl.answerHash('답 & 🍓', 'cup');
+  assert.deepEqual([rl.readAnswer(h, 'cup'), rl.readAnswer(h)], ['답 & 🍓', null]);
 });

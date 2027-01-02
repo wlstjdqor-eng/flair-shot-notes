@@ -768,7 +768,7 @@ pre{margin:0;font:var(--fs-xs)/1.5 ui-monospace,Menlo,monospace;background:var(-
 .tones{display:grid;grid-auto-rows:minmax(0,1fr);height:var(--map,160px)}
 #view-dripshot .tones:not(.still){height:var(--map,200px)}
 #view-dripshot .tones>div{grid-template-columns:44px minmax(0,1fr) 70px}
-#view-dripshot .ask-now>.btn,#view-grind .ask-now>.btn{width:100%;min-height:56px;font-size:var(--fs-l)}
+#view-grind .ask-now>.btn{width:100%;min-height:56px;font-size:var(--fs-l)}
 .tones>div{display:grid;grid-template-columns:34px minmax(0,1fr) 70px;align-items:center;gap:24px}
 .tones span{font-size:var(--fs-s);color:var(--mute);white-space:nowrap}
 .tones b{font-size:var(--fs-s);font-weight:500;white-space:nowrap;text-align:right}
@@ -1060,6 +1060,8 @@ body.relay{display:block}
 #relay .msgs>*{flex:none}
 #relay .msg:not(.me){font-size:var(--fs-l);line-height:1.7;max-width:720px}
 .scan{--s:4.6s;display:grid;gap:14px}
+.scan.pour{--red:var(--ink)}
+.scan.pour .area,.scan.pour .beam::before{display:none}
 .scan-plot{position:relative;height:clamp(200px,40dvh,340px);transition:height .7s cubic-bezier(.3,.7,.2,1);margin-right:4px}
 .scan svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
 .scan path{vector-effect:non-scaling-stroke}

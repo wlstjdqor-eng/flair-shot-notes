@@ -51,7 +51,7 @@ const AREAS = [
   [/^js\/trace\.js$|^js\/pour\.js$/, ['device', 'bag']],
   [/^js\/ui\/log\.js$/, ['flow', 'layout', 'manage', 'resume', 'rules']],
   [/^js\/ui\/(shot|taste)\.js$|^js\/(taste|read|chart)\.js$/, ['flow', 'layout', 'manage', 'resume', 'coach', 'rules']],
-  [/^js\/ui\/(coach|coachlist|dripcoach|mic|advice)\.js$|^js\/(ai|answer|code|relay|coach)\.js$/, ['coach', 'coached', 'resume', 'rules', 'keys']],
+  [/^js\/ui\/(coach|coachlist|dripcoach|mic|advice)\.js$|^js\/(ai|answer|code|dripask|relay|coach)\.js$/, ['coach', 'coached', 'resume', 'rules', 'keys']],
   [/^js\/ui\/beans\.js$|^js\/(beans|kit)\.js$/, ['beans', 'bag', 'kit', 'manage', 'rules']],
   [/^js\/ui\/gear\.js$/, ['backup', 'kit', 'cups', 'layout', 'rules']],
 ];

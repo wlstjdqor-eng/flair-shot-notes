@@ -285,7 +285,15 @@ export function rested() {
   } catch {
     /* 저장이 막힌 화면 */
   }
-  if (!t || Date.now() - t < 108e5 || embedded() || rec.mode !== 'idle' || S.dripping || $('dlg').open || /^#(a|set|bean|gear)-/.test(location.hash))
+  if (
+    !t ||
+    Date.now() - t < 108e5 ||
+    embedded() ||
+    rec.mode !== 'idle' ||
+    S.dripping ||
+    $('dlg').open ||
+    /^#(a|d|set|cup|bean|gear)-/.test(location.hash)
+  )
     return false;
   openShot = openDrip = lane = null;
   for (const k of Object.keys(tops)) delete tops[k];
@@ -293,7 +301,7 @@ export function rested() {
   return true;
 }
 addEventListener('hashchange', async () => {
-  if (/^#(a|set|bean|gear)-/.test(location.hash)) {
+  if (/^#(a|d|set|cup|bean|gear)-/.test(location.hash)) {
     if (!embedded()) await receive();
     else return;
   }

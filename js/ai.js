@@ -60,6 +60,8 @@ const TAG = `맨 마지막 줄에 "[적용] 항목=값" 한 줄을 씁니다. �
     ', ',
   )}, 퍽 준비 중 하나이고 값은 바꾼 뒤의 숫자입니다. 예: [적용] 물 온도=96. 바꾸지 않고 그대로 한 번 더 내리게 할 때는 [적용] 그대로, 앞선 답에 이어서 답할 때는 앞서 쓴 [적용] 줄을 그대로 다시 씁니다`;
 const SYSTEM = system(TAG, '마지막 줄은 [적용] 없음으로 씁니다');
+// 무엇에 대해 묻는지. fields: 바꿀 수 있는 값, hand: 말로 적는 것의 이름, system: 답하는 법. 핸드드립의 것은 dripask.js의 CUP
+const SHOT = { fields: FIELDS, hand: '퍽 준비', system: SYSTEM };
 
 const v = (x, u = '') => (x == null ? '기록 없음' : `${Math.round(x * 10) / 10}${u}`);
 // 저울과 압력계로 잰, 사용자가 실제로 한 추출
@@ -116,7 +118,7 @@ export function context({ focus, shots, bean, grinder, names }) {
 }
 
 // 답을 앱이 쓸 수 있는 모양으로 바꾸고, 범위를 벗어난 값은 버린다
-export function parseReply(text) {
+export function parseReply(text, { fields } = SHOT) {
   const a = text.indexOf('{'),
     b = text.lastIndexOf('}');
   let x;
@@ -132,10 +134,10 @@ export function parseReply(text) {
   let change = null;
   const value = String(x.value ?? '').trim();
   if (x.field === 'prep' && value) change = { field: 'prep', value: value.slice(0, 120) };
-  else if (Object.hasOwn(FIELDS, x.field)) {
+  else if (Object.hasOwn(fields, x.field)) {
     const n = Number(value),
-      [, , lo, hi] = FIELDS[x.field];
-    if (value && isFinite(n) && n >= lo && n <= hi && (x.field !== 'preheat' || Number.isInteger(n)))
+      [, , lo, hi] = fields[x.field];
+    if (value && isFinite(n) && n >= lo && n <= hi && (!['preheat', 'n'].includes(x.field) || Number.isInteger(n)))
       change = { field: x.field, value: Math.round(n * 100) / 100 };
   }
   return { text: x.reply.trim(), change };
@@ -158,15 +160,15 @@ export function toRecord(id, at, q, r, shot) {
   return { id, at, q, text: r.text, ...a, base: { setup, recipe: { ...shot.recipe } } };
 }
 
-export const tagLine = (c, keep) =>
-  keep ? '[적용] 그대로' : c ? `[적용] ${c.field === 'prep' ? '퍽 준비' : FIELDS[c.field][0]}=${c.value}` : '[적용] 없음';
+export const tagLine = (c, keep, { fields, hand } = SHOT) =>
+  keep ? '[적용] 그대로' : c ? `[적용] ${c.field === 'prep' ? hand : fields[c.field][0]}=${c.value}` : '[적용] 없음';
 // history: [{role, text}] 마지막은 user. 앞서 드린 답에는 떼어 둔 [적용] 줄을 다시 붙여, 이어서 물어도 제안이 이어지게 한다. 데이터는 마지막 질문에만 붙인다.
-export const turns = (history, data) => {
+export const turns = (history, data, kit) => {
   const h = history.slice(-12);
   while (h.length && h[0].role !== 'user') h.shift();
   return h.map((m, i) => ({
     role: m.role,
-    content: i === h.length - 1 ? `${data}\n\n${m.text}` : m.change || m.keep ? `${m.text}\n${tagLine(m.change, m.keep)}` : m.text,
+    content: i === h.length - 1 ? `${data}\n\n${m.text}` : m.change || m.keep ? `${m.text}\n${tagLine(m.change, m.keep, kit)}` : m.text,
   }));
 };
 
@@ -178,11 +180,11 @@ export const readable = t =>
     .replace(/\s*\[적용\][\s\S]*$/, '')
     .replace(/(^|\n)\s*\[[^\]\n]*$/, '')
     .trimStart();
-export async function ask(history, data, signal, onText = () => {}) {
+export async function ask(history, data, signal, onText = () => {}, kit = SHOT) {
   const sample = await window.claude.use('sample');
   if (!sample) throw fail('none', '이 화면에서는 바로 답을 받을 수 없어요.');
-  const msgs = turns(history, data);
-  msgs[0].content = `${SYSTEM}\n\n${msgs[0].content}`;
+  const msgs = turns(history, data, kit);
+  msgs[0].content = `${kit.system}\n\n${msgs[0].content}`;
   let r;
   try {
     r = await sample(msgs, {
@@ -202,14 +204,14 @@ export async function ask(history, data, signal, onText = () => {}) {
   }
   if (r.truncated) throw fail('cut', '답변이 중간에 끊겼어요. 다시 보내 주세요.');
   try {
-    return parsePasted(r.text);
+    return parsePasted(r.text, kit);
   } catch {
     throw fail('format', '답변을 읽지 못했어요. 다시 보내 주세요.');
   }
 }
 
 // Claude의 답을 읽는다. 마지막 [적용] 줄이 다음 샷에서 바꿀 값이다
-export function parsePasted(raw) {
+export function parsePasted(raw, kit = SHOT) {
   const text = String(raw || '').trim();
   if (!text) throw fail('empty', '답이 비어 있어요. 다시 물어봐 주세요.');
   const m = [...text.matchAll(/^.*\[적용\]\s*(.*)$/gm)].pop();
@@ -217,14 +219,14 @@ export function parsePasted(raw) {
     text
       .replace(/^.*\[적용\].*$/gm, '')
       .trim()
-      .slice(0, 6000) || '다음 샷 제안을 가져왔어요.';
+      .slice(0, 6000) || '제안을 가져왔어요.';
   let change = null;
   const kv = m && m[1].replace(/[*`]/g, '').match(/^(.+?)\s*[=:]\s*(.+)$/);
   if (kv) {
     const name = kv[1].replace(/\s/g, ''),
-      field = name === '퍽준비' ? 'prep' : Object.keys(FIELDS).find(k => FIELDS[k][0].replace(/\s/g, '') === name);
-    const value = field === 'prep' ? kv[2].trim() : (kv[2].match(/^-?\d+(\.\d+)?(?=\s*(g|℃|°C|도|바|초|단계)?\s*$)/) || [''])[0];
-    if (field) change = parseReply(JSON.stringify({ reply: '.', field, value })).change;
+      field = name === kit.hand.replace(/\s/g, '') ? 'prep' : Object.keys(kit.fields).find(k => kit.fields[k][0].replace(/\s/g, '') === name);
+    const value = field === 'prep' ? kv[2].trim() : (kv[2].match(/^-?\d+(\.\d+)?(?=\s*(g|℃|°C|도|바|초|단계|클릭|번|회)?\s*$)/) || [''])[0];
+    if (field) change = parseReply(JSON.stringify({ reply: '.', field, value }), kit).change;
   }
   return { text: body, change, ...(m && /^[*`\s]*그대로/.test(m[1]) ? { keep: true } : {}) };
 }

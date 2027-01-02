@@ -61,7 +61,7 @@ module.exports = async () => {
   await p.tap('#view-coach .ways a >> nth=1');
   await on('dripcoach');
   is('핸드드립 첫 잔', await cur('dripcoach'), 'd1');
-  is('핸드드립에는 묻는 칸이 없다', await p.locator('#view-dripcoach textarea').count(), 0);
+  is('묻는 칸은 하나다', await p.locator('#ask').count(), 1);
   await p.screenshot({ path: `${out}/h1-drip.png` });
   await p.tap('#view-dripcoach .runs [data-id=d3]');
   is('핸드드립 카드', /물을 2℃ 낮게/.test(await p.textContent('#view-dripcoach .ans')), true);

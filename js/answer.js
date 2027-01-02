@@ -17,7 +17,7 @@ export function split(raw) {
     if (!t) continue;
     if (at !== 'plan') o[at] += (o[at] ? (at === 'more' ? '\n' : ' ') : '') + t;
     else if (m || !o.plan.length) {
-      const [, n, x] = t.match(/^(\d+(?:\s*[~-]\s*\d+)?)\s*(?:번째\s*)?샷\s*[:：.]?\s*(.+)$/) || [];
+      const [, n, x] = t.match(/^(\d+(?:\s*[~-]\s*\d+)?)\s*(?:번째\s*)?[샷잔]\s*[:：.]?\s*(.+)$/) || [];
       o.plan.push(n ? [n + '샷', x] : [`${o.plan.length + 1}샷`, t]);
     } else o.plan[o.plan.length - 1][1] += ' ' + t;
   }
@@ -43,15 +43,15 @@ export function sheet({ head = '', move = '', rows = [], lines = [], more = '' }
       : ''
   }<dl class="whys">${lines.map(line).join('')}</dl>${more ? `<details><summary>자세히 읽기</summary><p>${esc(more)}</p></details>` : ''}</div>`;
 }
-// 답 한 장. rows는 read.js의 추출 네 줄(여러 샷의 계획에는 넣지 않는다), move는 다음 샷에 바꿀 것의 HTML. 결론이 없는 답이면 null
-export function card(raw, { rows = [], move = '', title = true } = {}) {
+// 답 한 장. rows는 read.js의 추출 네 줄(여러 샷의 계획에는 넣지 않는다), move는 다음 샷에 바꿀 것의 HTML. 결론이 없는 답이면 null. cup: 핸드드립이라 샷 대신 잔으로 적는다
+export function card(raw, { rows = [], move = '', title = true, cup = false } = {}) {
   const x = split(raw);
   if (!x.head) return null;
   return sheet({
     head: title ? x.head : '',
     move,
     rows: x.plan.length ? [] : rows,
-    lines: [...x.plan, ['까닭', x.why], ['확인할 것', x.check]],
+    lines: [...x.plan.map(([n, t]) => [cup ? n.replace('샷', '잔') : n, t]), ['까닭', x.why], ['확인할 것', x.check]],
     more: x.more,
   });
 }

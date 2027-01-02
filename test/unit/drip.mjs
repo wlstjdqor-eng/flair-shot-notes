@@ -224,6 +224,32 @@ ok('코치의 네 줄과, 그대로 따라 내린 다음 잔', () => {
   assert.equal(nx.triedCup(db, b, nx.nextCup(db, b)), null);
   assert.equal(nx.triedCup(db, a, { apply: { k: 'water', to: 92 } }), null); // 뒤에 내린 잔이 없다
 });
+ok('코치에게 받은 답이 앱의 제안보다 먼저이고, 함께 바뀐 값까지 되돌아간다', () => {
+  const s = poured('a', 0, 51, SOUR),
+    db = box(s),
+    su = () => db.drip.setup,
+    say = (at, x) => (s.coach = [{ at, text: '[결론] 시다\n[까닭] 덜 녹았어요.', ...x }, ...(s.coach || [])]);
+  db.drip.setup = { ...s.setup };
+  nx.learnDrips(db);
+  assert.equal(su().water, 94);
+  say(1, { change: { field: 'dose', value: 18 } }); // 물도 같은 비율로 따라간다
+  nx.learnDrips(db);
+  assert.deepEqual([su().water, su().dose, su().pour, su().changed.title], [92, 18, 340, '원두의 양 16 → 18g']);
+  say(2, { change: { field: 'wait', value: 50 } });
+  nx.learnDrips(db);
+  assert.deepEqual([su().dose, su().pour, su().way.wait, su().way.id], [16, 300, 50, '']);
+  say(3, {}); // 말뿐인 답은 제안을 바꾸지 않는다
+  assert.ok(!nx.learnDrips(db));
+  say(4, { keep: true });
+  nx.learnDrips(db);
+  assert.deepEqual([su().way, su().water, su().changed], [s.setup.way, 92, undefined]);
+  say(5, { change: { field: 'prep', value: '물줄기를 가늘게' } });
+  nx.learnDrips(db);
+  assert.deepEqual([nx.nextOf(db, s).title, nx.nextOf(db, s).apply, su().changed], ['물줄기를 가늘게', undefined, undefined]);
+  say(6, { change: { field: 'n', value: 3 } });
+  db.drips.unshift({ ...poured('n', -1, 51), setup: { ...s.setup, way: { ...s.setup.way, n: 3 } } });
+  assert.equal(nx.triedCup(db, s, nx.nextOf(db, s)), db.drips[0]);
+});
 ok('맛은 괜찮은데 묽거나 진하기만 하면 물의 양을, 그 밖에는 값을 두고 말로만', () => {
   const plain = { overall: 3, sour: 1, sweet: 1, bitter: 1, dry: 0, body: 0 };
   assert.deepEqual(said(box(poured('a', 0, 50, { ...plain, body: -1 }))), ['pour', 280]);

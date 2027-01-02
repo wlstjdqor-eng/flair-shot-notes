@@ -109,6 +109,19 @@ const day = 864e5,
     drank(d);
     [752, 798, 690, 741].forEach((um, i) => (d.drips[i].um = um));
   },
+  // 핸드드립 한 잔을 코치에게 물었다
+  told = d => {
+    lateCup(d);
+    d.drips[0].coach = [
+      { at: Date.now() - 5e4, q: '왜 온도인가요?', text: '이미 굵게 갈아 봤는데 떫은맛이 남아서예요.' },
+      {
+        at: Date.now() - 1e5,
+        q: '떫었어요',
+        text: '[결론] 늦게 빠져 떫은맛이 남음\n[까닭] 물이 오래 머물러 쓴맛과 떫은맛까지 녹았어요.\n[확인] 50초 안에 빠지고 떫은맛이 줄었는지\n[자세히] 다 부은 뒤 70초가 걸려 평소보다 길었어요.',
+        change: { field: 'water', value: 90 },
+      },
+    ];
+  },
   // 분쇄도 탭에서 여러 번 쟀다
   ground = d => {
     const [x] = d.grinds;
@@ -247,6 +260,11 @@ module.exports = {
   coachdrip: ['#dripcoach', lateCup],
   coachdripgood: ['#dripcoach', grained, '.runs [data-id=d2]'],
   coachdripwait: ['#dripcoach', drank],
+  coachdriptold: ['#dripcoach', told],
+  coachdripkeep: ['#dripcoach', d => (told(d), Object.assign(d.drips[0].coach[0], { change: undefined, keep: true }))],
+  coachdripasked: ['#dripcoach', d => (lateCup(d), (d.settings.cupAsk = { id: 'd1', q: '떫었어요', at: Date.now() }))],
+  driptold: ['#dripshot/d1', told],
+  dripplantold: ['#dripplan', told],
   coachdripnone: ['#dripcoach', d => (d.drips = [])],
   coachnone: ['#coach', none],
   coachkeep: [

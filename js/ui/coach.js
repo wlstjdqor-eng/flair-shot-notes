@@ -22,9 +22,11 @@ import { frame } from './coachlist.js';
 import { offerBean, offerKit } from './beans.js';
 import { canTalk, mic, stopMic } from './mic.js';
 import { quiet, route, goTo, tops, home } from './nav.js';
+import { takeCup } from './dripcoach.js';
 
 S.talkId = db.settings.talk || null;
 S.draft = db.settings.ask || '';
+S.cupDraft = db.settings.cupDraft || '';
 export const QUICK = ASKS.slice(1, 5),
   PLAN = ASKS[5],
   HINT = '예: 끝이 시었어요';
@@ -103,6 +105,36 @@ const PREP = '퍽 준비 바꾸기',
       got: got ? `이대로 내려 ${score(got.taste) || '평가 전'}` : '',
     };
   };
+// 아래는 핸드드립 코치(dripcoach.js)도 같이 쓴다. 두 화면의 칸은 이름이 같고, 보고 있는 화면에만 있다
+export const draft = () => (S.view === 'dripcoach' ? 'cupDraft' : 'draft');
+export const waitBox = at => {
+  const fresh = Date.now() - (at || 0) < 20 * 6e4;
+  return `<div class="wait"><p>${fresh ? '코치 창에서 답하고 있어요' : '답을 아직 가져오지 않았어요'}</p><button class="btn" data-act="ask-again">${fresh ? '코치 창 다시 열기' : '다시 묻기'}</button><button class="link" data-act="drop-ask">그만두기</button></div>`;
+};
+export const liveBox = (html, look) =>
+  `<div class="msg live"><div id="typed">${html}</div>${look ? `<p class="mute" id="look">${esc(look)} 읽고 생각하는 중</p>` : ''}</div>`;
+export const askForm = (quick, told, busy) => {
+  const on = !noAI && embedded();
+  return `<div class="ask"><div class="chips">${quick.map(q => `<button type="button" data-quick="${q}">${q}</button>`).join('')}<button type="button" data-act="plan">앞으로의 계획</button>${told ? '<button type="button" data-act="again-ask">처음부터 다시 분석</button>' : ''}</div>
+      <form id="ask-form"><textarea id="ask" rows="1"${on ? '' : ` maxlength="${WORDS}"`} aria-label="피드백" placeholder="${HINT}">${esc(S[draft()])}</textarea>${canTalk() ? `<button class="btn mic" type="button" data-act="mic" aria-label="음성으로 입력" aria-pressed="${!!mic}"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg></button>` : ''}${busy ? '<button class="btn" type="button" data-act="stop-ask">멈추기</button>' : `<button class="btn main" type="submit">${on ? '보내기' : '분석 받기'}</button>`}</form></div>`;
+};
+export function wireAsk(send) {
+  $('ask').oninput = e => {
+    S[draft()] = e.target.value;
+    keepAsk();
+  };
+  $('ask-form').onsubmit = e => {
+    e.preventDefault();
+    send(S[draft()]);
+  };
+  const m = $('msgs');
+  m.scrollTop = m.scrollHeight;
+  // 답이 화면보다 길면 끝이 아니라 결론부터 보인다
+  const end = m.querySelector('.msg:last-child:not(.me,.live)'),
+    top = end && (end.previousElementSibling && end.previousElementSibling.matches('.me') ? end.previousElementSibling : end);
+  if (top && top.offsetTop < m.scrollTop) m.scrollTop = top.offsetTop;
+}
+export const noClaude = () => (noAI = true);
 export function renderCoach() {
   const s = talkShot(),
     on = !noAI && embedded(),
@@ -111,7 +143,6 @@ export function renderCoach() {
   const last = chat[chat.length - 1],
     asked = !on && last && last.role === 'user' ? last : null,
     waiting = asked && mine.includes(asked),
-    fresh = waiting && Date.now() - (last.at || 0) < 20 * 6e4,
     newest = (mine.findLast(m => m.adviceId) || {}).adviceId,
     live1 = busy && busyOn === (s && s.id);
   const talk = mine
@@ -136,28 +167,15 @@ export function renderCoach() {
     'coach',
     { list: latest(), sel: s, told, say: x => (asked && asked.shotId === x.id ? '답을 기다리는 중' : '코칭 전') },
     `${s ? about(s) : ''}<div class="msgs" id="msgs" aria-live="polite">${talk || (waiting || live1 ? '' : `<div class="hello"><h3>${s ? '이 샷은 어땠나요?' : '아직 내린 샷이 없어요'}</h3></div>`)}
-      ${waiting ? `<div class="wait"><p>${fresh ? '코치 창에서 답하고 있어요' : '답을 아직 가져오지 않았어요'}</p><button class="btn" data-act="ask-again">${fresh ? '코치 창 다시 열기' : '다시 묻기'}</button><button class="link" data-act="drop-ask">그만두기</button></div>` : ''}${live1 ? `<div class="msg live"><div id="typed">${live(typed)}</div>${typed ? '' : `<p class="mute" id="look">${esc(lookText())} 읽고 생각하는 중</p>`}</div>` : ''}${S.chatErr ? `<p class="err" role="alert">${esc(S.chatErr)}</p>` : ''}</div>
-    <div class="ask"><div class="chips">${QUICK.map(q => `<button type="button" data-quick="${q}">${q}</button>`).join('')}<button type="button" data-act="plan">앞으로의 계획</button>${s && (s.coach || []).length ? '<button type="button" data-act="again-ask">처음부터 다시 분석</button>' : ''}</div>
-      <form id="ask-form"><textarea id="ask" rows="1"${on ? '' : ` maxlength="${WORDS}"`} aria-label="피드백" placeholder="${HINT}">${esc(S.draft)}</textarea>${canTalk() ? `<button class="btn mic" type="button" data-act="mic" aria-label="음성으로 입력" aria-pressed="${!!mic}"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg></button>` : ''}${busy ? '<button class="btn" type="button" data-act="stop-ask">멈추기</button>' : `<button class="btn main" type="submit">${on ? '보내기' : '분석 받기'}</button>`}</form></div>`,
+      ${waiting ? waitBox(last.at) : ''}${live1 ? liveBox(live(typed), !typed && lookText()) : ''}${S.chatErr ? `<p class="err" role="alert">${esc(S.chatErr)}</p>` : ''}</div>
+    ${askForm(QUICK, s && (s.coach || []).length, busy)}`,
   );
-  $('ask').oninput = e => {
-    S.draft = e.target.value;
-    keepAsk();
-  };
-  $('ask-form').onsubmit = e => {
-    e.preventDefault();
-    send(S.draft);
-  };
-  const m = $('msgs');
-  m.scrollTop = m.scrollHeight;
-  // 답이 화면보다 길면 끝이 아니라 결론부터 보인다
-  const end = m.querySelector('.msg:last-child:not(.me,.live)'),
-    top = end && (end.previousElementSibling && end.previousElementSibling.matches('.me') ? end.previousElementSibling : end);
-  if (top && top.offsetTop < m.scrollTop) m.scrollTop = top.offsetTop;
+  wireAsk(send);
 }
 // 쓰다 만 말과 이야기하던 샷은 앱을 닫았다 열어도 남는다
-const keepAsk = () => {
+export const keepAsk = () => {
   db.settings.ask = S.draft;
+  db.settings.cupDraft = S.cupDraft;
   db.settings.talk = S.talkId;
   persistSoon();
 };
@@ -214,6 +232,18 @@ export const waitingTab = v => {
   }
   return false;
 };
+// 답을 받은 뒤. 저울이 연결된 원래 탭이 따로 있으면 그쪽으로 돌려보낸다. 두 탭이 저울을 두고 다투지 않게 여기서는 연결하지 않는다(true)
+function landed(one, title, detail = '') {
+  if (!waitingTab()) {
+    setTimeout(() => toast(title ? '코치 제안대로 맞췄어요.' : '답을 코치 화면에 남겼어요.'));
+    return false;
+  }
+  pop(
+    'back',
+    `<h3>${title ? `다음 ${one}에 적용했어요` : '답을 남겼어요'}</h3><p>${title ? `${esc(title)}${detail ? `<br><b>${esc(detail)}</b>` : ''}` : ''}</p><p class="tip">저울이 연결된 원래 탭에도 똑같이 반영됐어요.</p><div class="acts2"><button class="btn main" type="button" data-act="tab-close">이 탭 닫기</button><button class="btn" type="button" data-act="tab-stay">여기서 계속 쓰기</button></div>`,
+  );
+  return true;
+}
 export async function receive() {
   const b = readBean(location.hash);
   if (b !== null) {
@@ -239,6 +269,14 @@ export async function receive() {
     );
     return false;
   }
+  const c = readAnswer(location.hash, 'cup');
+  if (c !== null) {
+    quiet('#dripcoach');
+    S.view = 'dripcoach';
+    const x = c && takeCup(c);
+    if (!c) setTimeout(() => toast('답을 읽지 못했어요. 코치 창에서 다시 눌러 주세요.'));
+    return !!x && landed('잔', x.apply && x.title);
+  }
   const t = readAnswer(location.hash);
   if (t == null) return false;
   quiet('#coach');
@@ -250,25 +288,17 @@ export async function receive() {
   S.view = 'coach';
   takeAnswer(t);
   const a = (db.advice || []).find(x => !had.has(x.id)),
-    other = waitingTab();
-  if (a) {
-    useShot(a.base, a, quiet);
-    if (!other) setTimeout(() => toast('코치 제안대로 맞췄어요.'));
-  } else if (!S.chatErr) setTimeout(() => toast('답을 코치 화면에 남겼어요.'));
-  if (!other) return false;
-  // 저울이 연결된 원래 탭이 따로 있으면 그쪽으로 돌려보낸다. 두 탭이 저울을 두고 다투지 않게 여기서는 연결하지 않는다
-  pop(
-    'back',
-    `<h3>${a ? '다음 샷에 적용했어요' : '답을 남겼어요'}</h3><p>${a ? `${esc(a.title)}<br><b>${esc(a.detail)}</b>` : ''}</p><p class="tip">저울이 연결된 원래 탭에도 똑같이 반영됐어요.</p><div class="acts2"><button class="btn main" type="button" data-act="tab-close">이 탭 닫기</button><button class="btn" type="button" data-act="tab-stay">여기서 계속 쓰기</button></div>`,
-  );
-  return true;
+    told = !S.chatErr;
+  if (a) useShot(a.base, a, quiet);
+  return (!!a || told) && landed('샷', a && a.title, a && a.detail);
 }
 // 답이 다른 탭으로 돌아왔을 때 이 탭의 옛 기록이 덮어쓰지 않게 맞춘다
 export function syncTabs() {
   if (!storeChanged()) return;
   closeCoach(); // 답이 돌아왔으니 다 쓴 코치 창은 닫는다
   if (rec.mode === 'idle') {
-    const was = db.setup.changed && db.setup.changed.adviceId;
+    const was = db.setup.changed && db.setup.changed.adviceId,
+      cup = (db.drip || {}).told;
     load();
     S.rev++;
     flowUse();
@@ -278,6 +308,10 @@ export function syncTabs() {
       tops.plan = 0;
       goTo('#plan');
       toast('코치 제안대로 맞췄어요.');
+    } else if ((db.drip || {}).told !== cup && !S.dripping) {
+      tops.dripplan = 0;
+      goTo('#dripplan');
+      toast('코치 제안대로 맞췄어요.');
     } else route();
   } else {
     const x = peek();
@@ -285,6 +319,11 @@ export function syncTabs() {
       db.chat = x.chat;
       db.advice = x.advice || [];
       noteShots(db);
+      for (const c of x.drips || []) {
+        const mine = by(db.drips || [], c.id);
+        if (mine && c.coach) mine.coach = c.coach;
+      }
+      db.settings.cupAsk = (x.settings || {}).cupAsk;
     }
   }
 }
@@ -299,10 +338,7 @@ const closeCoach = () => {
   }
   coachTab = null;
 };
-function openCoach(text) {
-  const info = talkInfo(),
-    h = encode(info, text);
-  if (!h) return toast('먼저 샷을 한 번 내려 주세요.');
+export function openTab(h) {
   waitingTab(gear.scale.status === 'on' || gear.em.status === 'on');
   closeCoach();
   coachTab = window.open(COACH + h, '_blank');
@@ -314,6 +350,12 @@ function openCoach(text) {
     a.click();
     a.remove();
   }
+}
+function openCoach(text) {
+  const info = talkInfo(),
+    h = encode(info, text);
+  if (!h) return toast('먼저 샷을 한 번 내려 주세요.');
+  openTab(h);
   while (db.chat.length && db.chat[db.chat.length - 1].role === 'user') db.chat.pop(); // 답을 가져오지 않은 앞 질문은 남기지 않는다
   say({ role: 'user', text, shotId: info.focus.id });
   S.draft = '';
