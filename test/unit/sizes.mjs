@@ -1,7 +1,7 @@
 // 그라인더마다 눈금과 입자 크기: 모으기, 어림하기, 핸드드립의 시작값과 다음 잔에 쓰기
 import assert from 'node:assert/strict';
-import { dialFor, dials, goodSize, sizeAt, usual } from '../../js/sizes.js';
-import { firstOf, startOf, swap } from '../../js/drip.js';
+import { beansAt, dialFor, dials, evened, goodSize, sizeAt, usual } from '../../js/sizes.js';
+import { clickTo, firstOf, leanOf, recipeFor, startOf, swap } from '../../js/drip.js';
 import { nextCup } from '../../js/next.js';
 import { keep } from '../../js/grind.js';
 import { ok } from './common.mjs';
@@ -65,6 +65,28 @@ ok('배전도에 따라 다르게 갈리면 그것도 배운다', () => {
   const d = base();
   d.grinds = [0, 1, 2, 3, 4, 5].flatMap(i => [one('a' + i, 'c40', 24, 1040), one('z' + i, 'c40', 24, 960, { beanId: 'z' })]);
   assert.ok(sizeAt(d, 'c40', 24, 1).um > 1020 && sizeAt(d, 'c40', 24, 4).um < 980);
+});
+ok('원두마다 다르게 갈리는 만큼 시작값과 레시피의 눈금을 옮긴다', () => {
+  const d = base(),
+    lot = (beanId, um, n = 6) => Array.from({ length: n }, (_, i) => one(beanId + um + i, 'c40', 26, um, { beanId })),
+    [a, b, z] = d.beans;
+  d.grinds = lot('a', 1080);
+  assert.equal(evened(d, 'c40', 26, 1, 'a'), 26); // 한 원두만 재어서는 다르다고 할 수 없다
+  assert.deepEqual([clickTo(d, 'c40', 26, z), clickTo(d, 'c40', 26, null)], [26, 26]);
+  d.grinds = [...lot('a', 1080), ...lot('b', 1180), ...lot('z', 960)];
+  near(sizeAt(d, 'c40', 26, 1, 'b').um, 1180, 0.02); // 배전도가 같아도 그 원두의 크기를 안다
+  near(sizeAt(d, 'c40', 26, 4, 'z').um, 960, 0.02);
+  const at = x => clickTo(d, 'c40', 26, x);
+  assert.ok(at(b) < at(a) && at(a) < at(z), [at(b), at(a), at(z)].join());
+  assert.ok(at(b) >= 23 && at(z) <= 30);
+  near(sizeAt(d, 'c40', at(b), 1, 'b').um, sizeAt(d, 'c40', at(z), 4, 'z').um, 0.04); // 옮긴 눈금에서는 크기가 비슷하다
+  assert.deepEqual([leanOf(d, { ...startOf(b), grind: 26 }), leanOf(d, { ...startOf(z), grind: 26 })], [1, -1]);
+  assert.equal(firstOf(d, b, {}).su.grind, evened(d, 'c40', startOf(b).grind, 1, 'b'));
+  assert.ok(recipeFor(d, startOf(b), 'devil').grind < recipeFor({ ...d, grinds: [] }, startOf(b), 'devil').grind);
+  assert.deepEqual(beansAt(d, 'c40', 26).map(x => [x.id, x.n]), [['a', 6], ['b', 6], ['z', 6]]); // prettier-ignore
+  // 한 장만 잰 원두는 조금만 믿는다
+  d.grinds = [...lot('a', 1080), ...lot('b', 1180, 1)];
+  assert.ok(sizeAt(d, 'c40', 26, 1, 'b').um < 1160);
 });
 ok('같은 가루를 여러 장 찍은 것은 한 번 갈아 본 것으로 친다', () => {
   const d = base(),

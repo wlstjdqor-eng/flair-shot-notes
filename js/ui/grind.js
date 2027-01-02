@@ -3,7 +3,7 @@ import { db, uid } from '../store.js';
 import { COIN, STEPS, measure } from '../speck.js';
 import { sample } from '../sample.js';
 import { PHOTO, before, keep, measured, shotFor, toss, twin } from '../grind.js';
-import { dials, goodSize, points, sizeAt, usual } from '../sizes.js';
+import { beansAt, dials, goodSize, points, sizeAt, usual } from '../sizes.js';
 import { about, learnDrips } from '../next.js';
 import { LEVELS } from '../fit.js';
 import { beanOpts } from './beaninfo.js';
@@ -109,6 +109,18 @@ const form = x =>
     .join(
       '',
     )}</div><div class="line"><label for="g-dial">${clicky(x.grinderId) ? '클릭' : '분쇄도'}</label><div class="step"><button type="button" data-act="grind-dial" data-d="-1" aria-label="더 곱게">${MINUS}</button><input id="g-dial" type="number" inputmode="decimal" step="any" value="${esc(x.grind)}"><button type="button" data-act="grind-dial" data-d="1" aria-label="더 굵게">${PLUS}</button></div></div><div class="line bean"><label for="g-bean">원두</label><label class="cap"><b>${esc(x.beanId ? dots([beanName(x.beanId), (by(db.beans, x.beanId) || {}).level]) : '원두 미지정')}</b>${CHEV}<select id="g-bean" aria-label="원두">${beanOpts(x.beanId || '')}</select></label></div>`;
+// 같은 눈금으로 갈았을 때 원두마다 나오는 크기. 레시피의 분쇄도가 여기에 맞춰 옮겨진다
+function apart(d) {
+  const l = beansAt(db, d.grinderId, d.grind);
+  return l.length < 2
+    ? ''
+    : `<div class="apart"><h3>${esc(dialName(d))}에서 원두마다</h3><dl class="roasts">${l
+        .map(
+          o =>
+            `<div><dt><span>${esc(beanName(o.id))}</span><small>${esc(dots([LEVELS[o.level], `${o.n}장`, o.same !== d.grind && `보통 크기는 ${dialOf({ ...d, grind: o.same })}`]))}</small></dt><dd>${o.um}μm</dd></div>`,
+        )
+        .join('')}</dl><p class="mute">핸드드립의 시작 분쇄도에 반영돼요.</p></div>`;
+}
 // 그라인더마다 모아 보기. 처음에는 마지막에 잰 그라인더와 눈금을 연다
 const here = () => by(db.grinders, me.by) || grinderOf(measured(db)[0].grinderId);
 const rowsOf = id => dials(db, id);
@@ -121,6 +133,7 @@ function together() {
     l = rowsOf(g.id),
     d = opened(l),
     t = d && twin(db, d),
+    more = d && apart(d),
     old = measured(db).filter(x => x.old && x.grinderId === g.id),
     one = (x, name) =>
       `<li><button type="button" class="one" data-act="grind-see" data-id="${esc(x.id)}"><span>${when(x.at)}${name}<small>${esc(dots([x.beanId && beanName(x.beanId), x.level]))}</small></span><em>${x.um}<small>μm</small></em></button></li>`,
@@ -131,9 +144,11 @@ function together() {
   return `${seg}${
     d
       ? `<div class="size"><small>${esc(dialName(d))}</small><b>${d.um}<small>μm</small></b><p>${d.n > 1 ? `${d.n}장 평균 · 오차 ±${d.pm}μm` : '한 장만 쟀어요. 두세 장이면 더 정확해요.'}</p>${t ? `<p>${esc(alike(t))}</p>` : ''}</div>${
-          d.levels.length > 1
-            ? `<dl class="roasts">${d.levels.map(v => `<div><dt>${v.name}</dt><dd>${v.um}μm<small>${v.n}장</small></dd></div>`).join('')}</dl>`
-            : ''
+          more
+            ? more
+            : d.levels.length > 1
+              ? `<dl class="roasts">${d.levels.map(v => `<div><dt>${v.name}</dt><dd>${v.um}μm<small>${v.n}장</small></dd></div>`).join('')}</dl>`
+              : ''
         }<ul class="sizes">${l
           .map(
             o =>
@@ -146,7 +161,7 @@ function together() {
                   : ''
               }</li>`,
           )
-          .join('')}</ul>`
+          .join('')}</ul>${more ? '' : '<p class="mute">다른 원두도 재면 원두마다 얼마나 다르게 갈리는지 보여 드려요.</p>'}`
       : `<div class="oops"><h3>아직 잰 기록이 없어요</h3><p class="mute">${esc(g.name)}로 간 가루를 찍어 ${clicky(g.id) ? '클릭' : '분쇄도'}마다 모아 보세요.</p></div>`
   }${old.length ? `<ul class="sizes">${old.map(x => one(x, ` · ${esc(dialOf(x))}${tag(x)}`)).join('')}</ul>` : ''}${HOW}`;
 }

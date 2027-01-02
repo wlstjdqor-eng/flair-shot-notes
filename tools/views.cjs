@@ -147,6 +147,30 @@ const day = 864e5,
       um,
     }));
   },
+  // 원두마다 달리 갈렸다
+  sorted = d => {
+    ground(d);
+    const [k, ...l] = d.beans.map(b => b.id),
+      [x] = d.grinds;
+    for (const [j, id] of l.slice(0, 2).entries())
+      for (let i = 0; i < 4; i++)
+        d.grinds.push({
+          ...x,
+          id: 'h' + j + i,
+          shotId: undefined,
+          beanId: id,
+          level: d.beans.find(b => b.id === id).level,
+          at: x.at - (i + 2) * day,
+          um: (j ? 985 : 1205) + i * 6,
+        });
+  },
+  // 가루를 재어 둔 원두로 처음 내린다. on: 재기 전의 분쇄도 그대로
+  leant = on => d => {
+    sorted(d);
+    const id = d.beans[1].id;
+    d.drips = d.drips.filter(s => s.setup.beanId !== id);
+    d.drip = { setup: { ...d.drips[0].setup, beanId: id, grind: on }, plans: {} };
+  },
   priced = d => d.beans.forEach((b, i) => Object.assign(b, { size: 200, price: 18000 + i * 3000 }));
 
 module.exports = {
@@ -235,10 +259,13 @@ module.exports = {
   grind: ['#grind', 2],
   grindnone: ['#grind', d => (d.grinds = [])],
   grindlist: ['#grind', ground],
+  grindbeans: ['#grind', sorted],
   grindone: ['#grind', ground, '[data-act=grind-see] >> nth=0'],
   grindempty: ['#grind', d => (ground(d), (d.grinds = d.grinds.filter(x => x.grinderId === 'c40'))), '[data-act=grind-of][data-id=domus]'],
   dripplansize: ['#dripplan', ground],
   dripshotsize: ['#dripshot/d2', ground],
+  dripfit: ['#dripplan', leant(26), '[data-act=drip-fit]'],
+  dripfitask: ['#dripplan', leant(26)],
   grindpaste: ['#grind', 2, '[data-act=grind-paste]'],
   dripshot: ['#dripshot/d1', drank],
   driptaste: ['#dripshot/d1', d => (drank(d), (d.drips[0].draft = { notes: ['딸기'], lv: { 딸기: 1 }, memo: '메모', overall: 4, sour: 3, dry: 1 }))],

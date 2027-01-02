@@ -19,6 +19,7 @@ import {
   same,
   setupOf,
   firstOf,
+  leanOf,
   recipeFor,
   sizeOf,
   swap,
@@ -290,19 +291,29 @@ function word() {
   const r = recipeOf(kin(su.way)),
     top = r ? '이 레시피로는 처음이에요' : su.ice ? '아이스로는 처음이에요' : '핸드드립으로는 처음이에요';
   const start = startFor(su),
-    { good } = firstOf(db, b, { ...su, way: undefined });
+    { good } = firstOf(db, b, { ...su, way: undefined }),
+    lean = (r || !good) && leanOf(db, start);
+  // 가루를 재고 나서 시작값의 분쇄도만 달라졌다
+  if ((lean || good) && su.grind !== start.grind && same({ ...su, grind: start.grind }, start))
+    return line(
+      lean ? `${lean > 0 ? '굵게' : '곱게'} 갈리는 원두예요` : '비슷한 배전도에서 맛있던 크기가 있어요',
+      `분쇄도를 ${start.grind}${su.grinderId === 'c40' ? '클릭' : ''}에서 시작해 보세요`,
+      link('drip-fit', '적용'),
+    );
   return same(su, start)
     ? line(
         top,
-        r
-          ? b
-            ? `공개된 값을 ${fitName(b)}에 맞췄어요`
-            : '공개된 값 그대로예요'
-          : good
-            ? `비슷한 배전도에서 맛있던 크기로 시작해요`
-            : b
-              ? `${fitName(b)}에 맞춘 시작값`
-              : '흔히 쓰는 시작값',
+        lean
+          ? `${lean > 0 ? '굵게' : '곱게'} 갈리는 원두라 그만큼 ${lean > 0 ? '곱게' : '굵게'} 잡았어요`
+          : r
+            ? b
+              ? `공개된 값을 ${fitName(b)}에 맞췄어요`
+              : '공개된 값 그대로예요'
+            : good
+              ? `비슷한 배전도에서 맛있던 크기로 시작해요`
+              : b
+                ? `${fitName(b)}에 맞춘 시작값`
+                : '흔히 쓰는 시작값',
       )
     : line(top, '시작값과 다르게 맞췄어요', link('drip-fit', '시작값대로'));
 }

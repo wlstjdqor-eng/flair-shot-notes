@@ -51,7 +51,7 @@ function coarser(db, s) {
   if (!um) return { gap: 0 };
   const fit = umOf(db, best),
     level = LEVELS.indexOf((by(db.beans, u.beanId) || {}).level);
-  return { gap: Math.abs(um / fit - 1) >= 0.05 ? um - fit : 0, to: dialFor(db, u.grinderId, fit, level < 0 ? null : level) };
+  return { gap: Math.abs(um / fit - 1) >= 0.05 ? um - fit : 0, to: dialFor(db, u.grinderId, fit, level < 0 ? null : level, u.beanId) };
 }
 
 // 다음 잔. apply: { k, to } 바꿀 값 하나, wait: 맛을 아직 적지 않음, good: 바꿀 것이 없음

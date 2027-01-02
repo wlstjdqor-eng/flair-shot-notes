@@ -1,7 +1,7 @@
 // 핸드드립의 시작값과 붓는 순서. 화면을 모르는 순수한 계산.
 // 원두와 물의 양은 평소 내리던 대로(핫 16g에 300g, 아이스 18g에 200g이고 얼음은 따로), 분쇄도는 평소 드립에 쓰던 범위(코만단테 24~30, 도무스 22~24)다. 물 온도와 아이스에서 더 곱게 가는 만큼은 어림값이다
 import { LEVELS, levelOf, processOf } from './fit.js';
-import { dialFor, dials, goodSize, points, sizeAt, sized } from './sizes.js';
+import { dialFor, dials, evened, goodSize, points, sizeAt, sized } from './sizes.js';
 import { WAYS, pourOf, recipeOf, rootOf, sum, tuned } from './recipes.js';
 
 // 붓는 법은 recipes.js에 있다. soak: 뜸에 붓는 물이 원두의 몇 배인지, wait: 뜸 들이는 시간, n: 뜸 뒤에 나눠 붓는 수, gap: 붓기 시작하는 사이, end: 다 내려오는 때(초)
@@ -42,7 +42,7 @@ export function startOf(b, { grinderId = 'c40', ice = false, dose = (ice ? ICE :
     way: { ...way },
   };
 }
-// 처음 내리는 원두의 값에, 지금까지 재어 온 가루 크기를 더한다. 배전도가 비슷한 원두로 맛있던 잔이 있으면 그 크기가 나오는 눈금에서 시작한다. good: 무엇에 맞췄는지
+// 처음 내리는 원두의 값에, 지금까지 재어 온 가루 크기를 더한다. 배전도가 비슷한 원두로 맛있던 잔이 있으면 그 크기가 나오는 눈금에서, 없으면 여느 원두와 같은 크기가 나오는 눈금에서 시작한다. good: 무엇에 맞췄는지
 const levelIn = b => {
   const i = LEVELS.indexOf((b || {}).level);
   return i < 0 ? null : i;
@@ -50,11 +50,19 @@ const levelIn = b => {
 export function firstOf(db, b, o) {
   const su = startOf(b, o),
     good = goodSize(db, levelIn(b), su.ice),
-    grind = good && dialFor(db, su.grinderId, good.um, levelIn(b));
-  return grind == null ? { su, good: null } : { su: { ...su, grind }, good };
+    grind = good && dialFor(db, su.grinderId, good.um, levelIn(b), su.beanId);
+  return grind == null
+    ? { su: { ...su, grind: evened(db, su.grinderId, su.grind, levelIn(b), su.beanId) }, good: null }
+    : { su: { ...su, grind }, good };
 }
 // 이 값으로 갈면 나올 크기. 잰 기록이 모자라면 null
-export const sizeOf = (db, su) => sizeAt(db, su.grinderId, su.grind, levelIn(by(db.beans, su.beanId)));
+export const sizeOf = (db, su) => sizeAt(db, su.grinderId, su.grind, levelIn(by(db.beans, su.beanId)), su.beanId);
+// 이 원두가 여느 원두보다 굵게 갈리면 1, 곱게 갈리면 -1, 눈금을 옮길 만큼 다르지 않으면 0
+export function leanOf(db, su) {
+  const to = evened(db, su.grinderId, su.grind, levelIn(by(db.beans, su.beanId)), su.beanId),
+    up = (by(db.grinders || [], su.grinderId) || {}).finer === 'up';
+  return Math.sign(su.grind - to) * (up ? -1 : 1);
+}
 // 그라인더를 바꿀 때의 눈금. 이 원두를 그 그라인더로 내린 적이 있으면 그 눈금, 없으면 지금과 같은 크기가 나오는 눈금
 export function swap(db, su, grinderId) {
   const b = by(db.beans, su.beanId),
@@ -63,7 +71,7 @@ export function swap(db, su, grinderId) {
   return {
     ...su,
     grinderId,
-    grind: s ? s.setup.grind : ((now && dialFor(db, grinderId, now.um, levelIn(b))) ?? firstOf(db, b, { ...su, grinderId }).su.grind),
+    grind: s ? s.setup.grind : ((now && dialFor(db, grinderId, now.um, levelIn(b), su.beanId)) ?? firstOf(db, b, { ...su, grinderId }).su.grind),
   };
 }
 export const fitName = b => [LEVELS[levelOf(b)], processOf(b)].filter(Boolean).join(' · ');
@@ -85,14 +93,16 @@ export function recipeFor(db, su, id, clean = false) {
     dose: su.ice && !r.ice ? start.dose : r.dose,
     pour: su.ice && !r.ice ? start.pour : r.pour,
     water,
-    grind: clickTo(db, su.grinderId, clicks - (su.ice && !r.ice ? FINER.c40 : 0), levelIn(b)),
+    grind: clickTo(db, su.grinderId, clicks - (su.ice && !r.ice ? FINER.c40 : 0), b),
   };
 }
-// 코만단테의 클릭을 그 그라인더의 눈금으로. 잰 기록이 있으면 같은 크기가 나오는 눈금, 없으면 평소 쓰던 범위끼리 견준다(24~30클릭이 도무스 22~24)
-export function clickTo(db, grinderId, clicks, level) {
-  if (grinderId !== 'domus') return clicks;
-  const um = sizeAt(db, 'c40', clicks, level);
-  return (um && dialFor(db, grinderId, um.um, level)) ?? Math.round((22 + (clicks - 24) / 3) * 2) / 2;
+// 레시피에 적힌 코만단테의 클릭을 이 원두와 그라인더의 눈금으로. 원두가 달리 갈리면 그만큼 옮긴다. 잰 기록이 있으면 같은 크기가 나오는 눈금, 없으면 평소 쓰던 범위끼리 견준다(24~30클릭이 도무스 22~24)
+export function clickTo(db, grinderId, clicks, b) {
+  const level = levelIn(b),
+    id = (b && b.id) || '';
+  if (grinderId !== 'domus') return evened(db, grinderId, clicks, level, id);
+  const um = sizeAt(db, 'c40', clicks, 1);
+  return (um && dialFor(db, grinderId, um.um, level, id)) ?? evened(db, grinderId, Math.round((22 + (clicks - 24) / 3) * 2) / 2, level, id);
 }
 const five = x => Math.round(x / 5) * 5;
 // 다 내린 뒤 컵에 더할 뜨거운 물 g. 없으면 0
