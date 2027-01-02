@@ -218,9 +218,15 @@ export const acts = {
     $('dlg').close();
     goTo('#coach');
   },
-  'tab-close': () => {
+  // 사파리가 늦게 닫거나 한 번에 안 닫을 수 있어 몇 번 더 닫아 본다. 끝내 막으면 알리고, 까닭을 좁힐 수 있게 이 탭에 쌓인 기록의 수를 함께 적는다
+  'tab-close': el => {
+    el.disabled = true;
     window.close();
-    setTimeout(() => toast('이 탭은 직접 닫아 주세요. 원래 탭에 이미 반영돼 있어요.'), 300);
+    for (const ms of [150, 500, 1000]) setTimeout(() => window.close(), ms);
+    setTimeout(() => {
+      el.disabled = false;
+      toast(`Safari가 이 탭을 닫지 못하게 막았어요. (기록 ${history.length})`);
+    }, 1800);
   },
   'tab-stay': () => {
     waitingTab(false);

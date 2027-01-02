@@ -289,6 +289,17 @@ module.exports = async () => {
     location.hash = '#plan';
   });
   await p.waitForSelector('.changed');
+  // 한 번에 안 닫히면 더 닫아 보고, 끝내 막힐 때만 알린다
+  await q.evaluate(() => {
+    window.shuts = 0;
+    window.close = () => window.shuts++;
+    document.getElementById('toast').hidden = true;
+  });
+  await q.click('[data-act=tab-close]');
+  await q.waitForTimeout(700);
+  if (!(await q.locator('#toast').isHidden())) errs.push('닫아 보는 중에 못 닫는다고 알림');
+  await q.waitForFunction(() => /닫지 못하게/.test(document.getElementById('toast').textContent));
+  if ((await q.evaluate(() => window.shuts)) !== 4) errs.push('다시 닫아 보지 않음');
   await q.click('[data-act=tab-stay]');
   if (await q.evaluate(() => document.getElementById('dlg').open)) errs.push('창이 안 닫힘');
   await q.close();
