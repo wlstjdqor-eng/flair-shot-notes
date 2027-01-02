@@ -5,6 +5,7 @@ import { mount, at } from '../chart.js';
 import { guideP, measure, analyze, diff } from '../coach.js';
 import { SPURT } from '../taste.js';
 import { readShot } from '../read.js';
+import { brief, rest } from '../answer.js';
 import { S } from './state.js';
 import { esc, persist, $, by, latest, basketOf, n1, sees, dots, opts, grinderOf, beanName, when, r2, refShot, historyOf } from './base.js';
 import { myBaskets, guided } from './session.js';
@@ -88,7 +89,7 @@ export function renderShot() {
     ${memoBox(T)}`
         : tasteCard(s, old) + flowCard(s)
     }
-    ${(s.coach || []).map(n => `<section class="said"><h4>코치</h4>${n.title ? `<b>${esc(advised(n))}</b>` : ''}<p>${esc(n.text)}</p></section>`).join('')}
+    ${(s.coach || []).map(n => `<section class="said"><h4>코치</h4>${n.title ? `<b>${esc(advised(n))}</b>` : ''}<p>${esc(brief(n.text))}</p>${rest(n.text) ? `<details><summary>자세히 읽기</summary><p>${esc(rest(n.text))}</p></details>` : ''}</section>`).join('')}
     <div class="ask-now" id="t-bar"></div>
   </div>`;
   if (S.detail) S.detail.ro.disconnect();

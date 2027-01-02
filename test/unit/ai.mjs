@@ -56,4 +56,17 @@ ok('Claude의 답 읽기', () => {
   for (const x of ['그냥 답', 'a\n[적용] 없음', 'a\n[적용] 물 온도=200', 'a\n[적용] 분쇄도=4.6에서 4.4', 'a\n[적용] 비밀=1'])
     assert.equal(g(x).change, null, x);
   assert.throws(() => g('  '));
+  assert.equal(g('a\n[적용] 그대로').keep, true);
+  for (const x of ['[결', '[결론] 좋은 샷\n[까', '[결론] 좋은 샷\n[적용] 분쇄']) assert.ok(!/\n|\[[까적]|^\[결$/.test(ai.readable(x)), x);
+});
+ok('이어서 물을 때 앞서 드린 제안을 함께 보낸다', () => {
+  const t = ai.turns(
+    [
+      { role: 'user', text: 'a' },
+      { role: 'assistant', text: 'b', change: { field: 'grind', value: 4.6 } },
+      { role: 'user', text: 'c' },
+    ],
+    'D',
+  );
+  assert.equal(t[1].content, 'b\n[적용] 분쇄도=4.6');
 });

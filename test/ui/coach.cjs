@@ -180,11 +180,11 @@ module.exports = async () => {
   });
   const link = await pops(() => p.click('[data-act=talk]')),
     T =
-      '30초에 42g이라 흐름은 좋았어요. 다만 살짝 시었으니 조금만 더 곱게 갈아서 단맛을 끌어내 볼게요. 나머지는 그대로 두면 무엇이 바뀌었는지 알기 쉬워요.\n\n[적용] 분쇄도=4.6';
+      '[결론] 흐름은 좋고 신맛만 조금 남음\n[까닭] 조금 일찍 지나가 단맛이 덜 녹았을 수 있어요.\n[확인] 30초 안팎으로 늘고 신맛이 줄었는지\n[자세히] 30초에 42g이라 흐름은 좋았어요. 나머지는 그대로 두면 무엇이 바뀌었는지 알기 쉬워요.\n[적용] 분쇄도=4.6';
   await p.evaluate(() => {
     localStorage.setItem('flair-coach-open', Date.now());
   });
-  const mock = `window.claude = { use: async () => async (m, o) => { (window.__m = window.__m || []).push(m); if (window.__fail) { window.__fail = false; throw { code: 'rate_limited' }; } const T = ${JSON.stringify(T)}; o.onText({ text: 'Thinking...', delta: '' }); await new Promise(r => setTimeout(r, window.__slow || 700)); for (let i = 4; i <= T.length; i += 4) { o.onText({ text: T.slice(0, i) }); await new Promise(r => setTimeout(r, 20)); } return { text: T, truncated: false }; } }`;
+  const mock = `window.claude = { use: async () => async (m, o) => { (window.__m = window.__m || []).push(m); if (window.__fail) { window.__fail = false; throw { code: 'rate_limited' }; } const T = m.length > 2 ? '물이 덜 머물러서 그래요.\\n[적용] 분쇄도=4.6' : ${JSON.stringify(T)}; o.onText({ text: 'Thinking...', delta: '' }); await new Promise(r => setTimeout(r, window.__slow || 700)); for (let i = 4; i <= T.length; i += 4) { o.onText({ text: T.slice(0, i) }); await new Promise(r => setTimeout(r, 20)); } return { text: T, truncated: false }; } }`;
   const w = await b.newPage({ viewport: { width: 1194, height: 760 } });
   w.on('pageerror', e => errs.push(e.stack));
   await w.addInitScript(mock);
@@ -199,10 +199,12 @@ module.exports = async () => {
   await w.waitForSelector('.scan.read');
   await w.waitForTimeout(400);
   await w.screenshot({ path: `${out}/r3-typing.png` });
-  await w.waitForSelector('.plan');
+  await w.waitForSelector('.plan a');
   await w.waitForTimeout(900);
   await w.screenshot({ path: `${out}/r4-done.png` });
-  if (!(await w.textContent('.plan')).includes('4.8 → 4.6')) errs.push('제안 이상');
+  if (!(await w.textContent('.ans .plan')).includes('4.8 → 4.6')) errs.push('제안 이상');
+  if ((await w.locator('.ans .ran > div').count()) !== 4) errs.push('코치 창에 추출 표가 없음');
+  if (/\[/.test(await w.textContent('#relay-msgs'))) errs.push('줄 머리가 보임');
   const m0 = await w.evaluate(() => window.__m[0][0].content);
   if (!m0.includes('신맛 2/3(조금 강함)') || !m0.includes('이전 샷(최신순)') || !m0.includes('다음 샷에서 바꿀 한 가지'))
     errs.push('코치 창에 기록이 안 넘어감');
@@ -214,21 +216,36 @@ module.exports = async () => {
   await w.click('#relay form button');
   await w.waitForSelector('#relay .err');
   await w.click('#relay .err-box .btn');
-  await w.waitForSelector('.plan');
+  await w.waitForSelector('#relay-msgs > .plan a');
+  if ((await w.locator('.plan .btn').count()) !== 1) errs.push('적용 단추가 여럿');
   if ((await w.evaluate(() => window.__m[2].length)) !== 3) errs.push('이어서 묻기 이상');
   await w.waitForTimeout(300);
   await w.screenshot({ path: `${out}/r5-more.png` });
   const href = await w.getAttribute('.plan a', 'href');
   if (!href.startsWith('https://wlstjdqor-eng.github.io/flair-shot-notes/#set-')) errs.push('돌아오는 주소 이상');
+  // 까닭을 더 물은 뒤에 적용해도 짧은 답이 아니라 카드가 앱에 남는다
+  const { readAnswer } = await load('js/relay.js');
+  if (readAnswer(tail(href)) !== T) errs.push('카드가 앱으로 안 넘어감: ' + readAnswer(tail(href)));
   // 좁고 어두운 화면, 샷 없이 열었을 때
   const n = await b.newPage({ viewport: { width: 390, height: 780 }, colorScheme: 'dark' });
   n.on('pageerror', e => errs.push(e.stack));
   await n.addInitScript(mock);
   await n.goto(url + tail(link));
-  await n.waitForSelector('.plan');
+  await n.waitForSelector('.plan a');
   await n.waitForTimeout(700);
   await n.screenshot({ path: `${out}/r6-phone.png` });
   if (await n.evaluate(() => document.documentElement.scrollWidth > innerWidth)) errs.push('코치 창 가로 넘침');
+  // 낮은 창에서도 답은 결론부터 보인다
+  await n.setViewportSize({ width: 1194, height: 480 });
+  await n.reload();
+  await n.waitForSelector('.plan a');
+  await n.waitForTimeout(900);
+  if (
+    !(await n.evaluate(
+      () => document.querySelector('.ans h3').getBoundingClientRect().top >= document.getElementById('relay-msgs').getBoundingClientRect().top,
+    ))
+  )
+    errs.push('낮은 창에서 결론이 가려짐');
   await n.goto('about:blank');
   await n.goto(url);
   await n.waitForSelector('#relay.wait');
@@ -237,13 +254,30 @@ module.exports = async () => {
   await n.waitForSelector('#view-brew:not([hidden])');
   if (await n.locator('#relay').count()) errs.push('둘러보기 이상');
   // 저울이 연결된 탭이 따로 있으면 그쪽으로 돌려보낸다
-  q = await bring('조금 더 곱게.\n\n[적용] 분쇄도=4.6');
+  q = await bring(T);
   await q.waitForSelector('[data-act=tab-close]');
   await q.screenshot({ path: `${out}/r8-back.png` });
   if ((await q.inputValue('#s-grind')) !== '4.6') errs.push('새 탭 적용 안 됨');
   await p.waitForSelector('.changed');
   await val('#s-grind', '4.6', '원래 탭 적용');
   console.log('한 번에 적용:', await p.textContent('.changed'));
+  // 돌아온 답은 코치 탭에서도 카드다. 접어 둔 설명이 펼쳐지고, 떠났다 와도 그대로다
+  for (const go of ['#coach', '#log', '#coach']) {
+    await p.evaluate(h => {
+      location.hash = h;
+    }, go);
+    await p.waitForTimeout(150);
+  }
+  const last = p.locator('.msgs .ans').last();
+  if (!(await last.textContent()).includes('분쇄도 4.8 → 4.6') || (await last.locator('.ran > div').count()) !== 4) errs.push('코치 탭 카드 이상');
+  if (!(await last.locator('h3').isVisible())) errs.push('결론이 안 보임');
+  await last.locator('summary').click();
+  if (!(await last.locator('details p').isVisible())) errs.push('자세히가 안 펼쳐짐');
+  await p.screenshot({ path: `${out}/r9-card.png` });
+  await p.evaluate(() => {
+    location.hash = '#plan';
+  });
+  await p.waitForSelector('.changed');
   await q.click('[data-act=tab-stay]');
   if (await q.evaluate(() => document.getElementById('dlg').open)) errs.push('창이 안 닫힘');
   await q.close();

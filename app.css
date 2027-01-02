@@ -654,7 +654,7 @@ th{font-weight:400;color:var(--mute);border-top:0;padding-top:0}
 .msgs{overflow-y:auto;display:flex;flex-direction:column;gap:22px;padding:8px 0 20px}
 .msg{max-width:620px;white-space:pre-line;font-size:var(--fs-m);line-height:1.65}
 .msg.live #look::after{content:"";display:inline-block;width:1.4em;text-align:left;animation:dots 1.4s steps(1) infinite}
-.msg.live #typed:not(:empty)::after{content:"";display:inline-block;width:2px;height:1.05em;margin-left:3px;vertical-align:-.15em;background:var(--red);animation:blink 1s steps(1) infinite}
+.msg.live #typed:not(:empty,:has(.ans))::after{content:"";display:inline-block;width:2px;height:1.05em;margin-left:3px;vertical-align:-.15em;background:var(--red);animation:blink 1s steps(1) infinite}
 @keyframes dots{0%{content:""}25%{content:"."}50%{content:".."}75%{content:"..."}}
 @keyframes blink{50%{opacity:0}}
 
@@ -667,6 +667,22 @@ th{font-weight:400;color:var(--mute);border-top:0;padding-top:0}
 .sug b{font-weight:500}
 .sug .btn{flex:none}
 .sug .link{font-size:var(--fs-s);margin-block:-4px -10px}
+.sug b.big{display:block;font-size:var(--fs-2xl);font-weight:300;letter-spacing:-.03em;line-height:1.3;font-variant-numeric:tabular-nums}
+.sug b.text{font-size:var(--fs-l);font-weight:500;letter-spacing:-.02em}
+.ans{white-space:normal;line-height:1.5;font-size:var(--fs-m);display:grid;gap:10px}
+.about+.msg{margin-top:-12px}
+.ans h3{font-size:var(--fs-xl);font-weight:500;line-height:1.35;letter-spacing:-.025em}
+.ans .sug{margin-top:0;padding-block:12px}
+.ans dl,.ans dd{margin:0}
+.ans dl div{display:grid;gap:12px}
+.ans .ran{font-size:var(--fs-s);color:var(--mute);font-variant-numeric:tabular-nums;border-bottom:1px solid var(--line)}
+.ans .ran div{grid-template-columns:76px 120px minmax(0,1fr);padding:4px 0;border-top:1px solid var(--line)}
+.ans .ran .off{color:var(--ink);font-weight:550}
+.ans .whys{display:grid;gap:4px}
+.ans .whys div{grid-template-columns:76px minmax(0,1fr);align-items:baseline}
+.ans .whys dt{font-size:var(--fs-s);color:var(--mute)}
+:is(.ans,.said) summary{justify-content:flex-start;min-height:44px;font-size:var(--fs-s);color:var(--mute)}
+.ans details p{padding-bottom:6px;line-height:1.65;white-space:pre-line}
 .about{display:flex;align-items:center;gap:16px;color:inherit;text-decoration:none;border-top:1px solid var(--line);padding-top:20px;margin-top:10px;font-variant-numeric:tabular-nums}
 .about:first-child{border-top:0;padding-top:0;margin-top:0}
 .about svg{width:96px;height:38px;flex:none}
@@ -1061,7 +1077,7 @@ body.relay{display:block}
 @keyframes ink{from{opacity:0}}
 .plan{display:flex;align-items:center;justify-content:space-between;gap:20px;background:var(--pane);padding:20px 22px 20px 26px;animation:rise .5s ease-out;max-width:720px}
 .plan span{display:block;font-size:var(--fs-s);color:var(--mute)}
-.plan b{display:block;font-size:var(--fs-3xl);font-weight:300;letter-spacing:-.04em;line-height:1.2;font-variant-numeric:tabular-nums}
+.plan b{display:block;font-size:var(--fs-2xl);font-weight:300;letter-spacing:-.03em;line-height:1.3;font-variant-numeric:tabular-nums}
 .plan b.text{font-size:var(--fs-l);font-weight:500;letter-spacing:-.02em}
 .plan s{color:var(--mute);text-decoration:none}
 .plan .btn{min-height:56px;font-size:var(--fs-l);padding:0 28px;flex:none}

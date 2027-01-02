@@ -1,8 +1,10 @@
 // 앱(블루투스가 되는 브라우저)과 claude.ai 안의 코치 창을 주소로 잇는다.
 // 앱 → 코치 창: #a-…  샷 기록과 질문(code.js)   /   코치 창 → 앱: #set-…  답
-import { ask, FIELDS } from './ai.js';
+import { ask, FIELDS, tagLine } from './ai.js';
 import { decode, tell } from './code.js';
 import { tasteLine } from './taste.js';
+import { card, split } from './answer.js';
+import { flowSent } from './read.js';
 export const APP = 'https://wlstjdqor-eng.github.io/flair-shot-notes/';
 export const COACH = 'https://claude.ai/artifact/6ni8ntqL3vyDd4qnYuHxpr';
 
@@ -30,7 +32,6 @@ const el = (tag, cls, text) => {
   if (text != null) e.textContent = text;
   return e;
 };
-const tagLine = c => (c ? `[적용] ${c.field === 'prep' ? '퍽 준비' : FIELDS[c.field][0]}=${c.value}` : '[적용] 없음');
 const NOW = {
   grind: 'grind',
   dose: 'dose',
@@ -174,7 +175,9 @@ export function start(d) {
     ta = el('textarea'),
     go = el('button', 'btn', '더 물어보기'),
     talk = [],
-    data = tell(d);
+    data = tell(d),
+    rows = flowSent(d);
+  let given = null; // 마지막으로 카드로 드린 답. 이어서 물은 뒤에도 이것을 앱으로 보낸다
   r.classList.remove('wait');
   msgs.id = 'relay-msgs';
   ta.id = 'relay-ask';
@@ -190,21 +193,28 @@ export function start(d) {
   async function turn(text, first) {
     const c = (ctl = new AbortController());
     go.disabled = true;
-    msgs.querySelectorAll('.plan,.err-box').forEach(x => x.remove());
+    msgs.querySelectorAll('.err-box').forEach(x => x.remove());
     talk.push({ role: 'user', text });
     const mine = el('div', 'msg me');
     mine.append(el('p', '', text));
     if (!first || !d.main) msgs.append(mine);
-    let map = msgs.querySelector('.scan');
+    let top = null,
+      map = msgs.querySelector('.scan');
     if (first) {
       if (map) map.remove();
       map = scan(d);
       msgs.append(map);
     }
     const live = el('div', 'msg'),
-      typed = el('p'),
+      typed = el('div'),
       wait = el('p', 'think', 'Claude가 생각하는 중'),
-      put = writer(typed);
+      write = writer(typed),
+      slot = '<div class="plan wait"><div><span>다음 샷</span><b>–</b></div></div>',
+      put = t => {
+        const h = card(t, { rows, move: slot });
+        if (h) typed.innerHTML = h;
+        else write(split(t).text);
+      };
     typed.id = 'typed';
     wait.id = 'look';
     live.setAttribute('aria-live', 'polite');
@@ -229,32 +239,47 @@ export function start(d) {
       begun();
       put(a.text);
       typed.removeAttribute('id');
-      talk.push({ role: 'assistant', text: a.text });
-      const f = a.change && a.change.field !== 'prep' && FIELDS[a.change.field],
-        from = f ? d[NOW[a.change.field]] : null,
-        same = f && from === a.change.value,
-        u = f ? f[1] : '';
-      const card = el('div', 'plan'),
+      talk.push({ role: 'assistant', text: a.text, change: a.change, keep: a.keep });
+      // 까닭을 더 물은 답이면 앞서 드린 카드의 제안이 그대로 살아 있다
+      const full = !!split(a.text).head,
+        same0 = given && !full && (!a.change || JSON.stringify(a.change) === JSON.stringify(given.change)),
+        g = same0 ? given : a;
+      if (full) given = a;
+      const c1 = g.change,
+        f = c1 && c1.field !== 'prep' && FIELDS[c1.field],
+        from = f ? d[NOW[c1.field]] : null,
+        keep = g.keep || (f && from === c1.value),
+        move = c1 && !keep,
+        box = el('div', 'plan'),
         say = el('div'),
-        big = el('b'),
-        link = el('a', 'btn main', a.change && !same ? '다음 샷에 적용' : '앱에 남기기');
-      if (same) big.textContent = '그대로 한 번 더';
-      else if (!a.change) {
-        big.className = 'text';
-        big.textContent = '이번에는 바꿀 값이 없어요';
-      } else if (f) {
-        if (from != null) big.append(el('s', '', from + u), ' → ');
-        big.append(a.change.value + u);
-      } else {
-        big.className = 'text';
-        big.textContent = a.change.value;
-      }
-      say.append(el('span', '', a.change && !same ? `다음 샷 · ${f ? f[0] : '퍽 준비'}` : '다음 샷'), big);
-      link.href = APP + answerHash(`${a.text}\n${tagLine(a.change)}`);
+        big = el('b', move && f ? '' : 'text'),
+        link = el('a', 'btn main', move ? '다음 샷에 적용' : '앱에 남기기');
+      if (move && f) {
+        big.append(f[0] + ' ');
+        if (from != null) big.append(el('s', '', from + f[1]), ' → ');
+        big.append(c1.value + f[1]);
+      } else big.textContent = move ? c1.value : keep ? '그대로 한 번 더' : '이번에는 바꿀 값이 없어요';
+      say.append(el('span', '', move ? `다음 샷에 바꿀 한 가지${f ? '' : ' · 퍽 준비'}` : '다음 샷'), big);
+      if (keep)
+        say.append(
+          el(
+            'span',
+            '',
+            [`분쇄도 ${d.grind}`, d.dose && d.out && `${d.dose}g → ${Math.round(d.out)}g`, d.time && `${Math.round(d.time)}초`]
+              .filter(Boolean)
+              .join(' · '),
+          ),
+        );
+      link.href = APP + answerHash(`${g.text}\n${tagLine(g.change, g.keep)}`);
       link.target = '_blank';
       link.rel = 'noopener';
-      card.append(say, link);
-      msgs.append(card);
+      box.append(say, link);
+      // 단추는 늘 가장 새 답에 하나만 둔다
+      msgs.querySelectorAll('.plan .btn').forEach(x => x.remove());
+      const hole = typed.querySelector('.plan.wait');
+      if (hole) hole.replaceWith(box);
+      else msgs.append(box);
+      top = full && live;
     } catch (e) {
       if (c !== ctl) return;
       talk.pop();
@@ -279,6 +304,7 @@ export function start(d) {
     }
     go.disabled = false;
     down();
+    if (top && top.offsetTop - 8 < msgs.scrollTop) msgs.scrollTop = top.offsetTop - 8; // 창이 낮아도 결론부터 보인다
   }
   form.onsubmit = e => {
     e.preventDefault();

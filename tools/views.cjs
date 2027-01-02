@@ -14,6 +14,8 @@ const OLD =
 const day = 864e5,
   taste = o => d => Object.assign(d.shots[0], o),
   asked = ago => d => d.chat.push({ role: 'user', text: '이 샷에서 바꿀 한 가지를 알려 주세요.', shotId: d.shots[0].id, at: Date.now() - ago }),
+  said = (text, o) => d =>
+    d.chat.push({ role: 'user', text: '맛있었어요', shotId: d.shots[0].id }, { role: 'assistant', text, shotId: d.shots[0].id, ...o }),
   none = d => Object.assign(d, { beans: [], shots: [], chat: [], plans: {}, setup: { ...d.setup, beanId: '' } }),
   coming = d => {
     d.beans = d.beans.slice(0, 3);
@@ -232,7 +234,7 @@ module.exports = {
   shotrate: ['#shot/s1', taste({ taste: { notes: [], memo: '' } })],
   shotasked: ['#shot/s1', asked(1000)],
   shotdeep: ['#shot/s3', '#deep>summary'],
-  shotcoach: ['#shot/s3'],
+  shotcoach: ['#shot/s3', '.said summary'],
   shotmenu: ['#shot/s3', '[data-act=fix-shot]'],
   rate: ['#shot/s2', RATE],
   ratemore: ['#shot/s2', RATE, '[data-act=more-feel]'],
@@ -241,6 +243,20 @@ module.exports = {
   coachasked: ['#coach', asked(1000)],
   coachlate: ['#coach', asked(36e5)],
   coachnone: ['#coach', none],
+  coachkeep: [
+    '#coach',
+    said(
+      '[결론] 딸기 향이 터진 좋은 샷\n[까닭] 물이 고르게 지나가 단맛까지 잘 녹았어요.\n[확인] 같은 맛이 한 번 더 나오는지\n[자세히] 흐름이 끝까지 고르고 시간도 목표와 맞아요.',
+      { keep: true },
+    ),
+    '.ans summary >> nth=-1',
+  ],
+  coachplan: [
+    '#coach',
+    said(
+      '[결론] 신맛부터 잡고 향을 올릴 차례\n[계획] 1샷: 물 온도만 96℃로\n[계획] 2샷: 추출량만 4g 늘리기\n[계획] 3샷: 끝 압력을 서서히 풀기\n[까닭] 분쇄도는 이미 맞아서 온도부터 보는 편이 빨라요.\n[자세히] 한 번에 하나씩 바꿔야 무엇이 맛을 바꿨는지 알 수 있어요.',
+    ),
+  ],
   gear: ['#gear'],
   gearpf: ['#gear', '[data-row=pf]>summary'],
   geartools: ['#gear', '[data-row=tools]>summary'],

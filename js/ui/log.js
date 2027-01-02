@@ -4,6 +4,7 @@ import { db } from '../store.js';
 import { spark } from '../chart.js';
 import { balWord, SPURT, bucket, TONES, tones, told, feelOf, profile, bodyWord, noteWords, sameTaste } from '../taste.js';
 import { lose } from '../fresh.js';
+import { split } from '../answer.js';
 import { S } from './state.js';
 import { esc, persist, toast, $, by, once, dayName, clock, latest, basketOf, n1, opts, grinderOf, beanName, refShot } from './base.js';
 import { rec } from './session.js';
@@ -71,7 +72,7 @@ export const advised = n => (n.title ? `${n.title.replace(/ 바꾸기$/, '')} ${
 export const feedback = s =>
   once('fb ' + s.id, () => {
     const [n] = s.coach || [];
-    if (n) return ['코치', advised(n), n.text];
+    if (n) return ['코치', advised(n), split(n.text).head || split(n.text).text];
     const x = rated(s) && how.lesson(db, s);
     return x && !x.wait && !x.good ? ['제안', x.title, x.detail] : null;
   });
