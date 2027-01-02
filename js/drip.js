@@ -17,7 +17,7 @@ const r1 = x => Math.round(x * 10) / 10,
 export const ratiosOf = su => (su.ice ? [9, 10, 11, 12, 13] : [14, 15, 16, 17, 18, 19, 20]);
 export const wayOf = (id, ice) => {
   const w = by(WAYS, id) || WAYS[0];
-  return { ...w, end: w.end - (ice ? 15 : 0) };
+  return { ...w, end: w.end - (ice && !(recipeOf(w.id) || {}).ice ? 15 : 0) };
 };
 export const ratioOf = su => (su.dose > 0 ? r1(su.pour / su.dose) : 0);
 export const clockOf = t => {
@@ -82,10 +82,10 @@ export function recipeFor(db, su, id, clean = false) {
   const { water, clicks } = tuned(r, b);
   return {
     ...start,
-    dose: su.ice ? start.dose : r.dose,
-    pour: su.ice ? start.pour : r.pour,
+    dose: su.ice && !r.ice ? start.dose : r.dose,
+    pour: su.ice && !r.ice ? start.pour : r.pour,
     water,
-    grind: clickTo(db, su.grinderId, clicks - (su.ice ? FINER.c40 : 0), levelIn(b)),
+    grind: clickTo(db, su.grinderId, clicks - (su.ice && !r.ice ? FINER.c40 : 0), levelIn(b)),
   };
 }
 // 코만단테의 클릭을 그 그라인더의 눈금으로. 잰 기록이 있으면 같은 크기가 나오는 눈금, 없으면 평소 쓰던 범위끼리 견준다(24~30클릭이 도무스 22~24)
@@ -97,6 +97,11 @@ export function clickTo(db, grinderId, clicks, level) {
 const five = x => Math.round(x / 5) * 5;
 // 다 내린 뒤 컵에 더할 뜨거운 물 g. 없으면 0
 export const bypassOf = su => five(((su.way.steps && recipeOf(rootOf(su.way))) || {}).bypass * su.dose || 0);
+// 레시피에 적힌 얼음 { g, late: 다 내린 뒤에 넣는다 }. 원두의 양을 따라간다. 없으면 null
+export const iceOf = su => {
+  const r = su.ice && su.way.steps && recipeOf(rootOf(su.way));
+  return r && r.ice ? { g: five((r.ice * su.dose) / r.dose), late: !!r.late } : null;
+};
 // 붓는 순서. from, to: 이 차례에 저울이 가리킬 물(g, 쌓인 양), at: 붓기 시작하는 때(초), sw: 부으면서 바꿀 스위치, then: 붓기 시작한 뒤에 할 일 [[초, 할 일]], shape, rate, high, hint: 붓는 법
 export function stagesOf(su) {
   const { soak, wait, n, gap, steps } = su.way;
@@ -173,7 +178,7 @@ const LIMIT = {
   wait: [10, 120],
   n: [1, 6],
   gap: [10, 120],
-  end: [60, 420],
+  end: [60, 720],
 };
 // 코치(Claude)가 다음 잔에 바꾸자고 할 수 있는 것 [이름, 단위, 가장 작은 값, 가장 큰 값]
 export const FIELDS = {

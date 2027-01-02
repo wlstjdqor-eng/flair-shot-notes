@@ -2,7 +2,7 @@
 import { db, uid } from '../store.js';
 import { supported } from '../ble.js';
 import { embedded } from '../ai.js';
-import { bypassOf, clockOf, endOf, ratioOf, stagesOf } from '../drip.js';
+import { bypassOf, clockOf, endOf, iceOf, ratioOf, stagesOf } from '../drip.js';
 import { ACTS, HIGH, SHAPES } from '../recipes.js';
 import { lose } from '../fresh.js';
 import { Pot, hand } from '../pot.js';
@@ -25,7 +25,18 @@ const solo = () => me.alone && !following(),
 const btn = (act, t, main) => `<button class="btn${main ? ' main' : ''}" data-act="${act}">${t}</button>`;
 const plan = () => {
   const su = me.setup || mine();
-  return { dose: su.dose, stages: stagesOf(su), end: endOf(su) };
+  return { dose: su.dose, stages: stagesOf(su), end: endOf(su), ice: bed() };
+};
+// 서버에 먼저 담을 얼음 g. 나중에 넣거나 얼음이 적히지 않은 레시피면 0
+const bed = () => {
+  const x = iceOf(me.setup || mine());
+  return x && !x.late ? x.g : 0;
+};
+// 다 내린 뒤에 할 일
+const after = su => {
+  const x = iceOf(su);
+  if (bypassOf(su)) return `컵에 뜨거운 물 ${bypassOf(su)}g을 더해 주세요`;
+  return x ? (x.late ? `얼음 ${x.g}g을 넣고 차가워질 때까지 저어 주세요` : '얼음이 녹게 서버를 저어 주세요') : '';
 };
 
 // 저울이 보낸 값 하나. 원두를 고르는 동안에는 따라가지 않는다
@@ -194,11 +205,18 @@ function prep() {
         (can ? btn('connect', '저울 연결', true) : ''),
     };
   }
-  const re = btn('drip-reset', '처음부터');
+  const re = btn('drip-reset', '처음부터'),
+    cold = bed() ? `서버에 얼음 ${bed()}g을 담아서` : '';
   if (solo())
     return [
       { on: 0, say: '원두를 재 주세요', sub: bean, one: dose, acts: btn('drip-next', '다음', true) },
-      { on: 1, say: '갈아서 드리퍼에 담아 주세요', sub: '필터를 먼저 적셔 주세요', one: grind, acts: re + btn('drip-next', '다음', true) },
+      {
+        on: 1,
+        say: '갈아서 드리퍼에 담아 주세요',
+        sub: bed() ? `필터를 먼저 적시고, 서버에 얼음 ${bed()}g` : '필터를 먼저 적셔 주세요',
+        one: grind,
+        acts: re + btn('drip-next', '다음', true),
+      },
       { on: 2, say: '물을 부으면서 시작을 누르세요', sub: begins(), one: water, acts: re + btn('drip-start', '시작', true) },
     ][Math.min(2, me.step)];
   if (!gear.live('scale')) return { on: 0, say: '저울을 다시 찾는 중', sub: '', one: dose, acts: btn('connect', '저울 연결') };
@@ -209,7 +227,7 @@ function prep() {
     return {
       on: 2,
       say: '물을 비우고 다시 올려 주세요',
-      sub: '',
+      sub: cold,
       one: { name: '필터를 적신 물', v: Math.round(pot.w), u: 'g' },
       acts: btn('drip-brew', '바로 추출'),
     };
@@ -223,7 +241,7 @@ function prep() {
       one: water,
       acts: re + btn('drip-start', '시작'),
     };
-  if (pot.step === 'off' && pot.rinsed) return { on: 2, say: '물을 비우고 다시 올려 주세요', sub: '', one: water, acts: re };
+  if (pot.step === 'off' && pot.rinsed) return { on: 2, say: '물을 비우고 다시 올려 주세요', sub: cold, one: water, acts: re };
   if (pot.step === 'off' && (pot.beans != null || pot.skipped))
     return { on: 1, say: '갈고, 드리퍼를 올려 주세요', sub: `물 ${su.water}℃ 준비`, one: grind, acts: re + btn('drip-start', '시작') };
   if (pot.step === 'off') return { on: 0, say: '도징 컵이나 드리퍼를 올려 주세요', sub: bean, one: dose, acts: skip };
@@ -289,7 +307,7 @@ function telling(t) {
   const left = Math.ceil(then.at - s);
   return left > 0
     ? {
-        say: `기다리기 ${left}`,
+        say: `기다리기 ${left > 99 ? clockOf(left) : left}`,
         sub: `다음은 ${then.sub}`,
         acts: stop('정지'),
         how: soon && soon.at < pour ? { kind: soon.k, job: soon.k, when: clockOf(soon.at) } : how,
@@ -325,11 +343,7 @@ export function paintDrip() {
         ? telling(t)
         : {
             say: me.demo ? '연습이 끝났어요' : '다 내렸어요',
-            sub: bypassOf(me.shot.setup)
-              ? `컵에 뜨거운 물 ${bypassOf(me.shot.setup)}g을 더해 주세요`
-              : me.demo
-                ? ''
-                : esc(beanName(me.shot.setup.beanId)),
+            sub: after(me.shot.setup) || (me.demo ? '' : esc(beanName(me.shot.setup.beanId))),
             acts: (me.demo ? '' : btn('drip-del', '기록 안 함')) + btn('drip-end', me.demo ? '완료' : '맛 적기', true),
           },
     su = (!idle && me.setup) || mine(),

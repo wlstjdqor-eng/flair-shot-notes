@@ -23,7 +23,7 @@ import {
 } from '../../js/drip.js';
 import * as nx from '../../js/next.js';
 import { RECIPES, ranked, rootOf, tuned } from '../../js/recipes.js';
-import { bypassOf, recipeFor, turnsOf } from '../../js/drip.js';
+import { bypassOf, iceOf, recipeFor, turnsOf } from '../../js/drip.js';
 import * as taste from '../../js/taste.js';
 import { lose, supply } from '../../js/fresh.js';
 import { Pot, hand } from '../../js/pot.js';
@@ -657,8 +657,31 @@ ok('레시피 고르기: 볶은 정도와 향에 어울리는 것이 앞에 온�
     ranked(null, true)
       .map(r => r.id)
       .sort(),
-    ['five', 'three', 'two'],
+    ['icefive', 'icehario', 'icehedrick', 'icehoff', 'icekurasu', 'icelong', 'iceroca', 'iceswitch', 'three', 'two'],
   ); // 아이스로 공개된 것만
+  const l = ranked({ id: 'x', level: '약배전' });
+  assert.ok(l[0].fit === 1 && l.every((x, i) => x.fit >= 0.15 && (!i || x.fit <= l[i - 1].fit)));
+  assert.ok(ranked(null).every(x => !x.fit && !x.good));
+});
+ok('아이스 레시피: 얼음은 원두를 따라가고, 서버에 담아 온 얼음을 커피로 보지 않는다', () => {
+  const db = { beans: [], grinders: [], drips: [] },
+    at = id => recipeFor(db, startOf(null, { ice: true }), id);
+  assert.deepEqual(
+    [iceOf(at('iceswitch')), iceOf(change(at('icehedrick'), 'dose', 10)), iceOf(at('two'))],
+    [{ g: 150, late: false }, { g: 30, late: true }, null],
+  );
+  assert.deepEqual([at('icehoff').dose, at('icehoff').pour, endOf(at('icehoff'))], [25, 250, 165]);
+  for (const [add, loaded] of [
+    [60, false],
+    [59, false],
+    [20, true],
+    [80, true],
+  ]) {
+    const pot = new Pot();
+    Object.assign(pot, { step: 'off', bare: 600, rinsed: true });
+    pot.feed(1, 600 + add, true, { dose: 20, stages: stagesOf(at('iceroca')), end: 105, ice: 60 });
+    assert.equal(!!pot.loaded, loaded, String(add));
+  }
 });
 ok('스위치를 누르는 손의 무게는 물로 세지 않는다', () => {
   const pot = new Pot(),

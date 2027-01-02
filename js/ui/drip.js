@@ -6,6 +6,7 @@ import { cost, won } from '../cost.js';
 import { cupOf } from '../taste.js';
 import {
   bypassOf,
+  iceOf,
   change,
   clockOf,
   drips,
@@ -113,6 +114,8 @@ const pick = (key, name, list, val) =>
   `<label class="cap"><b></b>${CHEV}<select id="d-${key}" data-set="${key}" aria-label="${name}">${opts(list, val)}</select></label>`;
 const stepper = (key, label, step, unit) =>
   `<div class="line"><label for="d-${key}">${label} (${unit})</label><div class="step"><button type="button" data-step="${-step}" data-key="${key}" aria-label="${label} 줄이기">${MINUS}</button><input id="d-${key}" data-set="${key}" type="number" inputmode="decimal" step="any"><button type="button" data-step="${step}" data-key="${key}" aria-label="${label} 늘리기">${PLUS}</button></div></div>`;
+// 얼마나 어울리는지. 가는 선 위에 겹친 진한 선의 길이
+const gauge = x => (x.fit ? `<i class="fit" style="width:${Math.round(x.fit * 100)}%" aria-hidden="true"></i>` : '');
 // 이 원두에 어울리는 레시피 셋. 고른 것이 그 밖에 있으면 끝에 넣는다. 누르면 그 값으로 바뀐다
 function shortlist() {
   const su = mine(),
@@ -124,7 +127,7 @@ function shortlist() {
     top
       .map(
         x =>
-          `<button type="button" data-act="drip-way" data-id="${x.id}" aria-pressed="${x === cur}"><b>${esc(x.name)}</b><span>${esc(x.r.who)}</span><em>${esc(dots([stress(x.r).join(', '), x.say]))}</em></button>`,
+          `<button type="button" data-act="drip-way" data-id="${x.id}" aria-pressed="${x === cur}">${gauge(x)}<b>${esc(x.name)}</b><span>${esc(x.r.who)}</span><em>${esc(dots([stress(x.r).join(', '), x.say]))}</em></button>`,
       )
       .join('') + `<button type="button" class="all" data-act="drip-recipes"><b>모두 보기</b><span>${all.length}가지</span></button>`
   );
@@ -139,21 +142,33 @@ const scales = r =>
   ]
     .map(([k, v]) => `<div><dt>${k}</dt><dd aria-label="4 가운데 ${v}"><i style="left:${v * 25}%"></i></dd></div>`)
     .join('')}</dl>`;
-// 레시피를 모두 보는 창. 이 원두에 어울리는 것부터
+// 레시피를 모두 보는 창. 이 원두에 어울리는 셋은 크게, 가장 어울리는 것은 바탕을 뒤집어 앞에 세우고, 나머지는 아래에 줄로 둔다
 export function pickRecipe() {
   const su = mine(),
     b = by(db.beans, su.beanId),
-    cur = rootOf(su.way);
+    cur = rootOf(su.way),
+    all = ranked(b, su.ice),
+    item = x => {
+      const v = recipeFor(db, su, x.id),
+        end = endOf(v),
+        ice = iceOf(v),
+        head = `<p class="h"><b>${esc(x.name)}</b><span>${esc(x.r.who)}</span></p>`,
+        line = spark(drawnSteps(stagesOf(v), end), end, 'pour'),
+        nums = `<p class="n">${dots([`${n1(v.dose)}g`, `물 ${n1(v.pour)}g`, ice && `얼음 ${ice.g}g`, `${n1(v.water)}℃`, `분쇄도 ${v.grind}`, clockOf(end)])}</p>`,
+        why = `<p class="w">${esc(dots([stress(x.r).join(', '), x.say]))}</p><p>${esc(x.r.say)}</p>`,
+        open = `<button type="button" data-act="drip-way" data-id="${x.id}" aria-pressed="${x.id === cur}">${gauge(x)}`;
+      return x.good
+        ? `${open}${line}${head}${why}${scales(x.r)}${nums}</button>`
+        : `${open}<div>${head}${why}${nums}</div>${scales(x.r)}${line}</button>`;
+    },
+    top = all.filter(x => x.good),
+    rest = all.filter(x => !x.good);
   pop(
     'recipes',
-    bar('레시피', esc(b ? `${b.name}에 어울리는 순서. 배전도, 가공, 컵노트로 어림했어요` : '원두를 고르면 어울리는 순서로 보여 드려요')) +
-      `<div class="rcps">${ranked(b, su.ice)
-        .map(x => {
-          const v = recipeFor(db, su, x.id),
-            end = endOf(v);
-          return `<button type="button" data-act="drip-way" data-id="${x.id}" aria-pressed="${x.id === cur}"><div><p><b>${esc(x.name)}</b><span>${esc(x.r.who)}</span>${x.good ? '<i>잘 맞음</i>' : ''}</p><p class="w">${esc(dots([stress(x.r).join(', '), x.say]))}</p><p>${esc(x.r.say)}</p><p class="n">${dots([`${n1(v.dose)}g`, `물 ${n1(v.pour)}g`, `${n1(v.water)}℃`, `분쇄도 ${v.grind}`, clockOf(end)])}</p></div>${scales(x.r)}${spark(drawnSteps(stagesOf(v), end), end, 'pour')}</button>`;
-        })
-        .join('')}</div>`,
+    bar(
+      su.ice ? '아이스 레시피' : '레시피',
+      esc(b ? `${b.name}. 위의 선이 길수록 잘 어울려요. 배전도, 가공, 컵노트로 어림했어요` : '원두를 고르면 어울리는 순서로 보여 드려요'),
+    ) + `${top.length ? `<div class="best">${top.map(item).join('')}</div>` : ''}<div class="rcps">${rest.map(item).join('')}</div>`,
     { cls: 'wide' },
   );
 }
@@ -171,7 +186,7 @@ function details(su) {
   const l = stagesOf(su),
     tiny = (key, label, step) =>
       `<div class="step"><button type="button" data-step="${-step}" data-key="${key}" aria-label="${label} 줄이기">${MINUS}</button><input id="d-${key}" data-set="${key}" type="number" inputmode="decimal" step="any" aria-label="${label}"><button type="button" data-step="${step}" data-key="${key}" aria-label="${label} 늘리기">${PLUS}</button></div>`;
-  return `<div class="rcd"><div><p class="w">${esc(r.say)}</p><p>${esc(r.tip)}</p>${bypassOf(su) ? `<p>다 내린 뒤 컵에 뜨거운 물 ${bypassOf(su)}g을 더해요.</p>` : ''}</div><div><p>강조되는 맛 ${stress(r).join(', ')}</p><p>공개된 값 ${dots([`${r.dose}g`, `물 ${r.pour}g`, `${r.water}℃`, `${r.grind}${r.guess ? '' : `(코만단테 ${r.clicks}클릭쯤)`}`])}${r.guess ? `<br>클릭 수는 공개되지 않아 ${r.clicks}쯤으로 어림했어요` : ''}</p><p>${esc(r.from)}</p></div></div>
+  return `<div class="rcd"><div><p class="w">${esc(r.say)}</p><p>${esc(r.tip)}</p>${bypassOf(su) ? `<p>다 내린 뒤 컵에 뜨거운 물 ${bypassOf(su)}g을 더해요.</p>` : ''}</div><div><p>강조되는 맛 ${stress(r).join(', ')}</p><p>공개된 값 ${dots([`${r.dose}g`, `물 ${r.pour}g`, r.ice && `얼음 ${r.ice}g`, r.water === 100 ? '막 끓인 물(100℃)' : `${r.water}℃`, `${r.grind}${r.guess ? '' : `(코만단테 ${r.clicks}클릭쯤)`}`])}${r.guess ? `<br>클릭 수는 공개되지 않아 ${r.clicks}쯤으로 어림했어요` : ''}</p><p>${esc(r.from)}</p></div></div>
   <ol class="rst"><li class="h"><span>붓는 법</span><span>시작(초)</span><span>여기까지(g)</span></li>${l
     .map(
       (s, i) =>
@@ -197,7 +212,7 @@ export function renderDripPlan() {
       db.grinders.map(g => [g.id, g.name]),
       su.grinderId,
     ),
-  )}${dial('water', '온도', '℃', 1, `<p class="cap">${esc(b ? fitName(b) : '')}</p>`)}${dial('pour', '물', 'g', 10, `<button type="button" class="cap" data-act="drip-recipes"><b id="d-way"></b>${CHEV}</button>`)}</div>
+  )}${dial('water', '온도', '℃', 1, `<p class="cap">${esc(b ? fitName(b) : '')}</p>`)}${dial('pour', '물', 'g', 10, `<button type="button" class="cap" data-act="drip-recipes"><b id="d-way"></b>${CHEV}</button><p class="ice" id="d-ice" hidden></p>`)}</div>
   <div class="cr" id="d-course"></div>
   <footer><div id="d-word"></div><button type="button" class="btn main go" data-act="drip-go">추출 시작</button></footer></div>
   <details id="d-more" class="more"${more ? ' open' : ''}><summary>${su.way.steps ? '레시피 자세히' : '붓는 법 바꾸기'}</summary>${details(su)}</details>`;
@@ -235,6 +250,9 @@ function live() {
     su.grinderId,
   );
   put($('d-way'), esc(su.way.name));
+  const ice = iceOf(su);
+  $('d-ice').hidden = !ice;
+  if (ice) put($('d-ice'), `${ice.late ? '다 내린 뒤' : '서버에 먼저'} 얼음 <b>${ice.g}g</b>`);
   put($('d-rec'), shortlist());
   const l = stagesOf(su);
   for (const el of $('d-more').querySelectorAll('[data-at]')) el.textContent = clockOf(l[el.dataset.at].at);

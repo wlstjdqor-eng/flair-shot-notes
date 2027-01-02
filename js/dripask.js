@@ -16,20 +16,20 @@ export const ASKS = [
   '최근 잔을 모두 보고 앞으로 어떤 순서로 개선하면 좋을지 알려 주세요.',
 ];
 const HEAD = 'd-',
-  VER = 2, // 2: 레시피가 늘었다
+  VER = 3, // 2, 3: 레시피가 늘었다
   KEYS = Object.keys(FIELDS),
   GRAIN = ['지난 잔', '맛있던 지난 잔', '맛있던 잔'],
   OWN = WAYS.length; // 직접 정한 방식
 // [이름, 가장 작은 값, 한 칸, 비트 수]. code.js와 같은 규칙이다
 const SUP = [
-  ['way', 0, 1, 4],
+  ['way', 0, 1, 5],
   ['mend', 0, 1, 1],
   ['grind', 0, 0.05, 11],
   ['dose', 5, 0.1, 9],
   ['water', 60, 0.5, 7],
   ['pour', 50, 1, 10],
   ['n', 1, 1, 3],
-  ['time', 0, 1, 9],
+  ['time', 0, 1, 10],
   ['drain', 0, 1, 8],
   ['um', 0, 1, 12],
 ];
@@ -207,7 +207,9 @@ const wayName = d => (WAYS[d.way] || { name: '직접 정한 방식' }).name + (d
   course = d => {
     const way = WAYS[d.way];
     if (!way || !way.steps || !(d.dose > 0) || !(d.pour > 0)) return '';
-    return `${recipeOf(way.id).who}의 레시피. 원래 차례: ${stagesOf({ dose: d.dose, pour: d.pour, way })
+    return `${recipeOf(way.id).who}의 레시피.${recipeOf(way.id).ice ? ` 원래 얼음은 원두 ${recipeOf(way.id).dose}g에 ${recipeOf(way.id).ice}g(${recipeOf(way.id).late ? '다 내린 뒤에 넣음' : '서버에 먼저 담음'}).` : ''} 원래 차례: ${stagesOf(
+      { dose: d.dose, pour: d.pour, way },
+    )
       .map(
         s =>
           `${clockOf(s.at)} ${s.to}g까지${s.sw ? `(스위치 ${s.sw === 'open' ? '열고' : '닫고'})` : ''}${s.then.map(([t, k]) => `, ${clockOf(s.at + t)} ${ACTS[k][1]}`).join('')}`,

@@ -95,6 +95,11 @@ module.exports = async () => {
     // 핫과 아이스
     await p.tap('.ph [data-ice="1"]');
     is('아이스', [await val(p, 'dose'), await val(p, 'pour'), await val(p, 'grind')], ['18', '200', '24']);
+    await p.tap('#d-way');
+    is('아이스 레시피', await p.locator('#dlg [data-act=drip-way]').count(), 10);
+    await p.tap('#dlg [data-id=iceswitch]');
+    await p.waitForFunction(() => !document.getElementById('dlg').open);
+    is('얼음', [await val(p, 'dose'), await p.textContent('#d-ice')], ['20', '서버에 먼저 얼음 150g']);
     await p.tap('#view-dripplan .back >> nth=0');
     await show(p, 'drip');
     is('카드에도 아이스', (await p.textContent('#view-drip .hero .cv')).includes('아이스'), true);

@@ -7,6 +7,7 @@
 //   roast              어울리는 배전도 [가장 약한 것, 가장 강한 것]
 //   acid, sweet, body, clear  강조되는 맛 0~4. 공개된 맛 설명에서 어림했다
 //   say                한 줄 소개. tip: 잘 안 될 때. from: 숫자를 확인한 곳. bypass: 다 내린 뒤 컵에 더하는 뜨거운 물(원두의 몇 배)
+//   ice                아이스 레시피면 얼음 g. 서버에 먼저 담는다. late: 다 내린 뒤에 넣는다
 //   end                다 내려오는 때(초)
 //   steps              붓는 차례마다 { at 초, to 그때까지 부은 물 g, sw 스위치(open 열고, close 닫고. 바뀔 때만), shape 붓는 모양, rate 빠르기 g/초, high 높이, hint 한마디, then [[붓기 시작한 뒤 초, 할 일]] }
 // shape: spread 고루 적시기, spiral 나선형, inward 바깥에서 안으로, center 가운데만, ring 가운데에서 작은 원. high: low 낮게, mid 보통, high 높게
@@ -224,8 +225,236 @@ export const RECIPES = [
       { at: 170, to: 140, shape: 'center', rate: 2, high: 'low' },
     ],
   },
+  // 아이스. ice는 얼음 g
+  {
+    id: 'icefive',
+    name: '아이스 4:6',
+    who: '카스야 테츠',
+    dose: 20,
+    pour: 150,
+    water: 92,
+    ice: 80,
+    clicks: 26,
+    guess: true,
+    grind: '중간',
+    ref: 1,
+    roast: [0, 3],
+    acid: 2,
+    sweet: 4,
+    body: 2,
+    clear: 3,
+    say: '30g씩 다섯 번 진하게 내려 얼음에 바로 식히기',
+    tip: '첫 물을 붓고 두 번째 물까지 가볍게 저어요. 다 내린 뒤 서버를 저어 얼음을 녹여요.',
+    from: '카스야 테츠의 영상을 옮긴 글(heibonkun)',
+    end: 180,
+    steps: [
+      { at: 0, to: 30, shape: 'center', rate: 5, high: 'mid', sw: 'open', hint: '커피가 다 젖게', then: [[7, 'stir']] },
+      { at: 40, to: 60, shape: 'center', rate: 5, high: 'mid' },
+      { at: 70, to: 90, shape: 'center', rate: 5, high: 'mid' },
+      { at: 100, to: 120, shape: 'center', rate: 5, high: 'mid' },
+      { at: 130, to: 150, shape: 'center', rate: 5, high: 'mid' },
+    ],
+  },
+  {
+    id: 'icehoff',
+    name: '아이스 V60',
+    who: '제임스 호프만',
+    dose: 25,
+    pour: 250,
+    water: 100,
+    ice: 165,
+    clicks: 20,
+    guess: true,
+    grind: '중간보다 곱게',
+    ref: 0,
+    roast: [0, 2],
+    acid: 3,
+    sweet: 3,
+    body: 2,
+    clear: 4,
+    say: '넉넉히 담아 뜨겁게 내리고 얼음에서 바로 식히기',
+    tip: '두 잔 가까이 나와요. 한 잔이면 원두를 15g으로 줄이면 물과 얼음도 따라 줄어요.',
+    from: 'Gota',
+    end: 165,
+    steps: [
+      { at: 0, to: 50, shape: 'spread', rate: 5, high: 'low', sw: 'open', hint: '커피가 다 젖게 고루' },
+      { at: 45, to: 150, shape: 'spiral', rate: 5, high: 'low' },
+      { at: 90, to: 250, shape: 'spiral', rate: 5, high: 'low' },
+    ],
+  },
+  {
+    id: 'icehedrick',
+    name: '나중에 얼음',
+    who: '랜스 헤드릭',
+    dose: 20,
+    pour: 240,
+    water: 95,
+    ice: 60,
+    late: true,
+    clicks: 26,
+    guess: true,
+    grind: '중간보다 굵게',
+    ref: 0,
+    roast: [0, 1],
+    acid: 4,
+    sweet: 3,
+    body: 2,
+    clear: 3,
+    say: '다 내린 뒤에 얼음을 넣어, 충분히 우려내고 향을 살리기',
+    tip: '서버에 얼음을 미리 넣지 않아요. 다 내리고 얼음을 넣어 저은 뒤, 새 얼음에 따라요.',
+    from: 'Gota',
+    end: 160,
+    steps: [
+      { at: 0, to: 60, shape: 'spread', rate: 6, high: 'low', sw: 'open', hint: '커피가 다 젖게 고루' },
+      { at: 60, to: 150, shape: 'spiral', rate: 6, high: 'mid' },
+      { at: 105, to: 240, shape: 'spiral', rate: 6, high: 'mid', then: [[20, 'swirl']] },
+    ],
+  },
+  {
+    id: 'iceswitch',
+    name: '스위치 급랭',
+    who: '하리오 유럽',
+    dose: 20,
+    pour: 200,
+    water: 98,
+    ice: 150,
+    clicks: 20,
+    guess: true,
+    grind: '중간보다 곱게',
+    ref: 1,
+    roast: [0, 2],
+    acid: 3,
+    sweet: 4,
+    body: 3,
+    clear: 2,
+    say: '반은 흘려 산뜻하게, 반은 1분 담가 달게',
+    tip: '묽으면 곱게, 쓰면 굵게. 다 내린 뒤 서버를 돌려 얼음을 녹여요.',
+    from: 'Gota(하리오 유럽), Kaldi’s Coffee',
+    end: 195,
+    steps: [
+      { at: 0, to: 50, shape: 'spiral', rate: 6, high: 'mid', sw: 'open', hint: '커피가 다 젖게', then: [[13, 'swirl']] },
+      { at: 45, to: 100, shape: 'spiral', rate: 5, high: 'mid' },
+      { at: 95, to: 200, shape: 'spiral', rate: 7, high: 'low', sw: 'close', hint: '가루가 다 섞이게 고루', then: [[55, 'open']] },
+    ],
+  },
+  {
+    id: 'icehario',
+    name: '스위치 두 번',
+    who: '하리오',
+    dose: 20,
+    pour: 180,
+    water: 96,
+    ice: 120,
+    clicks: 21,
+    guess: true,
+    grind: '중간보다 곱게',
+    ref: 1,
+    roast: [0, 2],
+    acid: 3,
+    sweet: 3,
+    body: 2,
+    clear: 3,
+    say: '잠깐 닫아 고루 적신 뒤 열고 한 번에',
+    tip: '2:00보다 오래 걸리면 굵게.',
+    from: 'Gota(하리오)',
+    end: 120,
+    steps: [
+      { at: 0, to: 50, shape: 'spiral', rate: 6, high: 'mid', sw: 'close', hint: '커피가 다 잠기게', then: [[12, 'open']] },
+      { at: 60, to: 180, shape: 'spiral', rate: 6, high: 'mid' },
+    ],
+  },
+  {
+    id: 'icekurasu',
+    name: '쿠라스 아이스',
+    who: '쿠라스 교토',
+    dose: 15,
+    pour: 140,
+    water: 95,
+    ice: 150,
+    late: true,
+    clicks: 24,
+    guess: true,
+    grind: '중간',
+    ref: 0,
+    roast: [0, 1],
+    acid: 4,
+    sweet: 2,
+    body: 1,
+    clear: 4,
+    say: '40초 담가 뜸 들이고 한 번 더 부어 산뜻하게',
+    tip: '묽으면 곱게, 텁텁하면 굵게. 볶은 지 오래된 원두는 20g까지 늘려요.',
+    from: 'Kurasu Kyoto',
+    end: 115,
+    steps: [
+      { at: 0, to: 40, shape: 'ring', rate: 4, high: 'low', sw: 'close', hint: '나선형으로 넓히지 않기' },
+      { at: 40, to: 140, shape: 'ring', rate: 4, high: 'low', sw: 'open', hint: '천천히' },
+    ],
+  },
+  {
+    id: 'icelong',
+    name: '8분 담그기',
+    who: '바이브런트 커피',
+    dose: 20,
+    pour: 200,
+    water: 99,
+    ice: 150,
+    clicks: 20,
+    grind: '중간보다 곱게',
+    ref: 0,
+    roast: [0, 3],
+    acid: 2,
+    sweet: 4,
+    body: 4,
+    clear: 2,
+    say: '닫고 한 번에 부어 8분. 손을 타지 않고 진하고 달게',
+    tip: '다크 로스트는 물을 더 식혀요.',
+    from: 'Vibrant Coffee Roasters',
+    end: 540,
+    steps: [
+      {
+        at: 0,
+        to: 200,
+        shape: 'spiral',
+        rate: 12,
+        high: 'high',
+        sw: 'close',
+        hint: '가루가 뒤섞이게 아주 빠르게',
+        then: [
+          [480, 'open'],
+          [488, 'swirl'],
+        ],
+      },
+    ],
+  },
+  {
+    id: 'iceroca',
+    name: '아이스 센터푸어',
+    who: 'ROCA',
+    dose: 20,
+    pour: 180,
+    water: 88,
+    ice: 60,
+    clicks: 22,
+    guess: true,
+    grind: '중간보다 곱게',
+    ref: 1,
+    roast: [0, 2],
+    acid: 3,
+    sweet: 3,
+    body: 2,
+    clear: 4,
+    say: '낮은 온도로 가운데에만 짧게 네 번',
+    tip: '세 번째부터는 두 번째 물이 찼던 높이를 넘기지 않아요.',
+    from: 'Gota(ROCA Coffee Roasters)',
+    end: 105,
+    steps: [
+      { at: 0, to: 40, shape: 'center', rate: 4, high: 'low', sw: 'open', hint: '가운데에만' },
+      { at: 40, to: 90, shape: 'center', rate: 4, high: 'low' },
+      { at: 65, to: 130, shape: 'center', rate: 4, high: 'low' },
+      { at: 85, to: 180, shape: 'center', rate: 4, high: 'low' },
+    ],
+  },
 ];
-const ICED = ['two', 'three', 'five']; // 나머지는 핫으로만 공개된 레시피다
 export const ACTS = {
   open: ['스위치를 열어 주세요', '스위치 열기'],
   close: ['스위치를 닫아 주세요', '스위치 닫기'],
@@ -269,7 +498,7 @@ export const aboutWay = id => recipeOf(id) || (ABOUT[id] && { ...OWN.find(w => w
 export const rootOf = way => way.id || way.from || '';
 // 견줄 수 있는 것끼리. 공개된 레시피는 저마다, 나머지는 한데 묶는다
 export const kin = way => (way.steps ? rootOf(way) : '');
-export const waysFor = ice => WAYS.filter(w => !ice || ICED.includes(w.id));
+export const waysFor = ice => WAYS.filter(w => !w.steps || !!recipeOf(w.id).ice === !!ice);
 // 이 차례를 붓는 법(모양, 빠르기, 높이, 한마디). 직접 정한 방식은 뜸은 고루, 그 뒤는 나선형
 export const pourOf = (way, i) => {
   const r = recipeOf(rootOf(way)),
@@ -361,11 +590,13 @@ export function suit(r, b) {
             : '산뜻하게';
   return { score, off, say };
 }
-// 이 원두에 어울리는 순서. good: 앞의 셋
+// 이 원두에 어울리는 순서. good: 앞의 셋, fit: 이 가운데 얼마나 어울리는지 0~1(선의 길이로 보인다)
 export function ranked(b, ice) {
   const l = waysFor(ice)
     .map(w => ({ id: w.id, name: w.name, r: aboutWay(w.id) }))
     .map(x => ({ ...x, ...suit(x.r, b) }))
     .sort((x, y) => y.score - x.score);
-  return l.map((x, i) => ({ ...x, good: !!b && i < 3 && !x.off }));
+  const hi = l[0].score,
+    lo = l.at(-1).score;
+  return l.map((x, i) => ({ ...x, good: !!b && i < 3 && !x.off, fit: b ? 0.15 + (0.85 * (x.score - lo)) / (hi - lo || 1) : 0 }));
 }

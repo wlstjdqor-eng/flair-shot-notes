@@ -246,6 +246,8 @@ dialog.pic{width:min(860px,calc(100vw - 32px));padding:0;overflow:hidden}
 .cap b{font-weight:400;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cap svg{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 button.cap{border:0;background:none;padding:0;cursor:pointer}
+.ice{font-size:var(--fs-s);color:var(--mute);margin-top:-6px}
+.ice b{font-weight:500;color:var(--ink)}
 .cap select{position:absolute;inset:0;width:100%;height:100%;min-height:0;opacity:0;cursor:pointer}
 .cap:has(:focus-visible){outline:2px solid var(--ink);outline-offset:2px}
 .cr{position:relative;min-height:0;margin-top:22px}
@@ -276,18 +278,31 @@ button.cap{border:0;background:none;padding:0;cursor:pointer}
 .rc b{font-size:var(--fs-m);font-weight:500;white-space:nowrap}
 .rc :is(span,em){white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .rc em{grid-column:1/-1;font-style:normal}
-.rc [aria-pressed=true]{border-color:var(--ink);box-shadow:0 -1px var(--ink);color:var(--ink)}
+.rc button,.rcps button,.best button{position:relative}
+.fit{position:absolute;left:0;top:-1px;height:2px;background:var(--ink)}
+.rc [aria-pressed=true]{color:var(--ink)}
+:is(.rc,.rcps,.best) [aria-pressed=true] b::after{content:"";display:inline-block;width:7px;height:7px;margin-left:8px;border-radius:50%;background:currentColor;vertical-align:.18em}
 .rc .all{grid-template-columns:auto;border-color:transparent}
 .rc .all b{color:var(--ink);border-bottom:1px solid var(--edge)}
 .rcps{display:grid;border-bottom:1px solid var(--line)}
 .rcps button{border:0;border-top:1px solid var(--line);background:none;color:var(--mute);padding:18px 0;text-align:left;cursor:pointer;display:grid;grid-template-columns:minmax(0,1fr) 168px 108px;gap:28px;align-items:center;font-size:var(--fs-s);line-height:1.5}
+/* 가장 어울리는 셋. 첫째는 바탕을 뒤집는다 */
+.best{--k:var(--ink);--b:var(--bg);display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin:8px 0 32px}
+.best button{border:0;background:var(--fill);color:var(--mute);padding:20px 18px;text-align:left;cursor:pointer;display:flex;flex-direction:column;gap:6px;min-width:0;font-size:var(--fs-s);line-height:1.5}
+.best button:active{opacity:.6}
+.best button:first-child{background:var(--k);--ink:var(--b);--mute:color-mix(in srgb,var(--b) 72%,var(--k));--edge:color-mix(in srgb,var(--b) 35%,var(--k))}
+.best button::before{content:"";position:absolute;inset:-9px 0 auto;height:1px;background:var(--line)}
+.best .fit{top:-10px;height:3px;background:var(--k)}
+.best svg{--w:var(--ink);width:100%;height:88px;display:block;overflow:visible;margin-bottom:10px}
+.best b{display:block;font-size:var(--fs-l);font-weight:550;color:var(--ink);letter-spacing:-.02em}
+.best button:first-child b{font-size:var(--fs-2xl)}
+.best .w{color:var(--ink);font-size:var(--fs-m)}
+.best .sca{margin-top:auto;padding-top:12px}
+.best .n{font-variant-numeric:tabular-nums}
 .rcps p:first-child{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 10px}
 .rcps b{font-size:var(--fs-l);font-weight:550;color:var(--ink)}
-.rcps i{font-style:normal}
-.rcps p i{color:var(--ink);border-bottom:1px solid var(--ink);line-height:1.3}
 .rcps .w{color:var(--ink);font-size:var(--fs-m)}
 .rcps .n{font-variant-numeric:tabular-nums}
-.rcps [aria-pressed=true]{border-color:var(--ink);box-shadow:0 -1px var(--ink)}
 .rcps button>svg{--p:var(--ink);width:108px;height:60px;display:block;overflow:visible;border-bottom:1px solid var(--edge)}
 .sca{display:grid;gap:5px;margin:0}
 .sca div{display:grid;grid-template-columns:48px minmax(0,1fr);align-items:center;gap:10px}

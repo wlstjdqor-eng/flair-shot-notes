@@ -81,7 +81,7 @@ export class Pot {
     if (L == null) return null;
     return this.prep(t, L, still, plan);
   }
-  prep(t, L, still, { dose, stages }) {
+  prep(t, L, still, { dose, stages, ice = 0 }) {
     const from = this.water(t, L, still, dose, stages[0].to);
     if (from) {
       const rinse = this.step !== 'off' && !this.rinsed && !this.loaded;
@@ -106,7 +106,10 @@ export class Pot {
     if (this.full) return null;
     if (this.step === 'off' || net < -3) {
       // 비우고 다시 올렸는데 원두만큼 무거워졌으면 커피를 담아 온 것이다. 젖은 필터와 남은 물은 그보다 가볍다
-      if (this.bare != null && L - this.bare > dose * 0.8 && L - this.bare < dose * 3) this.loaded = true;
+      // 서버에 담아 온 얼음은 커피가 아니다
+      const more = this.bare == null ? 0 : L - this.bare,
+        bed = ice && more > ice * 0.7 ? more - ice : more;
+      if (bed > dose * 0.8 && bed < dose * 3) this.loaded = true;
       return this.put(L);
     }
     if (net < dose * 0.4) return null;
