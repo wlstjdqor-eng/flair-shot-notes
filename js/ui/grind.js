@@ -15,7 +15,7 @@ import { atWin, bar, pop } from './window.js';
 import { goTo } from './nav.js';
 
 // photo: 보고 있는 사진(그린 canvas), res: 잰 결과, taps: 짚어 준 동전, draft: 저장하기 전의 기록, id: 고른 기록
-// by: 모아 보기에서 고른 그라인더, dial: 펼친 눈금
+// by: 모아 보기에서 고른 그라인더, dial: 고른 눈금, shut: 고른 눈금을 다시 눌러 기록을 접어 두었는지
 // 여러 장을 고르면 batch: 한 장마다 { file, res, taps, draft, own }, now: 그 가운데 보고 있는 것(위의 값들은 now의 것이다), run: 몇 번째를 재는 중인지
 const me = {
   photo: null,
@@ -31,6 +31,7 @@ const me = {
   run: 0,
   by: '',
   dial: null,
+  shut: false,
 };
 const MOST = 125e5; // 아이패드 사파리의 canvas가 감당하는 크기
 const WHY = {
@@ -74,24 +75,30 @@ function curve(x, old, W, H) {
     .map(v => `<text x="${X(v).toFixed(1)}" y="${H - 6}" text-anchor="middle">${v}</text>`)
     .join('')}</svg>`;
 }
+// 그라인더마다 부르는 말. 코만단테는 클릭으로 센다
+const clicky = id => id === 'c40',
+  dialOf = x => (clicky(x.grinderId) ? `${x.grind}클릭` : `${x.grind}`),
+  dialName = x => (clicky(x.grinderId) ? dialOf(x) : `분쇄도 ${x.grind}`),
+  fullDial = x => `${grinderOf(x.grinderId).name} ${dialOf(x)}`,
+  alike = x => `${fullDial(x)}${clicky(x.grinderId) ? '과' : '와'} 비슷해요`;
 const gap = (x, o) => {
   const d = x.um - o.um;
-  return Math.abs(d) <= o.um * 0.03 ? `${o.grind} 때와 거의 같아요` : `${o.grind} 때보다 ${Math.abs(d)}μm ${d > 0 ? '굵어요' : '고와요'}`;
+  return Math.abs(d) <= o.um * 0.03 ? `${dialOf(o)} 때와 거의 같아요` : `${dialOf(o)} 때보다 ${Math.abs(d)}μm ${d > 0 ? '굵어요' : '고와요'}`;
 };
 const says = x => {
   const u = !x.old && !x.example && usual(db, x);
   if (u) {
     const d = x.um - u.um;
-    return [Math.abs(d) <= u.um * 0.03 ? `평소 ${x.grind}만큼 갈렸어요` : `평소 ${x.grind}보다 ${Math.abs(d)}μm ${d > 0 ? '굵어요' : '고와요'}`];
+    return [Math.abs(d) <= u.um * 0.03 ? `평소 ${dialOf(x)}만큼 갈렸어요` : `평소 ${dialOf(x)}보다 ${Math.abs(d)}μm ${d > 0 ? '굵어요' : '고와요'}`];
   }
   const o = before(db, x),
     t = twin(db, x);
-  return [o && `지난번 ${gap(x, o)}`, t && `${grinderOf(t.grinderId).name} ${t.grind}와 비슷해요`].filter(Boolean);
+  return [o && `지난번 ${gap(x, o)}`, t && alike(t)].filter(Boolean);
 };
 const tag = x => (x.example || x.old ? `<span class="tag">${x.old ? '예전 방식' : '예시'}</span>` : '');
 // 왼쪽에 사진이 있을 때만 분포를 여기에 그린다. 사진이 없으면 왼쪽에 크게 있다
 const numbers = (x, pic) =>
-  `<div class="size"><small>${x === me.draft ? (me.batch ? `사진 ${me.batch.indexOf(me.now) + 1}` : '평균 크기') : esc(`${grinderOf(x.grinderId).name} ${x.grind}`)}${tag(x)}</small><b>${x.um}<small>μm</small></b>${says(
+  `<div class="size"><small>${x === me.draft ? (me.batch ? `사진 ${me.batch.indexOf(me.now) + 1}` : '평균 크기') : esc(fullDial(x))}${tag(x)}</small><b>${x.um}<small>μm</small></b>${says(
     x,
   )
     .map(t => `<p>${esc(t)}</p>`)
@@ -101,7 +108,7 @@ const form = x =>
     .map(g => `<button type="button" data-act="grind-by" data-id="${esc(g.id)}" aria-pressed="${g.id === x.grinderId}">${esc(g.name)}</button>`)
     .join(
       '',
-    )}</div><div class="line"><label for="g-dial">눈금</label><div class="step"><button type="button" data-act="grind-dial" data-d="-1" aria-label="눈금 줄이기">${MINUS}</button><input id="g-dial" type="number" inputmode="decimal" step="any" value="${esc(x.grind)}"><button type="button" data-act="grind-dial" data-d="1" aria-label="눈금 늘리기">${PLUS}</button></div></div><div class="line bean"><label for="g-bean">원두</label><label class="cap"><b>${esc(x.beanId ? dots([beanName(x.beanId), (by(db.beans, x.beanId) || {}).level]) : '원두 미지정')}</b>${CHEV}<select id="g-bean" aria-label="원두">${beanOpts(x.beanId || '')}</select></label></div>`;
+    )}</div><div class="line"><label for="g-dial">${clicky(x.grinderId) ? '클릭' : '분쇄도'}</label><div class="step"><button type="button" data-act="grind-dial" data-d="-1" aria-label="더 곱게">${MINUS}</button><input id="g-dial" type="number" inputmode="decimal" step="any" value="${esc(x.grind)}"><button type="button" data-act="grind-dial" data-d="1" aria-label="더 굵게">${PLUS}</button></div></div><div class="line bean"><label for="g-bean">원두</label><label class="cap"><b>${esc(x.beanId ? dots([beanName(x.beanId), (by(db.beans, x.beanId) || {}).level]) : '원두 미지정')}</b>${CHEV}<select id="g-bean" aria-label="원두">${beanOpts(x.beanId || '')}</select></label></div>`;
 // 그라인더마다 모아 보기. 처음에는 마지막에 잰 그라인더와 눈금을 연다
 const here = () => by(db.grinders, me.by) || grinderOf(measured(db)[0].grinderId);
 const rowsOf = id => dials(db, id);
@@ -123,15 +130,15 @@ function together() {
         : '';
   return `${seg}${
     d
-      ? `<div class="size"><small>눈금 ${esc(d.grind)}</small><b>${d.um}<small>μm</small></b><p>${d.n > 1 ? `${d.n}장 평균 · 오차 ±${d.pm}μm` : '한 장만 쟀어요. 두세 장이면 더 정확해요.'}</p>${t ? `<p>${esc(grinderOf(t.grinderId).name)} ${esc(t.grind)}와 비슷해요</p>` : ''}</div>${
+      ? `<div class="size"><small>${esc(dialName(d))}</small><b>${d.um}<small>μm</small></b><p>${d.n > 1 ? `${d.n}장 평균 · 오차 ±${d.pm}μm` : '한 장만 쟀어요. 두세 장이면 더 정확해요.'}</p>${t ? `<p>${esc(alike(t))}</p>` : ''}</div>${
           d.levels.length > 1
             ? `<dl class="roasts">${d.levels.map(v => `<div><dt>${v.name}</dt><dd>${v.um}μm<small>${v.n}장</small></dd></div>`).join('')}</dl>`
             : ''
         }<ul class="sizes">${l
           .map(
             o =>
-              `<li><button type="button" data-act="grind-open" data-g="${o.grind}" aria-pressed="${o === d}"><span><b>눈금 ${esc(o.grind)}</b><small>${dots([`${o.n}장`, ...o.levels.map(v => v.name)])}</small></span><em>${o.um}<small>μm</small></em></button>${
-                o === d && o.ids.length
+              `<li><button type="button" data-act="grind-open" data-g="${o.grind}" aria-pressed="${o === d}" aria-expanded="${o === d && !me.shut}"><span><b>${esc(dialName(o))}</b><small>${dots([`${o.n}장`, ...o.levels.map(v => v.name)])}</small></span><em>${o.um}<small>μm</small></em></button>${
+                o === d && !me.shut && o.ids.length
                   ? `<ul>${measured(db)
                       .filter(x => o.ids.includes(x.id))
                       .map(x => one(x, ''))
@@ -140,8 +147,8 @@ function together() {
               }</li>`,
           )
           .join('')}</ul>`
-      : `<div class="oops"><h3>아직 잰 기록이 없어요</h3><p class="mute">${esc(g.name)}로 간 가루를 찍어 눈금마다 모아 보세요.</p></div>`
-  }${old.length ? `<ul class="sizes">${old.map(x => one(x, ` · ${esc(x.grind)}${tag(x)}`)).join('')}</ul>` : ''}${HOW}`;
+      : `<div class="oops"><h3>아직 잰 기록이 없어요</h3><p class="mute">${esc(g.name)}로 간 가루를 찍어 ${clicky(g.id) ? '클릭' : '분쇄도'}마다 모아 보세요.</p></div>`
+  }${old.length ? `<ul class="sizes">${old.map(x => one(x, ` · ${esc(dialOf(x))}${tag(x)}`)).join('')}</ul>` : ''}${HOW}`;
 }
 // 눈금과 크기. 점은 사진 한 장, 채운 점은 맛있던 잔의 가루, 선은 잰 것에서 어림한 크기다
 function spots(g) {
@@ -168,7 +175,7 @@ function spots(g) {
   for (let v = Math.ceil(y0 / gap) * gap; v <= y1; v += gap)
     rules.push(`<path d="M56 ${f(Y(v))}H${W}" stroke="var(--line)"/><text x="44" y="${f(Y(v) + 5)}" text-anchor="end">${v}</text>`);
   for (let v = a; v <= z; v += every) rules.push(`<text x="${f(X(v))}" y="${H - 8}" text-anchor="middle">${v}</text>`);
-  return `<svg class="bell" viewBox="0 0 ${W} ${H}" role="img" aria-label="눈금마다 잰 입자 크기">${rules.join('')}${
+  return `<svg class="bell" viewBox="0 0 ${W} ${H}" role="img" aria-label="분쇄도마다 잰 입자 크기">${rules.join('')}${
     line.length ? `<path d="M${line.map(([v, s]) => `${f(X(v))} ${f(Y(s.um))}`).join('L')}" fill="none" stroke="var(--f)" stroke-width="1.5"/>` : ''
   }${l.map(p => `<circle cx="${f(X(p.grind))}" cy="${f(Y(p.um))}" r="5" fill="${p.good ? 'var(--ink)' : 'var(--bg)'}" stroke="var(--ink)" stroke-width="1.5"/>`).join('')}</svg>`;
 }
@@ -188,7 +195,7 @@ const ready = () => me.batch.filter(o => o.draft);
 const lot = () => {
   const m = new Map();
   for (const { draft: x } of ready()) {
-    const k = `${grinderOf(x.grinderId).name} ${x.grind}`;
+    const k = fullDial(x);
     m.set(k, [...(m.get(k) || []), x.um]);
   }
   return `${[...m]
@@ -200,7 +207,7 @@ const lot = () => {
     .join('')}<ul class="sizes">${me.batch
     .map((o, i) => {
       const x = o.draft,
-        note = [x && `${grinderOf(x.grinderId).name} ${x.grind}`, ...((x && o.res.warn) || []).map(w => SHORT[w])].filter(Boolean).join(' · ');
+        note = [x && fullDial(x), ...((x && o.res.warn) || []).map(w => SHORT[w])].filter(Boolean).join(' · ');
       return `<li><button type="button" data-act="grind-item" data-i="${i}" aria-pressed="${o === me.now}"><span><b>사진 ${i + 1}</b>${note ? `<small>${esc(note)}</small>` : ''}</span><em>${x ? `${x.um}<small>μm</small>` : SHORT[o.res.err]}</em></button></li>`;
     })
     .join('')}</ul>`;
@@ -209,7 +216,10 @@ const lot = () => {
 const warns = x => {
   const u = usual(db, x),
     odd = u && u.n >= 3 && Math.abs(x.um / u.um - 1) > 0.1;
-  return [...me.res.warn.map(w => WARN[w]), odd && '평소와 많이 달라요. 눈금이 맞는지 보고, 한 장 더 찍어 보세요.']
+  return [
+    ...me.res.warn.map(w => WARN[w]),
+    odd && `평소와 많이 달라요. ${clicky(x.grinderId) ? '클릭이' : '분쇄도가'} 맞는지 보고, 한 장 더 찍어 보세요.`,
+  ]
     .filter(Boolean)
     .map(t => `<p class="warn">${t}</p>`)
     .join('');
@@ -615,6 +625,7 @@ export const grindActs = {
       now: null,
       by: x.grinderId,
       dial: x.grind,
+      shut: false,
     });
     full = null;
     renderGrind();
@@ -640,15 +651,16 @@ export const grindActs = {
   'grind-all': () => {
     const x = shownOf();
     clear();
-    Object.assign(me, { id: null, by: x.grinderId, dial: x.grind });
+    Object.assign(me, { id: null, by: x.grinderId, dial: x.grind, shut: false });
     renderGrind();
   },
   'grind-of': el => {
-    Object.assign(me, { by: el.dataset.id, dial: null });
+    Object.assign(me, { by: el.dataset.id, dial: null, shut: false });
     renderGrind();
   },
   'grind-open': el => {
-    me.dial = +el.dataset.g;
+    // 펼쳐진 것을 다시 누르면 접는다
+    Object.assign(me, { dial: +el.dataset.g, shut: el.getAttribute('aria-expanded') === 'true' });
     renderGrind();
   },
   'grind-see': el => {
@@ -663,7 +675,7 @@ export const grindActs = {
     learnDrips(db);
     persist();
     clear();
-    Object.assign(me, { id: null, by: x.grinderId, dial: x.grind });
+    Object.assign(me, { id: null, by: x.grinderId, dial: x.grind, shut: false });
     renderGrind();
     toast('기록을 삭제했어요.', () => {
       keep(db, x);

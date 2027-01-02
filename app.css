@@ -552,7 +552,7 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:18px;heigh
 .sizes .one{min-height:52px;font-size:var(--fs-s)}
 .sizes button>span{min-width:0}
 .sizes button small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.sizes em{white-space:nowrap}
+.sizes em{white-space:nowrap;flex:none}
 .sizes .one em{font-size:var(--fs-m)}
 .roasts{margin:-6px 0 0}
 .roasts div{display:flex;justify-content:space-between;gap:16px;padding:7px 0;font-size:var(--fs-s)}

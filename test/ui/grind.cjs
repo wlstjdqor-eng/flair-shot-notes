@@ -290,7 +290,7 @@ module.exports = async () => {
     await p.tap('[data-act=grind-item][data-i="0"]');
     await p.waitForSelector('[data-i="0"][aria-pressed=true]');
     await p.tap('[data-act=grind-dial][data-d="-1"]');
-    is('따로 정한 것은 그대로', (await rows()).filter(t => /코만|도무스/.test(t)).map(t => /(\d+(\.\d+)?)( ·.*)? \d+ ?μm/.exec(t)[1])[2], '28');
+    is('따로 정한 것은 그대로', (await rows()).filter(t => /코만|도무스/.test(t)).map(t => /(\d+(\.\d+)?)(?:클릭)?( ·.*)? \d+ ?μm/.exec(t)[1])[2], '28');
     is('평균', await p.locator('#view-grind .mean').count(), 1);
     // 떠났다 와도 그대로, 못 잰 사진과 열 수 없는 사진도 눌러 볼 수 있다
     await p.tap('#nav-gear');
@@ -313,6 +313,18 @@ module.exports = async () => {
     is('눈금마다 하나씩', await p.locator('[data-act=grind-open]').count(), 2);
     await p.tap('[data-act=grind-open][data-g="28"]');
     is('고른 눈금', Math.abs(parseInt(await text(p, '.size>b')) / ums[2] - 1) < 0.07, true);
+    // 펼친 것을 다시 누르면 접히고, 한 번 더 누르면 펴진다
+    const unfolded = async () => [await p.locator('[data-act=grind-open]').count(), await p.locator('.sizes ul [data-act=grind-see]').count()];
+    is('고르면 펼친다', await unfolded(), [2, 1]);
+    is('코만단테는 클릭', await text(p, '[data-act=grind-open][data-g="28"] b'), '28클릭');
+    await p.tap('[data-act=grind-open][data-g="28"]');
+    is('다시 누르면 접힌다', await unfolded(), [2, 0]);
+    await p.tap('#nav-gear');
+    await show(p, 'gear');
+    await p.tap('#nav-grind');
+    is('떠났다 와도 접힌 채', await unfolded(), [2, 0]);
+    await p.tap('[data-act=grind-open][data-g="28"]');
+    is('한 번 더 누르면 펴진다', await unfolded(), [2, 1]);
     // 잰 크기가 내리는 법에 보인다
     await p.goto(url + '#dripplan');
     await p.waitForFunction(() => /^약 \d+0μm$/.test(document.getElementById('d-um').textContent));
