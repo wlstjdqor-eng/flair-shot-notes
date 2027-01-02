@@ -178,3 +178,10 @@ ok('추출 기록: 레버를 놓자마자 컵을 들어도 그때까지의 무�
     near(r.finalW, want, 0.7);
   }
 });
+
+ok('블렌드에 섞은 산지', () => {
+  assert.deepEqual(bn.guessOrigin('에티오피아 콜롬비아 블렌드', true), ['에티오피아', '콜롬비아']);
+  assert.equal(bn.fromText({ name: '하우스 블렌드', mix: ['브라질', '에티오피아'] }), '브라질 + 에티오피아');
+  assert.equal(bn.fromText({ name: '하우스 블렌드' }), '');
+  assert.deepEqual(bn.readBean(bn.packBean({ name: '하우스 블렌드', mix: ['브라질', '화성', '블렌드', '브라질'] })).mix, ['브라질']);
+});

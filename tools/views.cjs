@@ -205,6 +205,8 @@ module.exports = {
   menu: ['#plan', MENU],
   menuprice: ['#plan', priced, MENU],
   edit: ['#plan', MENU, '[data-act=edit-bean]'],
+  editblend: ['#plan', d => Object.assign(d.beans.find(b => b.id === d.setup.beanId), { origin: '블렌드', mix: ['에티오피아', '브라질'] }), MENU, '[data-act=edit-bean]'],
+  editweigh: ['#plan', MENU, '[data-act=edit-bean]', '[data-act=weigh-in] >> nth=-1'],
   newbag: ['#plan', MENU, '[data-act=new-bag]'],
   advice: ['#plan', '[data-act=advice]'],
   read: ['#plan', '[data-act=advice]', '[data-act=read-advice]'],

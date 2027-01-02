@@ -5,7 +5,7 @@ import { keeper } from '../plan.js';
 import { spark } from '../chart.js';
 import { bands } from '../art.js';
 import { embedded } from '../ai.js';
-import { originOf, OTHER } from '../beans.js';
+import { fromText } from '../beans.js';
 import { cupOf } from '../taste.js';
 import { cost, won } from '../cost.js';
 import { esc, $, by, real, dayName, clock, latest, planOf, n1, sees, dots, grinderOf } from './base.js';
@@ -94,8 +94,8 @@ function past(b) {
 // 다 마신 원두 줄의 앞(그림과 이름)과 뒤(⋯). bare: 내린 적이 없는 원두의 줄
 export function pastHead(b) {
   const id = esc(b.id),
-    from = originOf(b),
-    who = `<i>${art(b, true)}</i><div class="who"><h3>${named(b)}</h3><p>${esc(dots([b.roaster, from === OTHER || b.name.includes(from) ? '' : from, b.level]))}</p><p class="cn">${esc(cupOf(b).join(', '))}</p></div>`,
+    from = fromText(b),
+    who = `<i>${art(b, true)}</i><div class="who"><h3>${named(b)}</h3><p>${esc(dots([b.roaster, from, b.level]))}</p><p class="cn">${esc(cupOf(b).join(', '))}</p></div>`,
     more = `<button type="button" class="back" data-act="bean-menu" data-id="${id}" aria-label="${esc(b.name)} 메뉴"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.500 12h.01M12 12h.01M18.500 12h.01"/></svg></button>`,
     bare = (href, say) => `<li><a href="${href}" data-act="bean-menu" data-id="${id}">${who}<p class="none">${say}</p></a>${more}</li>`;
   return { who, more, bare };
@@ -121,8 +121,8 @@ function poster(b, cur, solo) {
         ? 'class="bag hero" draggable="false" href="#plan"'
         : `class="bag" draggable="false" data-act="${b.wait ? 'got-bean' : 'use-bean'}" data-id="${esc(b.id)}" href="${b.wait ? '#brew' : '#plan'}"`) +
       hues(b),
-    from = originOf(b);
-  const head = `${band(b)}<div class="nm"><p>${esc(b.wait ? dots([b.roaster, '배송 중']) : b.roaster || (b.example ? '예시' : ' '))}</p><h2>${named(b)}</h2><span>${esc(dots([from === OTHER || b.name.includes(from) ? '' : from, b.level]))}</span><span class="cn">${esc(cupOf(b).slice(0, 6).join(', '))}</span></div>`,
+    from = fromText(b);
+  const head = `${band(b)}<div class="nm"><p>${esc(b.wait ? dots([b.roaster, '배송 중']) : b.roaster || (b.example ? '예시' : ' '))}</p><h2>${named(b)}</h2><span>${esc(dots([from, b.level]))}</span><span class="cn">${esc(cupOf(b).slice(0, 6).join(', '))}</span></div>`,
     go = t => (solo ? `<b class="btn main">${t}</b>` : '');
   const su = planOf(b.id),
     s = beanShots(b.id).find(x => sees(x, 'p')),

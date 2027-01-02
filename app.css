@@ -207,6 +207,13 @@ dialog.pic{width:min(860px,calc(100vw - 32px));padding:0;overflow:hidden}
 .wb .tip{min-height:20px}
 .wb[data-step=off] .tip{display:none}
 .wb .btn{background:var(--ink);color:var(--on)}
+.weigh{display:flex;flex-wrap:wrap;gap:0 24px;margin-top:-6px}
+.weigh>.wb{flex:1;padding:16px 16px 12px}
+.weigh>.wb output{font-size:76px}
+.weigh .by{font-size:var(--fs-s);color:var(--mute)}
+.weigh>.wb[data-step=off] output{font-size:var(--fs-m)}
+.mix{display:grid;gap:10px}
+.mix:empty{display:none}
 .pic .in>.acts2{position:sticky;bottom:-32px;z-index:1;background:light-dark(#fff,#121110);margin:0 -32px -32px;padding:14px 32px 32px}
 .pic .in>.dh{top:-32px;margin:-32px -32px 0;padding:28px 20px 4px 32px}
 .menu{display:grid;border-bottom:1px solid var(--line)}

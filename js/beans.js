@@ -41,20 +41,21 @@ export const BLEND = '블렌드',
 export const ORIGINS = [...PLACES.map(p => p[0]), BLEND];
 
 // 상품명에서 나라를 읽는다. 나라가 둘 이상이거나 블렌드라고 적혀 있으면 블렌드, 모르겠으면 빈 글자
-export function guessOrigin(name) {
+export function guessOrigin(name, all = false) {
   const low = String(name || '').toLowerCase(),
     flat = low.replace(/[^0-9a-zñ가-힣]+/g, ''),
     words = low
       .split(/[^0-9a-zñ가-힣]+/)
       .map(w => w.replace(/(커피|원두)$/, ''))
       .filter(Boolean);
-  if (/블렌드|블랜드|blend/.test(flat)) return BLEND;
+  if (!all && /블렌드|블랜드|blend/.test(flat)) return BLEND;
   // 나라 이름은 어디에 붙어 있어도 읽는다. 지역 이름은 낱말의 첫머리에 있을 때만, 짧으면 낱말째 같을 때만 읽는다("가요계"는 가요가 아니다)
   const country = n => (n === '인도' ? flat.replaceAll('인도네시아', '') : flat).includes(n);
   const place = w =>
     w.length < (/^[a-z]/.test(w) ? 5 : 3) ? words.includes(w) : words.some(x => x.startsWith(w)) || (w.length > 4 && flat.includes(w));
   let hit = PLACES.filter(([n]) => country(n));
   if (!hit.length) hit = PLACES.filter(([, list]) => list.split(' ').some(place));
+  if (all) return hit.map(p => p[0]);
   return hit.length > 1 ? BLEND : hit.length ? hit[0][0] : '';
 }
 // 쇼핑몰 상품명을 그대로 붙여 넣으면 앞의 [로스터리]와 몇 g인지를 떼어 내고, 로스팅 정도도 적혀 있으면 읽는다
@@ -80,6 +81,14 @@ export function readLabel(text) {
   return { name, roaster, size, level: (name.match(/중약배전|중강배전|약배전|중배전|강배전/) || [''])[0] };
 }
 export const originOf = b => b.origin || guessOrigin(b.name) || OTHER;
+// 블렌드에 섞은 산지로 적을 수 있는 나라
+export const cleanMix = l => [...new Set([l || []].flat())].filter(x => ORIGINS.includes(x) && x !== BLEND);
+// 원두 이름 곁에 적는 산지. 블렌드는 섞은 나라들을 적는다. 이름에 이미 있는 나라는 되풀이하지 않는다
+export const fromText = b => {
+  const from = originOf(b),
+    mix = from === BLEND ? cleanMix(b.mix) : [];
+  return mix.length ? mix.join(' + ') : from === OTHER || b.name.includes(from) ? '' : from;
+};
 
 // 원두를 추가한 때. 예전 기록에는 없어서 만든 순간이 담긴 id에서 읽는다
 export const bornAt = b => {
@@ -128,7 +137,7 @@ export const fromLink = x =>
   JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(atob(x.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0))));
 
 // 판매처에서 읽은 원두 정보를 주소 하나에 담는다. 그 주소를 열면 원두 추가 창이 채워진 채로 열린다(tools/bean.mjs).
-// name 부르기 쉬운 이름, title 판매처의 상품명, roaster, level, cup, origin, sizes 파는 양[g], prices 그 양마다의 값[원], roast 로스팅한 날, url 판매처
+// name 부르기 쉬운 이름, title 판매처의 상품명, roaster, level, cup, origin, mix 블렌드에 섞은 나라들, sizes 파는 양[g], prices 그 양마다의 값[원], roast 로스팅한 날, url 판매처
 const LEVEL = ['약배전', '중약배전', '중배전', '중강배전', '강배전'];
 export const text = (x, n) => (typeof x === 'string' ? x.replace(/\s+/g, ' ').trim().slice(0, n) : '');
 export function packBean(x) {
@@ -139,6 +148,7 @@ export function packBean(x) {
     l: x.level,
     c: x.cup,
     o: x.origin,
+    m: [x.mix || []].flat(),
     g: [x.sizes || []].flat(),
     p: [x.prices || []].flat(),
     d: x.roast,
@@ -162,6 +172,7 @@ export function readBean(from) {
       level: LEVEL.includes(a.l) ? a.l : '',
       cup: text(a.c, 160),
       origin: [...ORIGINS, OTHER].includes(a.o) ? a.o : '',
+      ...(m => (m.length ? { mix: m } : {}))(cleanMix(a.m)),
       ...(l => ({ sizes: l.map(x => x[0]), prices: l.map(x => x[1]) }))(
         [a.g]
           .flat()

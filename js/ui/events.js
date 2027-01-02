@@ -4,7 +4,7 @@ import { db, uid, dump } from '../store.js';
 import { aimed, measure } from '../coach.js';
 import { embedded } from '../ai.js';
 import { cost, won } from '../cost.js';
-import { readLabel, packBean } from '../beans.js';
+import { readLabel, packBean, guessOrigin, BLEND } from '../beans.js';
 import { nearest } from '../follow.js';
 import { ASKS } from '../code.js';
 import { CMD } from '../ble.js';
@@ -41,7 +41,24 @@ import { setTone, dripTones } from '../taste.js';
 import { renderShot, saveFix, fixShot } from './shot.js';
 import { pop, bar, DONE, away } from './window.js';
 import { readAdvice, openAdvice } from './advice.js';
-import { finishBean, leaveBean, priced, billed, typedWon, grams, offered, newBag, editBean, takeKit, saveBag, nameCup, beanMenu } from './beans.js';
+import {
+  finishBean,
+  leaveBean,
+  priced,
+  billed,
+  typedWon,
+  grams,
+  offered,
+  newBag,
+  editBean,
+  takeKit,
+  saveBag,
+  nameCup,
+  beanMenu,
+  weighIn,
+  weighOff,
+  mixDrop,
+} from './beans.js';
 import { coachActs } from './coachlist.js';
 import { shotOfAdvice, PLAN, busy, send, setTalk, renderCoach, waitingTab, talkOn } from './coach.js';
 import { CUP_PLAN, askCupAgain, dropCupAsk, sendCup, stopCup, talkCup } from './dripcoach.js';
@@ -69,16 +86,22 @@ $('dlg-form').addEventListener('submit', e => {
         origin: $('b-origin').value,
         price: typedWon(),
       },
-      size = grams('b-size');
+      size = grams('b-size'),
+      g = $('b-left') ? parseFloat($('b-left').value) : NaN,
+      kept = g >= 0 && g <= 5000,
+      weighed = !!(S.pour && S.pour.g && !S.typedG);
     if (!v.name) return;
     const b = by(db.beans, f.id),
       d = S.editing || {};
     if (d.art) v.art = d.art;
+    v.mix = (v.origin || guessOrigin(v.name)) === BLEND && d.mix && d.mix.length ? d.mix : undefined;
     if (!b) {
       const n = { id: d.id || uid(), at: Date.now(), ...v, size, care: true };
+      if (kept) n.left = { g: r1(g), at: Date.now() };
       db.beans.unshift(n);
       if (!('sizes' in d)) return choose(n.id);
       for (const k of ['title', 'url']) if (d[k]) n[k] = d[k];
+      if (weighed || kept) return choose(n.id); // 저울에 올려 봤거나 남은 양을 적었으면 이미 받은 원두다
       n.wait = true;
       persist();
       $('dlg').close();
@@ -88,11 +111,10 @@ $('dlg-form').addEventListener('submit', e => {
     // 이미 있던 원두는 구매한 양을 적으면 그때부터 관리한다. 남은 양은 고쳐 적었을 때만 바꾼다
     const old = stock(b),
       su = b.id === db.setup.beanId ? db.setup : (db.plans || {})[b.id],
-      auto = su && how.untouched(db, su),
-      g = $('b-left') ? parseFloat($('b-left').value) : NaN;
+      auto = su && how.untouched(db, su);
     Object.assign(b, v, { size });
     if (size) b.care = true;
-    if (old && g >= 0 && g <= 5000 && g !== old.g) b.left = { g: r1(g), at: Date.now() };
+    if (kept && (!old || g !== old.g)) b.left = { g: r1(g), at: Date.now() };
     else if (!size && !(g >= 0)) delete b.left;
     if (auto) how.toFit(db, su);
     if (b.id === db.setup.beanId) relearn();
@@ -541,6 +563,9 @@ export const acts = {
   'got-bean': el => newBag(el.dataset.id),
   'weigh-bean': el => newBag(el.dataset.id, true),
   'bean-apart': () => editBean('', offered),
+  'weigh-in': el => weighIn(el.dataset.to),
+  'weigh-off': () => weighOff(),
+  'mix-del': el => mixDrop(el.dataset.v),
   'copy-bean': () => copy(location.origin + location.pathname + packBean(offered), '주소를 복사했어요.'),
   reart: () => {
     const b = $('dlg-form').querySelector('canvas').bean;
@@ -623,7 +648,7 @@ document.addEventListener('click', e => {
   if (d.size) {
     $('b-size').value = d.size;
     if (d.price) $('b-price').value = d.price;
-    S.typedG = true;
+    if (S.weighTo !== 'b-left') S.typedG = true;
     billed();
     return;
   }
@@ -651,7 +676,7 @@ document.addEventListener('click', e => {
   tasted('notes');
 });
 document.addEventListener('input', e => {
-  if (e.target.id === 'b-size') S.typedG = true;
+  if (e.target.id === (S.weighTo || 'b-size')) S.typedG = true;
   if (['b-size', 'b-price', 'b-name', 'b-level'].includes(e.target.id)) billed();
 });
 document.addEventListener('change', e => {

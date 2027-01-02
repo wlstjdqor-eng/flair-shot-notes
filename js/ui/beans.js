@@ -3,7 +3,7 @@ import * as how from '../plan.js';
 import { db, localDate, uid } from '../store.js';
 import { aimed } from '../coach.js';
 import { embedded } from '../ai.js';
-import { OTHER, readLabel, readBean, guessOrigin, ORIGINS, sameBean } from '../beans.js';
+import { OTHER, BLEND, readLabel, readBean, guessOrigin, cleanMix, ORIGINS, sameBean } from '../beans.js';
 import { cost, won, bills } from '../cost.js';
 import { doseOf } from '../fit.js';
 import { Pour } from '../pour.js';
@@ -102,6 +102,7 @@ export function newBag(id, first, from) {
     buy = priced(from, b);
   S.pour = new Pour();
   S.typedG = false;
+  S.weighTo = null;
   pictured(
     'bag',
     b,
@@ -111,6 +112,49 @@ export function newBag(id, first, from) {
   pouring();
   billed();
 }
+// 원두 추가와 수정 창에서 저울로 재기. to는 잰 값을 적을 칸
+const weighBtns = left =>
+  `<div class="weigh" id="b-weigh"><button type="button" class="link" data-act="weigh-in" data-to="b-size">${left ? '구매한 양 ' : ''}저울로 재기</button>${left ? '<button type="button" class="link" data-act="weigh-in" data-to="b-left">남은 양 저울로 재기</button>' : ''}</div>`;
+export function weighIn(to) {
+  unpour();
+  S.pour = new Pour();
+  S.typedG = false;
+  S.weighTo = to;
+  $('b-weigh').innerHTML =
+    `<div class="wb" id="wb"><p id="wb-say"></p><output id="wb-g"></output><p class="tip" id="wb-tip"></p><p class="by">${to === 'b-left' ? '남은 양' : '구매한 양'}에 적어요 · <button type="button" class="link" data-act="weigh-off">그만 재기</button></p></div>`;
+  pouring();
+  $('wb').scrollIntoView({ block: 'nearest' });
+}
+export function weighOff() {
+  unpour();
+  $('b-weigh').outerHTML = weighBtns(!!$('b-left'));
+}
+// 블렌드에 섞은 산지. 나라가 블렌드일 때만 보인다
+function mixes() {
+  const b = S.editing,
+    el = $('b-mix');
+  if (!b || !el) return;
+  const name = readLabel($('b-name').value).name,
+    on = ($('b-origin').value || guessOrigin(name)) === BLEND;
+  if (!b.mixed) b.mix = b.mix && b.mix.length ? b.mix : b.named;
+  const l = on ? cleanMix(b.mix) : [];
+  el.innerHTML = on
+    ? `<label>섞은 산지<select id="b-mixadd">${opts(
+        [['', '나라 더하기'], ...ORIGINS.filter(x => x !== BLEND && !l.includes(x)).map(x => [x, x])],
+        '',
+      )}</select></label>${l.length ? `<div class="chips">${l.map(x => `<button type="button" data-act="mix-del" data-v="${x}" aria-label="${x} 빼기">${x} ×</button>`).join('')}</div>` : ''}`
+    : '';
+  if (on) {
+    const more = el.closest('details');
+    if (more) more.open = true;
+    $('b-mixadd').onchange = e => mixSet([...l, e.target.value]);
+  }
+}
+export function mixSet(l) {
+  Object.assign(S.editing, { mix: cleanMix(l), mixed: true });
+  mixes();
+}
+export const mixDrop = x => mixSet(cleanMix(S.editing.mix).filter(o => o !== x));
 // 용기를 올리면 영점, 담으면 무게. 저울이 없으면 구매한 양을 그대로 쓴다
 export function pouring(ev) {
   const el = $('wb');
@@ -118,14 +162,15 @@ export function pouring(ev) {
   const on = gear.live('scale') || (Date.now() - gear.scale.last < 5000 && gear.scale.status !== 'off'),
     { g } = S.pour,
     b = by(db.beans, $('dlg-form').dataset.id) || {},
-    label = b.bought || b.size,
+    label = $('dlg-form').dataset.kind === 'bag' && (b.bought || b.size),
     d = g && label ? r1(g - label) : null;
   if (ev === 'zero') {
     if (S.pour.g == null) beep(880);
     flow.tare(flow.load);
     tare();
   } else if (ev === 'set' && g && !S.typedG) {
-    $('b-size').value = g;
+    $(S.weighTo || 'b-size').value = g;
+    if (S.weighTo) billed();
   }
   el.dataset.step = !on ? 'off' : g && Math.abs(S.pour.now - g) < 0.3 ? 'done' : S.pour.step;
   put(
@@ -242,6 +287,7 @@ export function nameCup(x) {
 // fill은 판매처에서 읽어 온 정보 (js/beans.js의 readBean)
 export function editBean(id, fill) {
   unpour();
+  S.weighTo = null;
   const old = by(db.beans, id),
     b = (S.editing = old
       ? { ...old }
@@ -261,19 +307,20 @@ export function editBean(id, fill) {
               }
             : {}),
         }),
-    left = old && !b.done && !b.wait ? stock(old) : null;
+    left = old && !b.done && !b.wait ? stock(old) : null,
+    keeps = !b.done && !b.wait; // 남은 양을 적을 수 있는 원두
   const level = `<label>로스팅 정도<select id="b-level">${opts(
       LEVELS.map(x => [x, x]),
       b.level,
     )}</select></label>`,
     cup = `<label>컵노트<input id="b-cup" autocomplete="off" value="${esc(b.cup)}"${old || fill ? '' : ' placeholder="딸기, 자두, 꿀"'}></label>`,
-    where = `<div class="two"><label>로스터리<input id="b-roaster" value="${esc(b.roaster)}"></label><label>나라<select id="b-origin"></select></label></div>`;
+    where = `<div class="two"><label>로스터리<input id="b-roaster" value="${esc(b.roaster)}"></label><label>나라<select id="b-origin"></select></label></div><div class="mix" id="b-mix"></div>`;
   const alone = fill && !embedded() && !db.beans.some(x => !x.example) && !db.shots.some(real);
   pictured(
     'bean',
     b,
     `${bar(old ? '원두 수정' : '원두 추가')}${alone ? '<p class="tip lone">이 창에는 지난 기록이 없어요. 앱을 쓰던 Safari에 이 주소를 붙여 넣어 열어 주세요. <button type="button" class="link" data-act="copy-bean">주소 복사</button></p>' : ''}<label>원두 이름<input id="b-name" required autocomplete="off" value="${esc(b.name)}"${old ? '' : ' placeholder="[로스터리] 원두 이름"'}></label><p class="tip" id="b-read"></p>
-    <div class="two">${roastField(b.roast)}${level}</div><div class="two${left ? ' three' : ''}">${sizeField(b.size)}${priceField(b.price)}${left ? `<label>남은 양 (g)<input id="b-left" type="number" inputmode="decimal" step="any" value="${left.g}"></label>` : ''}</div>${old ? '' : fill && fill.sizes.length ? sizeChips(fill.sizes.length > 1 ? fill.sizes : [], fill.prices) : SIZES}${BILL}${cup}
+    <div class="two">${roastField(b.roast)}${level}</div><div class="two${keeps ? ' three' : ''}">${sizeField(b.size)}${priceField(b.price)}${keeps ? `<label>남은 양 (g)<input id="b-left" type="number" inputmode="decimal" step="any" value="${left ? left.g : ''}"${old ? '' : ' placeholder="새것이면 비움"'}></label>` : ''}</div>${old ? '' : fill && fill.sizes.length ? sizeChips(fill.sizes.length > 1 ? fill.sizes : [], fill.prices) : SIZES}${weighBtns(keeps)}${BILL}${cup}
     ${old || fill ? where : `<details><summary>더 적기</summary><div class="deep">${where}</div></details>`}
     <div class="acts2"><button class="btn main" type="submit">저장</button>${old ? '<button class="link danger" type="button" data-act="del-bean">원두 삭제</button>' : ''}</div>`,
   );
@@ -292,7 +339,10 @@ export function editBean(id, fill) {
       if (x.level && [b.level, auto.level].includes($('b-level').value)) $('b-level').value = x.level;
       auto = x;
     } // 이름에 적혀 있으면 채워 둔다. 직접 고친 값은 건드리지 않는다
-    $('b-origin').innerHTML = opts([['', o ? `자동 (${o})` : '자동'], ...[...ORIGINS, OTHER].map(x => [x, x])], pick);
+    $('b-origin').innerHTML = opts([['', o ? `자동 (${o})` : '자동'], ...[BLEND, ...ORIGINS.filter(x => x !== BLEND), OTHER].map(x => [x, x])], pick);
+    const two = guessOrigin(x.name, true);
+    b.named = two.length > 1 ? two : [];
+    mixes();
   };
   // 컵노트를 적으면 그림도 따라 바뀐다
   let wait;
@@ -309,7 +359,11 @@ export function editBean(id, fill) {
     read(e);
     see();
   };
-  $('b-cup').oninput = $('b-origin').onchange = see;
+  $('b-cup').oninput = see;
+  $('b-origin').onchange = () => {
+    mixes();
+    see();
+  };
   $('dlg-form').dataset.id = old ? id : '';
   billed();
 }

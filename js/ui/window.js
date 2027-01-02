@@ -154,6 +154,7 @@ export function away() {
     ed = S.editing,
     at = openCup(),
     byHand = S.typedG,
+    weighing = !!S.pour,
     parts = [...f.childNodes];
   $('dlg').close();
   if (!keep) return;
@@ -166,7 +167,7 @@ export function away() {
       Object.assign(f.dataset, was);
       $('dlg').className = cls;
       S.editing = ed;
-      if (kind === 'bag') {
+      if (weighing) {
         S.pour = new Pour();
         S.typedG = byHand;
         pouring();
