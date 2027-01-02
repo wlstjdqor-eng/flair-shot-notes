@@ -50,7 +50,7 @@ import { toggleMic } from './mic.js';
 import { dripActs } from './dripgo.js';
 import { againCup, dripLogActs, dropDrips, renderDripLog, saveDripFix, saveGrain } from './driplog.js';
 import { grindActs } from './grind.js';
-import { likeLast, takeNext, likeStart, setIce } from './drip.js';
+import { likeLast, takeNext, likeStart, setIce, pickRecipe, chooseWay } from './drip.js';
 import { renderGear, knownText, connect, onScale, LEAST, copy, report, bring, saveFile } from './gear.js';
 import { quiet, route, goTo, home, cameFrom, tops } from './nav.js';
 
@@ -180,6 +180,8 @@ export const acts = {
   'drip-last': likeLast,
   'drip-take': takeNext,
   'drip-fit': likeStart,
+  'drip-recipes': pickRecipe,
+  'drip-way': b => chooseWay(b.dataset.id),
   'drip-ice': b => setIce(b.dataset.ice === '1'),
   why: openWhy,
   'to-fit': useFit,

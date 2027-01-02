@@ -22,6 +22,8 @@ import {
   wayOf,
 } from '../../js/drip.js';
 import * as nx from '../../js/next.js';
+import { RECIPES, ranked, rootOf, tuned } from '../../js/recipes.js';
+import { bypassOf, recipeFor, turnsOf } from '../../js/drip.js';
 import * as taste from '../../js/taste.js';
 import { lose, supply } from '../../js/fresh.js';
 import { Pot, hand } from '../../js/pot.js';
@@ -66,7 +68,7 @@ ok('붓는 순서: 뜸부터 끝까지 늘기만 하고 마지막은 정한 물'
     }
   const five = startOf(bean('중배전'), { way: wayOf('five'), dose: 20 });
   five.pour = 300;
-  assert.deepEqual([tos(five), ats(five), endOf(five)], [[60, 120, 180, 240, 300], [0, 45, 90, 135, 180], 210]); // 4:6 방식 그대로
+  assert.deepEqual([tos(five), ats(five), endOf(five)], [[50, 120, 180, 240, 300], [0, 45, 90, 135, 180], 210]); // 4:6 방식 그대로
 });
 ok('값 바꾸기: 원두를 바꾸면 비율을 지키고, 붓는 법을 고치면 직접 정한 방식이 된다', () => {
   const su = { ...startOf(bean('중배전')), dose: 20 };
@@ -610,4 +612,62 @@ ok('연습: 사람처럼 붓고 드리퍼를 들면 끝난다', () => {
   for (let t = 0; t < 200 && !end; t += 0.1) if (pot.feed(t, pour(t), false, PLAN) === 'done') end = t;
   near(pot.endT, 181, 1);
   near(pot.w, 300, 1);
+});
+
+ok('레시피: 공개된 값 그대로 나오고, 배전도에 맞춰 옮기고, 차례를 고쳐도 어디서 왔는지 안다', () => {
+  const b = bean('중약배전'),
+    db = { beans: [b], grinders: [{ id: 'c40', step: 1 }], drips: [], drip: { plans: {} } },
+    at = (id, x = b) => recipeFor({ ...db, beans: [x] }, startOf(x), id);
+  for (const r of RECIPES) {
+    const su = at(r.id);
+    assert.deepEqual(
+      tos(su),
+      r.steps.map(s => s.to),
+      r.name,
+    );
+    assert.deepEqual(
+      ats(su),
+      r.steps.map(s => s.at),
+      r.name,
+    );
+    assert.ok(endOf(su) === r.end && su.dose === r.dose && su.water <= 99);
+    for (const s of stagesOf(change(su, 'dose', 12))) assert.ok(s.to > s.from && s.shape && s.rate > 0);
+  }
+  assert.ok(tuned(RECIPES[0], bean('강배전')).clicks > tuned(RECIPES[0], bean('약배전')).clicks);
+  const su = at('devil');
+  assert.deepEqual(turnsOf(stagesOf(su)), [{ at: 105, k: 'open' }]);
+  const x = change(su, 'at2', 80);
+  assert.deepEqual([x.way.id, rootOf(x.way), ats(x), valueOf(x, 'at2')], ['', 'devil', [0, 30, 80], 80]);
+  assert.deepEqual(tos(change(su, 'to1', 130)), [60, 130, 280]);
+  assert.deepEqual(tos(change(su, 'to1', 999)), [60, 275, 280]); // 다음 차례를 넘지 않는다
+  assert.deepEqual(ats(change(su, 'wait', 40)), [0, 40, 85]);
+  assert.equal(change(at('soak'), 'wait', 50).way.id, 'soak'); // 한 번에 다 붓는 것에는 없는 값
+  assert.equal(change(su, 'n', 3).way.steps, undefined);
+  assert.equal(bypassOf(at('center')), 100);
+  // 그 레시피로 내린 적이 있으면 그때 값에서 이어 간다
+  db.drips = [{ id: 'r', at: 1, setup: { ...su, grind: 25 } }];
+  assert.equal(recipeFor(db, startOf(b), 'devil').grind, 25);
+  assert.equal(recipeFor(db, startOf(b), 'devil', true).grind, su.grind);
+});
+ok('레시피 고르기: 볶은 정도와 향에 어울리는 것이 앞에 온다', () => {
+  const ids = x => ranked({ id: 'x', ...x }).map(r => r.id);
+  assert.equal(ids({ name: '예가체프 워시드', level: '약배전', cup: '레몬, 자스민' })[0], 'hoff');
+  assert.equal(ids({ name: '블렌드', level: '중강배전', cup: '초콜릿, 견과' })[0], 'devil');
+  assert.deepEqual(
+    ranked(null, true)
+      .map(r => r.id)
+      .sort(),
+    ['five', 'three', 'two'],
+  ); // 아이스로 공개된 것만
+});
+ok('스위치를 누르는 손의 무게는 물로 세지 않는다', () => {
+  const pot = new Pot(),
+    su = recipeFor({ beans: [], grinders: [], drips: [] }, startOf(null), 'devil'),
+    stages = stagesOf(su),
+    plan = { dose: 20, stages, end: endOf(su) },
+    pour = hand(stages, endOf(su));
+  pot.begin(0, stages);
+  for (let t = 0; t < 190 && pot.step === 'run'; t += 0.1) pot.feed(t, pour(t) + (t > 106 && t < 107.5 ? 180 : 0), false, plan);
+  near(pot.w, 280, 1);
+  assert.equal(pot.starts.length, 3);
 });

@@ -5,7 +5,7 @@ import { ageAt } from '../fresh.js';
 import { cost, won } from '../cost.js';
 import { cupOf } from '../taste.js';
 import {
-  WAYS,
+  bypassOf,
   change,
   clockOf,
   drips,
@@ -18,14 +18,15 @@ import {
   same,
   setupOf,
   firstOf,
+  recipeFor,
   sizeOf,
   swap,
   stagesOf,
   valueOf,
-  wayOf,
 } from '../drip.js';
+import { ACTS, HIGH, SHAPES, aboutWay, kin, ranked, recipeOf, rootOf, stress } from '../recipes.js';
 import { about, learnDrips, nextOf } from '../next.js';
-import { drawnSteps, small, steps } from '../pours.js';
+import { drawnSteps, shape, small, steps } from '../pours.js';
 import { S } from './state.js';
 import { $, by, dayName, dots, esc, grinderOf, n1, opts, persist, persistSoon, r2, toast } from './base.js';
 import { art, arts, grouped, life, score, stock } from './beaninfo.js';
@@ -33,6 +34,7 @@ import { band, hues, lamps, named, pastHead, pastList, tabs } from './brew.js';
 import { MINUS, PLUS, CHEV } from './plan.js';
 import { goTo, tops } from './nav.js';
 import { forget } from './dripgo.js';
+import { bar, pop } from './window.js';
 import { put } from './go.js';
 
 export const DRIP = ['drip', 'dripplan', 'dripgo'];
@@ -89,7 +91,7 @@ function poster(b, cur, solo) {
     mix = [`${n1(su.water)}℃`, `${n1(su.pour)}g`],
     go = t => (solo ? `<b class="btn main">${t}</b>` : '');
   return `<a ${to}>${band(b)}<div class="nm"><p>${esc(b.wait ? dots([b.roaster, '배송 중']) : b.roaster || (b.example ? '예시' : ' '))}</p><h2>${named(b)}</h2><span>${esc(b.level || '')}</span><span class="cn">${esc(cupOf(b).slice(0, 6).join(', '))}</span></div>
-    <div class="cv"><p><b>${su.ice ? '아이스 ' : ''}${s ? `${dayName(s.at)} 추출` : '레시피'}</b><span>${dots(s ? [score(s.taste), ...mix] : [...mix, clockOf(end)])}</span></p>${seen ? spark(small(s.data.t, s.data.w), Math.max(s.endT || 0, s.data.t.at(-1)), 'big') : spark(drawnSteps(stagesOf(su), end), end, 'big')}</div>
+    <div class="cv"><p><b>${su.ice ? '아이스 ' : ''}${s ? `${dayName(s.at)} 추출` : esc(su.way.name)}</b><span>${dots(s ? [score(s.taste), ...mix] : [...mix, clockOf(end)])}</span></p>${seen ? spark(small(s.data.t, s.data.w), Math.max(s.endT || 0, s.data.t.at(-1)), 'big') : spark(drawnSteps(stagesOf(su), end), end, 'big')}</div>
     ${b.wait ? '<p class="got">도착하면 무게 재기</p>' : life(b, true, true) || `<p class="got">${age(b)}</p>`}<dl class="facts">${
       b.wait
         ? (b.size ? f('주문한 양', n1(b.size), 'g') : '') + (c ? f('한 잔', won(c.cup), '원') : '')
@@ -111,12 +113,79 @@ const pick = (key, name, list, val) =>
   `<label class="cap"><b></b>${CHEV}<select id="d-${key}" data-set="${key}" aria-label="${name}">${opts(list, val)}</select></label>`;
 const stepper = (key, label, step, unit) =>
   `<div class="line"><label for="d-${key}">${label} (${unit})</label><div class="step"><button type="button" data-step="${-step}" data-key="${key}" aria-label="${label} 줄이기">${MINUS}</button><input id="d-${key}" data-set="${key}" type="number" inputmode="decimal" step="any"><button type="button" data-step="${step}" data-key="${key}" aria-label="${label} 늘리기">${PLUS}</button></div></div>`;
+// 이 원두에 어울리는 레시피 셋. 고른 것이 그 밖에 있으면 끝에 넣는다. 누르면 그 값으로 바뀐다
+function shortlist() {
+  const su = mine(),
+    all = ranked(by(db.beans, su.beanId), su.ice),
+    cur = all.find(x => x.id === rootOf(su.way)),
+    top = all.slice(0, 3);
+  if (cur && !top.includes(cur)) top[2] = cur;
+  return (
+    top
+      .map(
+        x =>
+          `<button type="button" data-act="drip-way" data-id="${x.id}" aria-pressed="${x === cur}"><b>${esc(x.name)}</b><span>${esc(x.r.who)}</span><em>${esc(dots([stress(x.r).join(', '), x.say]))}</em></button>`,
+      )
+      .join('') + `<button type="button" class="all" data-act="drip-recipes"><b>모두 보기</b><span>${all.length}가지</span></button>`
+  );
+}
+// 맛 넷을 가는 선 위의 점으로
+const scales = r =>
+  `<dl class="sca">${[
+    ['산미', r.acid],
+    ['단맛', r.sweet],
+    ['무게감', r.body],
+    ['깔끔함', r.clear],
+  ]
+    .map(([k, v]) => `<div><dt>${k}</dt><dd aria-label="4 가운데 ${v}"><i style="left:${v * 25}%"></i></dd></div>`)
+    .join('')}</dl>`;
+// 레시피를 모두 보는 창. 이 원두에 어울리는 것부터
+export function pickRecipe() {
+  const su = mine(),
+    b = by(db.beans, su.beanId),
+    cur = rootOf(su.way);
+  pop(
+    'recipes',
+    bar('레시피', esc(b ? `${b.name}에 어울리는 순서. 배전도, 가공, 컵노트로 어림했어요` : '원두를 고르면 어울리는 순서로 보여 드려요')) +
+      `<div class="rcps">${ranked(b, su.ice)
+        .map(x => {
+          const v = recipeFor(db, su, x.id),
+            end = endOf(v);
+          return `<button type="button" data-act="drip-way" data-id="${x.id}" aria-pressed="${x.id === cur}"><div><p><b>${esc(x.name)}</b><span>${esc(x.r.who)}</span>${x.good ? '<i>잘 맞음</i>' : ''}</p><p class="w">${esc(dots([stress(x.r).join(', '), x.say]))}</p><p>${esc(x.r.say)}</p><p class="n">${dots([`${n1(v.dose)}g`, `물 ${n1(v.pour)}g`, `${n1(v.water)}℃`, `분쇄도 ${v.grind}`, clockOf(end)])}</p></div>${scales(x.r)}${spark(drawnSteps(stagesOf(v), end), end, 'pour')}</button>`;
+        })
+        .join('')}</div>`,
+    { cls: 'wide' },
+  );
+}
+export function chooseWay(id) {
+  const su = mine();
+  if ($('dlg').open) $('dlg').close();
+  if (su.way.id === id) return;
+  turnTo(recipeFor(db, su, id), `${aboutWay(id).name} 값으로 맞췄어요.`, true);
+}
+// 공개된 레시피의 설명과 차례. 차례마다 때와 물을 고칠 수 있다
+function details(su) {
+  const r = recipeOf(rootOf(su.way));
+  if (!r || !su.way.steps)
+    return `<div class="lines">${stepper('soak', '뜸 들이는 물', 5, 'g')}${stepper('wait', '뜸 들이는 시간', 5, '초')}${stepper('n', '뜸 뒤에 나눠 붓기', 1, '번')}${stepper('gap', '붓는 간격', 5, '초')}${stepper('end', '다 내려오는 때', 5, '초')}</div>`;
+  const l = stagesOf(su),
+    tiny = (key, label, step) =>
+      `<div class="step"><button type="button" data-step="${-step}" data-key="${key}" aria-label="${label} 줄이기">${MINUS}</button><input id="d-${key}" data-set="${key}" type="number" inputmode="decimal" step="any" aria-label="${label}"><button type="button" data-step="${step}" data-key="${key}" aria-label="${label} 늘리기">${PLUS}</button></div>`;
+  return `<div class="rcd"><div><p class="w">${esc(r.say)}</p><p>${esc(r.tip)}</p>${bypassOf(su) ? `<p>다 내린 뒤 컵에 뜨거운 물 ${bypassOf(su)}g을 더해요.</p>` : ''}</div><div><p>강조되는 맛 ${stress(r).join(', ')}</p><p>공개된 값 ${dots([`${r.dose}g`, `물 ${r.pour}g`, `${r.water}℃`, `${r.grind}${r.guess ? '' : `(코만단테 ${r.clicks}클릭쯤)`}`])}${r.guess ? `<br>클릭 수는 공개되지 않아 ${r.clicks}쯤으로 어림했어요` : ''}</p><p>${esc(r.from)}</p></div></div>
+  <ol class="rst"><li class="h"><span>붓는 법</span><span>시작(초)</span><span>여기까지(g)</span></li>${l
+    .map(
+      (s, i) =>
+        `<li><div>${shape(s.shape)}<p><b><time data-at="${i}"></time> ${SHAPES[s.shape][0]}</b><span>${esc(dots([{ open: '스위치 열고', close: '스위치 닫고' }[s.sw], HIGH[s.high], `${s.rate}g/초쯤`, s.hint]))}</span>${s.then.map(([t, k]) => `<span data-then="${i}/${t}/${k}"></span>`).join('')}</p></div>${i ? tiny('at' + i, `${i + 1}번째 물 시작`, 5) : '<i></i>'}${i < l.length - 1 ? tiny('to' + i, `${i + 1}번째 물`, 5) : `<b class="sum"></b>`}</li>`,
+    )
+    .join('')}</ol><div class="lines">${stepper('end', '다 내려오는 때', 5, '초')}</div>`;
+}
 let more = false;
 export function renderDripPlan() {
   const su = mine(),
     b = by(db.beans, su.beanId);
   $('view-dripplan').innerHTML =
     `<div class="first"><header class="ph"><a class="back" href="#drip" aria-label="원두 고르기로"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a>${b ? `<button type="button" class="tb" data-act="bean-menu" data-id="${esc(b.id)}" aria-label="원두 메뉴">${art(b, true)}</button>` : ''}<div class="name"><h1>${esc(b ? b.name : '원두 미지정')}</h1>${b ? `<p>${esc([b.roaster, age(b), b.cup].filter(Boolean).join(' · '))}</p>` : ''}</div><div class="ways" role="group" aria-label="핫과 아이스">${['핫', '아이스'].map((n, i) => `<button type="button" data-act="drip-ice" data-ice="${i}" aria-pressed="${!!su.ice === !!i}">${n}</button>`).join('')}</div>${b ? `<button type="button" class="back" data-act="bean-menu" data-id="${esc(b.id)}" aria-label="원두 메뉴"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.500 12h.01M12 12h.01M18.500 12h.01"/></svg></button>` : ''}</header>
+  <div class="rc" id="d-rec" role="group" aria-label="레시피"></div>
   <div class="cols">${dial('dose', '원두', 'g', 0.5, pick('ratio', '비율', [], ''))}${dial(
     'grind',
     '분쇄도',
@@ -128,10 +197,10 @@ export function renderDripPlan() {
       db.grinders.map(g => [g.id, g.name]),
       su.grinderId,
     ),
-  )}${dial('water', '온도', '℃', 1, `<p class="cap">${esc(b ? fitName(b) : '')}</p>`)}${dial('pour', '물', 'g', 10, pick('way', '붓는 법', [], ''))}</div>
+  )}${dial('water', '온도', '℃', 1, `<p class="cap">${esc(b ? fitName(b) : '')}</p>`)}${dial('pour', '물', 'g', 10, `<button type="button" class="cap" data-act="drip-recipes"><b id="d-way"></b>${CHEV}</button>`)}</div>
   <div class="cr" id="d-course"></div>
   <footer><div id="d-word"></div><button type="button" class="btn main go" data-act="drip-go">추출 시작</button></footer></div>
-  <details id="d-more" class="more"${more ? ' open' : ''}><summary>붓는 법 바꾸기</summary><div class="lines">${stepper('soak', '뜸 들이는 물', 5, 'g')}${stepper('wait', '뜸 들이는 시간', 5, '초')}${stepper('n', '뜸 뒤에 나눠 붓기', 1, '번')}${stepper('gap', '붓는 간격', 5, '초')}${stepper('end', '다 내려오는 때', 5, '초')}</div></details>`;
+  <details id="d-more" class="more"${more ? ' open' : ''}><summary>${su.way.steps ? '레시피 자세히' : '붓는 법 바꾸기'}</summary>${details(su)}</details>`;
   $('d-more').addEventListener('toggle', e => (more = e.target.open));
   arts($('view-dripplan'));
   live();
@@ -139,7 +208,7 @@ export function renderDripPlan() {
 // 값이 바뀔 때마다 고쳐 쓰는 부분. 누르고 있는 단추와 적고 있는 칸은 새로 그리지 않는다
 function live() {
   const su = mine(),
-    was = (drips(db, su.beanId, su.ice)[0] || {}).setup,
+    was = (lastCup(su) || {}).setup,
     ratio = ratioOf(su);
   for (const i of $('view-dripplan').querySelectorAll('input[data-set]')) {
     if (i !== document.activeElement) i.value = valueOf(su, i.dataset.set);
@@ -165,17 +234,30 @@ function live() {
     db.grinders.map(g => [g.id, g.name]),
     su.grinderId,
   );
-  list('d-way', [...(by(WAYS, su.way.id) ? [] : [['', su.way.name]]), ...WAYS.map(w => [w.id, w.name])], su.way.id);
+  put($('d-way'), esc(su.way.name));
+  put($('d-rec'), shortlist());
+  const l = stagesOf(su);
+  for (const el of $('d-more').querySelectorAll('[data-at]')) el.textContent = clockOf(l[el.dataset.at].at);
+  for (const el of $('d-more').querySelectorAll('[data-then]')) {
+    const [i, t, k] = el.dataset.then.split('/');
+    el.textContent = `${clockOf(l[i].at + +t)} ${ACTS[k][1]}`;
+  }
+  const last = $('d-more').querySelector('.sum');
+  if (last) last.textContent = `${n1(su.pour)}g`;
   const um = sizeOf(db, su);
   $('d-um').textContent = um ? `약 ${about(um.um)}μm` : '';
   put($('d-course'), steps(stagesOf(su), endOf(su)));
   put($('d-word'), word());
 }
+// 이 원두를 같은 레시피로 마지막에 내린 잔
+const lastCup = su => drips(db, su.beanId, su.ice).find(x => kin(x.setup.way) === kin(su.way));
+// 처음 내릴 때의 값
+const startFor = su => recipeFor(db, su, kin(su.way) || 'two', true);
 // 지난번에 어떻게 내렸는지, 지금 값은 무엇에 맞춘 것인지 한마디로
 function word() {
   const su = mine(),
     b = by(db.beans, su.beanId),
-    s = drips(db, su.beanId, su.ice)[0],
+    s = lastCup(su),
     link = (act, t) => `<button type="button" class="link" data-act="${act}">${t}</button>`,
     line = (top, main, act = '') => `<p>${esc(top)}</p><p><b>${esc(main)}</b>${act}</p>`;
   if (s) {
@@ -187,10 +269,23 @@ function word() {
       ? line(past, '맛을 적으면 다음에 바꿀 것을 알려 드려요', `<a class="link" href="#dripshot/${esc(s.id)}">맛 적기</a>`)
       : line(past, x.title, x.apply ? link('drip-take', '적용') : '');
   }
-  const top = su.ice ? '아이스로는 처음이에요' : '핸드드립으로는 처음이에요';
-  const { su: start, good } = firstOf(db, b, { ...su, way: undefined });
+  const r = recipeOf(kin(su.way)),
+    top = r ? '이 레시피로는 처음이에요' : su.ice ? '아이스로는 처음이에요' : '핸드드립으로는 처음이에요';
+  const start = startFor(su),
+    { good } = firstOf(db, b, { ...su, way: undefined });
   return same(su, start)
-    ? line(top, good ? `비슷한 배전도에서 맛있던 크기로 시작해요` : b ? `${fitName(b)}에 맞춘 시작값` : '흔히 쓰는 시작값')
+    ? line(
+        top,
+        r
+          ? b
+            ? `공개된 값을 ${fitName(b)}에 맞췄어요`
+            : '공개된 값 그대로예요'
+          : good
+            ? `비슷한 배전도에서 맛있던 크기로 시작해요`
+            : b
+              ? `${fitName(b)}에 맞춘 시작값`
+              : '흔히 쓰는 시작값',
+      )
     : line(top, '시작값과 다르게 맞췄어요', link('drip-fit', '시작값대로'));
 }
 const save = su => {
@@ -200,8 +295,7 @@ const save = su => {
 };
 export function setDrip(key, el) {
   const su = mine();
-  if (key === 'way') save({ ...su, way: el.value ? wayOf(el.value, su.ice) : su.way });
-  else if (key === 'grinderId') {
+  if (key === 'grinderId') {
     save(swap(db, su, el.value));
     renderDripPlan();
     $('d-grinderId').focus({ preventScroll: true });
@@ -240,9 +334,10 @@ export function setIce(ice) {
   renderDripPlan();
   $('view-dripplan').querySelector('.ways [aria-pressed=true]').focus({ preventScroll: true });
 }
-const turnTo = (su, text) => {
+const turnTo = (su, text, learn) => {
   const was = mine();
   save(su);
+  if (learn && learnDrips(db)) persist();
   renderDripPlan();
   toast(text, () => {
     save(was);
@@ -250,7 +345,7 @@ const turnTo = (su, text) => {
   });
 };
 export const likeLast = () => {
-  const s = drips(db, mine().beanId, mine().ice)[0];
+  const s = lastCup(mine());
   if (s) turnTo({ ...s.setup, way: { ...s.setup.way }, asis: s.id }, '지난번 값으로 맞췄어요.');
 };
 // 넣지 않았던 제안을 넣는다
@@ -261,4 +356,4 @@ export function takeNext() {
   persist();
   renderDripPlan();
 }
-export const likeStart = () => turnTo(firstOf(db, by(db.beans, mine().beanId), { ...mine(), way: undefined }).su, '시작값으로 맞췄어요.');
+export const likeStart = () => turnTo(startFor(mine()), '시작값으로 맞췄어요.');

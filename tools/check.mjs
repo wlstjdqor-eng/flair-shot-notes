@@ -36,7 +36,11 @@ const reach = (f, seen = new Set()) => {
 export const units = files =>
   UNITS.filter(u => {
     const r = reach(`test/unit/${u}.mjs`);
-    return files.some(f => r.has(f)) || (u === 'stamp' && files.some(f => /^(js\/|app\.css|index\.html)/.test(f))) || (u === 'type' && files.includes('app.css'));
+    return (
+      files.some(f => r.has(f)) ||
+      (u === 'stamp' && files.some(f => /^(js\/|app\.css|index\.html)/.test(f))) ||
+      (u === 'type' && files.includes('app.css'))
+    );
   });
 
 // 화면 시험: 파일을 고치면 돌릴 것. 여기에 없는 js는 전부 돌린다
@@ -46,12 +50,15 @@ const AREAS = [
   [/^js\/ui\/(brew|beaninfo)\.js$|^js\/(art|shapes|fresh|cost)\.js$/, ['flow', 'layout', 'beans', 'manage']],
   [/^js\/ui\/plan\.js$|^js\/(plan|fit)\.js$/, ['flow', 'layout', 'manage', 'hand', 'coach', 'rules']],
   [/^js\/ui\/(session|go)\.js$|^js\/(ble|follow|record|beat|zero|road)\.js$/, ['device', 'purge', 'cups', 'hand', 'flow', 'bag', 'drip']],
-  [/^js\/ui\/drip(go|log)?\.js$|^js\/(drip|next|pot|pours)\.js$/, ['drip', 'coached', 'layout', 'rules']],
+  [/^js\/ui\/drip(go|log)?\.js$|^js\/(drip|recipes|next|pot|pours)\.js$/, ['drip', 'coached', 'layout', 'rules']],
   [/^js\/(ui\/)?grind\.js$|^js\/(speck|sample|sizes)\.js$/, ['grind', 'drip', 'layout', 'rules']],
   [/^js\/trace\.js$|^js\/pour\.js$/, ['device', 'bag']],
   [/^js\/ui\/log\.js$/, ['flow', 'layout', 'manage', 'resume', 'rules']],
   [/^js\/ui\/(shot|taste)\.js$|^js\/(taste|read|chart)\.js$/, ['flow', 'layout', 'manage', 'resume', 'coach', 'rules']],
-  [/^js\/ui\/(coach|coachlist|dripcoach|mic|advice)\.js$|^js\/(ai|answer|code|dripask|relay|coach)\.js$/, ['coach', 'coached', 'resume', 'rules', 'keys']],
+  [
+    /^js\/ui\/(coach|coachlist|dripcoach|mic|advice)\.js$|^js\/(ai|answer|code|dripask|relay|coach)\.js$/,
+    ['coach', 'coached', 'resume', 'rules', 'keys'],
+  ],
   [/^js\/ui\/beans\.js$|^js\/(beans|kit)\.js$/, ['beans', 'bag', 'kit', 'manage', 'rules']],
   [/^js\/ui\/gear\.js$/, ['backup', 'kit', 'cups', 'layout', 'rules']],
 ];

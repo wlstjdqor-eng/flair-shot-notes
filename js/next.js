@@ -5,6 +5,7 @@ import { dripTones, feelOf } from './taste.js';
 import { FIELDS, change, clockOf, drips, grainOf, ratiosOf, same, sizeOf, valueOf } from './drip.js';
 import { dialFor, umOf } from './sizes.js';
 import { split } from './answer.js';
+import { kin } from './recipes.js';
 import { LEVELS } from './fit.js';
 
 export const about = um => Math.round(um / 10) * 10; // 어림한 크기는 10μm까지만 말한다
@@ -26,7 +27,11 @@ export function pace(db, s) {
   const d = drainOf(s),
     u = s.setup,
     alike = ({ setup: x }) =>
-      x.grinderId === u.grinderId && x.way.n === u.way.n && Math.abs(x.dose - u.dose) <= 1.5 && Math.abs(x.pour - u.pour) <= u.pour * 0.1,
+      x.grinderId === u.grinderId &&
+      x.way.n === u.way.n &&
+      kin(x.way) === kin(u.way) && // 레시피마다 빠지는 시간이 다르다
+      Math.abs(x.dose - u.dose) <= 1.5 &&
+      Math.abs(x.pour - u.pour) <= u.pour * 0.1,
     l = drips(db, u.beanId, u.ice)
       .filter(x => x.at < s.at && alike(x))
       .map(drainOf)
@@ -40,7 +45,7 @@ export function pace(db, s) {
 function coarser(db, s) {
   const u = s.setup,
     best = drips(db, u.beanId, u.ice)
-      .filter(x => x !== s && x.taste && x.taste.overall >= 4 && umOf(db, x))
+      .filter(x => x !== s && kin(x.setup.way) === kin(u.way) && x.taste && x.taste.overall >= 4 && umOf(db, x))
       .sort((a, b) => b.taste.overall - a.taste.overall || b.at - a.at)[0],
     um = best && umOf(db, s);
   if (!um) return { gap: 0 };
@@ -61,7 +66,7 @@ export function nextCup(db, s) {
     sour = t.sour === 3,
     flat = t.sweet === 0 && !over,
     { off, usual } = pace(db, s),
-    before = drips(db, u.beanId, u.ice).find(x => x.at < s.at),
+    before = drips(db, u.beanId, u.ice).find(x => x.at < s.at && kin(x.setup.way) === kin(u.way)),
     // 앞 잔으로 되돌아가는 셈이면 그 가운데로 간다
     step = (k, by, half) => (before && before.setup[k] === u[k] + by ? u[k] + half : u[k] + by),
     move = (k, to, title, why, unit = '') => ({ title, detail: `${u[k]} → ${to}${unit}`, why, apply: { k, to } });
@@ -167,7 +172,7 @@ export function undone(su) {
   return c && valueOf(su, c.k) === c.to ? { ...rest, ...(c.back || { [c.k]: c.from }) } : rest;
 }
 function taught(db, su) {
-  const s = drips(db, su.beanId, su.ice)[0],
+  const s = drips(db, su.beanId, su.ice).find(x => kin(x.setup.way) === kin(su.way)),
     c = su.changed,
     mine = c && s && c.id === s.id;
   if (mine && valueOf(su, c.k) !== c.to) return { ...undone(su), asis: s.id }; // 손으로 고쳤다

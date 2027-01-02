@@ -33,6 +33,7 @@ export class Pot {
     this.filled = this.rested = false;
     this.poured = 0;
     this.mark = 0;
+    this.press = null;
     this.blind = false;
   }
   get net() {
@@ -221,7 +222,7 @@ export class Pot {
         this.filled = false;
         return 'due';
       }
-      if (!this.filled && s > this.starts[this.i] + (stages[this.i].to - stages[this.i].from) / 6 + 2) this.filled = true;
+      if (!this.filled && s > this.starts[this.i] + (stages[this.i].to - stages[this.i].from) / (stages[this.i].rate || 6) + 2) this.filled = true;
       return null;
     }
     if (L == null) {
@@ -229,6 +230,17 @@ export class Pot {
       return null;
     }
     const w = L - this.base;
+    // 스위치를 누르는 손의 무게. 물은 그렇게 한 번에 늘지 않는다. 손을 떼면 돌아오니 그때까지 무게를 그대로 둔다
+    const just = this.win.at(-2);
+    if (!this.up && !this.press && just && t - just[0] < 0.4 && L - just[1] > 14) this.press = { t, w: Math.max(this.w, just[1] - this.base) };
+    if (this.press) {
+      if (w > this.press.w + 8 && t - this.press.t < 4) {
+        this.flow = 0;
+        this.keep(s, this.w);
+        return null;
+      }
+      this.press = null;
+    }
     // 드리퍼나 서버를 들었다. 흔들고 다시 놓으면 이어 가고, 돌아오지 않으면 끝난 것이다
     if (this.up) {
       if (w > this.w - 8) {
@@ -313,7 +325,7 @@ export function hand(stages, end) {
     if (t > end + 1) return -300;
     let w = 0;
     stages.forEach((s, i) => {
-      const k = Math.min(1, Math.max(0, (t - s.at - late(i)) / ((s.to - s.from) / 5.5)));
+      const k = Math.min(1, Math.max(0, (t - s.at - late(i)) / ((s.to - s.from) / Math.min(5.5, s.rate || 5.5))));
       w += (s.to - s.from) * (k * k * (3 - 2 * k) * 0.35 + k * 0.65);
     });
     return w;

@@ -2,10 +2,11 @@
 import { db, uid } from '../store.js';
 import { supported } from '../ble.js';
 import { embedded } from '../ai.js';
-import { clockOf, endOf, ratioOf, stagesOf } from '../drip.js';
+import { bypassOf, clockOf, endOf, ratioOf, stagesOf } from '../drip.js';
+import { ACTS, HIGH, SHAPES } from '../recipes.js';
 import { lose } from '../fresh.js';
 import { Pot, hand } from '../pot.js';
-import { draw } from '../pours.js';
+import { draw, shape } from '../pours.js';
 import { S } from './state.js';
 import { $, by, beanName, esc, glide, n1, persist, r1, real, toast } from './base.js';
 import { gear, flow, now, beep, following } from './session.js';
@@ -17,7 +18,7 @@ import { goTo } from './nav.js';
 
 export const pot = new Pot();
 // alone: 저울 없이 손으로 넘긴다(step: 0 원두, 1 분쇄도, 2 물). sim: 연습. shot: 방금 끝난 것
-const me = { alone: false, step: 0, sim: null, simAt: 0, shot: null, demo: false, setup: null, seen: 0 };
+const me = { alone: false, step: 0, sim: null, simAt: 0, shot: null, demo: false, setup: null, seen: 0, fill: [-1, 0], rung: '' };
 export const pouringNow = () => pot.step === 'run';
 const solo = () => me.alone && !following(),
   linking = () => pot.step !== 'run' && pot.step !== 'done' && !following() && !me.alone && !me.sim;
@@ -49,6 +50,8 @@ function started() {
   S.dripping = true;
   me.setup = mine();
   me.shot = null;
+  me.fill = [-1, 0];
+  me.rung = '';
   beep(660);
   if ($('dlg').open) $('dlg').close();
 }
@@ -165,6 +168,11 @@ export function leave() {
   }
 }
 
+// 처음 부을 때의 스위치와 모양
+const begins = () => {
+  const [x] = plan().stages;
+  return `스위치는 ${x.sw === 'close' ? '닫고' : '열고'}${mine().way.steps ? ` · ${SHAPES[x.shape][0]}` : ''}`;
+};
 // 준비하는 동안 지금 할 일과 숫자 하나
 function prep() {
   const su = mine(),
@@ -191,7 +199,7 @@ function prep() {
     return [
       { on: 0, say: '원두를 재 주세요', sub: bean, one: dose, acts: btn('drip-next', '다음', true) },
       { on: 1, say: '갈아서 드리퍼에 담아 주세요', sub: '필터를 먼저 적셔 주세요', one: grind, acts: re + btn('drip-next', '다음', true) },
-      { on: 2, say: '물을 부으면서 시작을 누르세요', sub: '스위치는 닫고', one: water, acts: re + btn('drip-start', '시작', true) },
+      { on: 2, say: '물을 부으면서 시작을 누르세요', sub: begins(), one: water, acts: re + btn('drip-start', '시작', true) },
     ][Math.min(2, me.step)];
   if (!gear.live('scale')) return { on: 0, say: '저울을 다시 찾는 중', sub: '', one: dose, acts: btn('connect', '저울 연결') };
   const skip = btn('drip-next', '건너뛰기');
@@ -211,7 +219,7 @@ function prep() {
     return {
       on: 3,
       say: pot.loaded ? '물을 부으면 시작해요' : '커피를 담고 물을 부으면 시작해요',
-      sub: '스위치는 닫고',
+      sub: begins(),
       one: water,
       acts: re + btn('drip-start', '시작'),
     };
@@ -236,29 +244,72 @@ function prep() {
     acts: re + skip,
   };
 }
-// 스위치는 뜸을 들이는 동안만 닫는다. 두 번째 물을 부을 때 연다
-const open = i => (i === 1 ? '스위치를 열고 ' : '');
+const turn = x => ({ open: '스위치를 열고 ', close: '스위치를 닫고 ' })[x.sw] || '';
 // 붓는 동안의 말. 할 일 하나만 말하고, 선에 맞추라고 다그치지 않는다
+// how: 옆에 보여 줄 붓는 법 { kind 그림, x 붓는 차례, when }
 function telling(t) {
-  const { stages } = pot,
+  const { stages, i } = pot,
     end = pot.endAt(plan().end),
     s = pot.sec(t),
-    x = stages[pot.i],
-    next = stages[pot.i + 1],
+    x = stages[i],
+    next = stages[i + 1],
     stop = (n, main) => btn('drip-stop', n, main);
-  if (pot.filled && !next) return { say: '다 내려오면 드리퍼를 들어 주세요', sub: `${clockOf(end)}쯤`, acts: stop('끝', true) };
-  if (pot.filled) {
-    const left = Math.ceil(pot.at(pot.i + 1) - s);
-    return left > 0
-      ? { say: `기다리기 ${left}`, sub: `다음은 ${open(pot.i + 1)}${next.to}g까지`, acts: stop('정지') }
-      : { say: `${open(pot.i + 1)}${next.to}g까지 부어 주세요`, sub: '', acts: stop('정지'), cue: true };
-  }
-  return {
-    say: pot.i ? `${x.to}g까지 붓기` : `뜸 ${x.to}g까지`,
-    sub: ['커피가 다 젖게 고루', '스위치를 열고'][pot.i] || '',
-    acts: stop('정지'),
-    cue: pot.blind && pot.i > 0 && s - pot.starts[pot.i] < 3,
-  };
+  if (!pot.filled)
+    return {
+      say: i ? `${x.to}g까지 붓기` : `${next ? '뜸 ' : ''}${x.to}g까지`,
+      sub: [x.hint, i ? turn(x).trim() : ''].filter(Boolean).join(' · '),
+      acts: stop('정지'),
+      cue: pot.blind && i > 0 && s - pot.starts[i] < 3,
+      how: { kind: x.shape, x, when: '지금' },
+    };
+  // 다 부은 뒤에 할 일(스위치, 돌리기). 늦게 다 부었으면 그만큼 밀린다
+  if (me.fill[0] !== i) me.fill = [i, s];
+  const jobs = x.then.map(([sec, k]) => ({ k, at: Math.max(pot.starts[i] + sec, me.fill[1]) })),
+    pour = next ? pot.at(i + 1) : Infinity,
+    job = jobs.findLast(j => j.at <= s),
+    soon = jobs.find(j => j.at > s),
+    then = soon && soon.at < pour ? { at: soon.at, sub: ACTS[soon.k][1] } : next && { at: pour, sub: `${turn(next)}${next.to}g까지` },
+    how = next && { kind: next.shape, x: next, when: clockOf(pour) };
+  if (job && s < pour && s - job.at < (job.k === 'cool' ? 999 : 7))
+    return {
+      say: ACTS[job.k][0],
+      sub: then ? `${clockOf(then.at)}에 ${then.sub}` : `${clockOf(end)}쯤 끝`,
+      acts: stop('정지'),
+      cue: job.k === 'open' || job.k === 'close',
+      ring: `${i}${job.k}${job.at}`,
+      how: { kind: job.k === 'stir' ? 'swirl' : job.k, job: job.k, when: '지금' },
+    };
+  if (!then)
+    return {
+      say: '다 내려오면 드리퍼를 들어 주세요',
+      sub: `${clockOf(end)}쯤`,
+      acts: stop('끝', true),
+      how: { kind: 'open', job: 'wait', when: clockOf(end) },
+    };
+  const left = Math.ceil(then.at - s);
+  return left > 0
+    ? {
+        say: `기다리기 ${left}`,
+        sub: `다음은 ${then.sub}`,
+        acts: stop('정지'),
+        how: soon && soon.at < pour ? { kind: soon.k, job: soon.k, when: clockOf(soon.at) } : how,
+      }
+    : { say: `${turn(next)}${next.to}g까지 부어 주세요`, sub: next.hint, acts: stop('정지'), cue: true, how: { ...how, when: '지금' } };
+}
+// 스위치가 지금 어떻게 있어야 하는지
+function valve(s) {
+  let on = 'open';
+  pot.stages.slice(0, pot.i + 1).forEach((x, i) => {
+    if (x.sw) on = x.sw;
+    for (const [sec, k] of x.then) if ((k === 'open' || k === 'close') && (i < pot.i || pot.starts[i] + sec <= s)) on = k;
+  });
+  return on === 'open' ? '열림' : '닫힘';
+}
+// 붓는 모양과 높이와 빠르기. 기다리는 동안에는 다음에 부을 것을 미리 보여 준다
+function guide(h, s) {
+  const row = (k, v) => `<div><dt>${k}</dt><dd>${v}</dd></div>`,
+    [name, how] = h.job ? [h.job === 'wait' ? '기다리기' : ACTS[h.job][1], h.job === 'swirl' ? SHAPES.swirl[1] : ''] : SHAPES[h.kind];
+  return `${shape(h.kind)}<p><small>${h.when}</small><b>${name}</b>${how ? `<span>${how}</span>` : ''}</p><dl>${h.x ? row('주전자', HIGH[h.x.high]) + row('빠르기', `${h.x.rate}g/초쯤`) : ''}${row('스위치', valve(s))}</dl>`;
 }
 let word = '';
 export function paintDrip() {
@@ -274,7 +325,11 @@ export function paintDrip() {
         ? telling(t)
         : {
             say: me.demo ? '연습이 끝났어요' : '다 내렸어요',
-            sub: me.demo ? '' : esc(beanName(me.shot.setup.beanId)),
+            sub: bypassOf(me.shot.setup)
+              ? `컵에 뜨거운 물 ${bypassOf(me.shot.setup)}g을 더해 주세요`
+              : me.demo
+                ? ''
+                : esc(beanName(me.shot.setup.beanId)),
             acts: (me.demo ? '' : btn('drip-del', '기록 안 함')) + btn('drip-end', me.demo ? '완료' : '맛 적기', true),
           },
     su = (!idle && me.setup) || mine(),
@@ -299,6 +354,12 @@ export function paintDrip() {
       )
       .join(''),
   );
+  if (run && o.ring && me.rung !== o.ring) {
+    me.rung = o.ring;
+    beep(880, 2);
+  }
+  $('d-how').hidden = !run;
+  if (run) put($('d-how'), guide(o.how, pot.sec(t)));
   const bare = o.say.replace(/[\d.:]+/g, '');
   if (box.classList.contains('prep') !== idle) glide(box.querySelector('.stage'), 0, 0, 320);
   else if (word !== bare) glide($('d-say'), 0, 6, 200);

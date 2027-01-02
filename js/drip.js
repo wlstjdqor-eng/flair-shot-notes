@@ -2,14 +2,11 @@
 // 원두와 물의 양은 평소 내리던 대로(핫 16g에 300g, 아이스 18g에 200g이고 얼음은 따로), 분쇄도는 평소 드립에 쓰던 범위(코만단테 24~30, 도무스 22~24)다. 물 온도와 아이스에서 더 곱게 가는 만큼은 어림값이다
 import { LEVELS, levelOf, processOf } from './fit.js';
 import { dialFor, dials, goodSize, points, sizeAt, sized } from './sizes.js';
+import { WAYS, pourOf, recipeOf, rootOf, sum, tuned } from './recipes.js';
 
-// 붓는 법. 맨 앞이 처음 쓰는 것이다. ice: 아이스는 물이 적어 끝이 이만큼 이르다(초). soak: 뜸에 붓는 물이 원두의 몇 배인지, wait: 뜸 들이는 시간, n: 뜸 뒤에 나눠 붓는 수, gap: 붓기 시작하는 사이, end: 다 내려오는 때(초)
-// 4:6은 카스야 테츠의 방식으로, 똑같이 다섯 번을 45초마다 붓고 3분 30초에 드리퍼를 뺀다
-export const WAYS = [
-  { id: 'two', name: '뜸 + 두 번', soak: 2.5, wait: 40, n: 2, gap: 45, end: 165 },
-  { id: 'three', name: '뜸 + 세 번', soak: 2.5, wait: 40, n: 3, gap: 35, end: 180 },
-  { id: 'five', name: '4:6 방식', soak: 3, wait: 45, n: 4, gap: 45, end: 210 },
-];
+// 붓는 법은 recipes.js에 있다. soak: 뜸에 붓는 물이 원두의 몇 배인지, wait: 뜸 들이는 시간, n: 뜸 뒤에 나눠 붓는 수, gap: 붓기 시작하는 사이, end: 다 내려오는 때(초)
+// 공개된 레시피는 차례마다 때와 물이 달라 steps에 따로 적혀 있다
+export { WAYS };
 const HEAT = [94, 93, 91, 89, 87],
   GRIND = { domus: [22, 22.5, 23, 23.5, 24], c40: [24, 26, 27, 28, 30] },
   FINER = { domus: 0.5, c40: 2 }, // 아이스는 물이 적으니 조금 더 곱게
@@ -71,18 +68,58 @@ export function swap(db, su, grinderId) {
 }
 export const fitName = b => [LEVELS[levelOf(b)], processOf(b)].filter(Boolean).join(' · ');
 
-// 붓는 순서. from, to: 이 차례에 저울이 가리킬 물(g, 쌓인 양), at: 붓기 시작하는 때(초)
+// 그 레시피로 내릴 값. 이 원두를 그 레시피로 내린 적이 있으면 그때 값, 없으면 공개된 값을 원두에 맞춘 것
+export function recipeFor(db, su, id, clean = false) {
+  const b = by(db.beans, su.beanId),
+    r = recipeOf(id),
+    way = wayOf(id, su.ice),
+    own = w => !w.steps;
+  if (own(way) && own(su.way) && !clean) return { ...su, way };
+  const s = !clean && drips(db, su.beanId, su.ice).find(x => rootOf(x.setup.way) === id);
+  if (s) return { ...s.setup, way: { ...s.setup.way } };
+  const start = firstOf(db, b, { grinderId: su.grinderId, ice: su.ice, way }).su;
+  if (!r) return start;
+  const { water, clicks } = tuned(r, b);
+  return {
+    ...start,
+    dose: su.ice ? start.dose : r.dose,
+    pour: su.ice ? start.pour : r.pour,
+    water,
+    grind: clickTo(db, su.grinderId, clicks - (su.ice ? FINER.c40 : 0), levelIn(b)),
+  };
+}
+// 코만단테의 클릭을 그 그라인더의 눈금으로. 잰 기록이 있으면 같은 크기가 나오는 눈금, 없으면 평소 쓰던 범위끼리 견준다(24~30클릭이 도무스 22~24)
+export function clickTo(db, grinderId, clicks, level) {
+  if (grinderId !== 'domus') return clicks;
+  const um = sizeAt(db, 'c40', clicks, level);
+  return (um && dialFor(db, grinderId, um.um, level)) ?? Math.round((22 + (clicks - 24) / 3) * 2) / 2;
+}
+const five = x => Math.round(x / 5) * 5;
+// 다 내린 뒤 컵에 더할 뜨거운 물 g. 없으면 0
+export const bypassOf = su => five(((su.way.steps && recipeOf(rootOf(su.way))) || {}).bypass * su.dose || 0);
+// 붓는 순서. from, to: 이 차례에 저울이 가리킬 물(g, 쌓인 양), at: 붓기 시작하는 때(초), sw: 부으면서 바꿀 스위치, then: 붓기 시작한 뒤에 할 일 [[초, 할 일]], shape, rate, high, hint: 붓는 법
 export function stagesOf(su) {
-  const { soak, wait, n, gap } = su.way,
-    five = x => Math.round(x / 5) * 5,
-    first = Math.min(su.pour, Math.max(5, five(su.dose * soak))),
+  const { soak, wait, n, gap, steps } = su.way;
+  if (steps) {
+    const l = steps.map((s, i) => ({
+      to: i === steps.length - 1 ? su.pour : Math.round(s.to * su.pour),
+      at: s.at,
+      sw: s.sw,
+      then: s.then || [],
+      ...pourOf(su.way, i),
+    }));
+    return l.map((s, i) => ({ from: i ? l[i - 1].to : 0, ...s }));
+  }
+  const first = Math.min(su.pour, Math.max(5, five(su.dose * soak))),
     out = [{ from: 0, to: first, at: 0 }];
   for (let i = 1; i <= n && first < su.pour; i++) {
     const from = out[i - 1].to;
     out.push({ from, to: i === n ? su.pour : five(first + ((su.pour - first) * i) / n), at: wait + gap * (i - 1) });
   }
-  return out;
+  return out.map((s, i) => ({ ...s, sw: ['close', 'open'][i], then: [], ...pourOf(su.way, i) })); // 뜸 들이는 동안만 스위치를 닫는다
 }
+// 스위치를 여닫는 때와 그때의 말. 그래프에 표시한다
+export const turnsOf = stages => stages.flatMap(s => s.then.filter(([, k]) => k === 'open' || k === 'close').map(([t, k]) => ({ at: s.at + t, k })));
 // 마지막으로 붓기 시작한 뒤에 다 부을 때까지는 걸리니, 끝은 그보다 앞설 수 없다
 export const endOf = su => Math.max(su.way.end, stagesOf(su).at(-1).at + 20);
 export const SPEED = 6; // 붓는 빠르기 g/초. 그림을 그릴 때만 쓴다
@@ -91,7 +128,7 @@ export function lineOf(stages, end) {
   const out = [[0, 0]];
   for (const s of stages) {
     const next = stages[stages.indexOf(s) + 1],
-      to = Math.min(s.at + (s.to - s.from) / SPEED, (next ? next.at : end) - 1);
+      to = Math.min(s.at + (s.to - s.from) / (s.rate || SPEED), (next ? next.at : end) - 1);
     if (s.at > 0) out.push([s.at, s.from]);
     out.push([to, s.to]);
   }
@@ -131,7 +168,7 @@ const LIMIT = {
   dose: [5, 60],
   water: [60, 100],
   pour: [50, 1000],
-  ratio: [8, 25],
+  ratio: [5, 25],
   soak: [5, 300],
   wait: [10, 120],
   n: [1, 6],
@@ -149,19 +186,56 @@ export const FIELDS = {
   n: ['나눠 붓는 수', '번', 1, 6],
   gap: ['붓는 간격', '초', 10, 120],
 };
-export const valueOf = (su, k) => (k === 'soak' ? stagesOf(su)[0].to : k === 'ratio' ? ratioOf(su) : (su[k] ?? su.way[k]));
+// at1, to1처럼 차례마다 하나씩 고치는 값
+const nth = k => /^(at|to)(\d)$/.exec(k);
+export const valueOf = (su, k) =>
+  nth(k) ? (stagesOf(su)[nth(k)[2]] || {})[nth(k)[1]] : k === 'soak' ? stagesOf(su)[0].to : k === 'ratio' ? ratioOf(su) : (su[k] ?? su.way[k]);
+// 공개된 레시피의 차례를 고친다. 어느 레시피에서 왔는지(from)는 남긴다
+function shift(su, k, x) {
+  const { way, pour } = su,
+    s = way.steps.map(x => ({ ...x })),
+    at = nth(k),
+    between = (v, lo, hi) => Math.min(hi, Math.max(lo, v)),
+    n = s.length - 1,
+    g = i => between(x / pour, (i ? s[i - 1].to : 0) + 5 / pour, (i < n ? s[i + 1].to : 1) - 5 / pour);
+  let { end } = way;
+  if (at) {
+    const i = +at[2];
+    if (at[1] === 'to') {
+      if (i >= n) return su;
+      s[i].to = Math.round(g(i) * 1e4) / 1e4;
+    } else {
+      if (!i || i > n) return su;
+      s[i].at = between(x, s[i - 1].at + 10, i < n ? s[i + 1].at - 10 : 400);
+    }
+  } else if (k === 'soak') {
+    if (!n) return su;
+    s[0].to = Math.round(g(0) * 1e4) / 1e4;
+  } else if (k === 'end') end = x;
+  else {
+    if (n < (k === 'gap' ? 2 : 1)) return su;
+    const was = s[n].at,
+      from = s[1].at;
+    for (let i = 1; i <= n; i++) s[i].at = k === 'gap' ? from + x * (i - 1) : s[i].at + x - from;
+    end += s[n].at - was;
+  }
+  return { ...su, way: sum({ ...way, id: '', from: rootOf(way), name: `${recipeOf(rootOf(way)).name} 고침`, end, steps: s }, pour / su.dose) };
+}
 export function change(su, k, v) {
-  const [lo, hi] = LIMIT[k],
+  const [lo, hi] = LIMIT[k] || (nth(k)[1] === 'at' ? [0, 400] : [5, 1000]),
     x = Math.round(Math.min(hi, Math.max(lo, v)) * 100) / 100;
   if (!isFinite(x)) return su;
   if (k === 'dose') return { ...su, dose: x, pour: Math.round((x * su.pour) / su.dose / 5) * 5 };
   if (k === 'ratio') return { ...su, pour: Math.round(su.dose * x) };
   if (k in su) return { ...su, [k]: x };
-  return { ...su, way: { ...su.way, id: '', name: '직접 정한 방식', [k]: k === 'soak' ? x / su.dose : Math.round(x) } };
+  if (su.way.steps && k !== 'n') return shift(su, k, x);
+  const { steps, from, ...way } = su.way;
+  return { ...su, way: { ...way, id: '', name: '직접 정한 방식', [k]: k === 'soak' ? x / su.dose : Math.round(x) } };
 }
 const KEYS = ['grinderId', 'grind', 'dose', 'water', 'pour'],
   WAY = ['soak', 'wait', 'n', 'gap', 'end'];
-export const same = (a, b) => KEYS.every(k => a[k] === b[k]) && WAY.every(k => a.way[k] === b.way[k]);
+export const same = (a, b) =>
+  KEYS.every(k => a[k] === b[k]) && WAY.every(k => a.way[k] === b.way[k]) && JSON.stringify(a.way.steps) === JSON.stringify(b.way.steps);
 // 이 원두로 내린 것, 최신순. 핫과 아이스는 서로 견주지 않는다
 export const drips = (db, id, ice) =>
   (db.drips || []).filter(x => !x.example && x.setup.beanId === id && !!x.setup.ice === !!ice).sort((a, b) => b.at - a.at);

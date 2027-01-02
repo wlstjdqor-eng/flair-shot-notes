@@ -6,11 +6,11 @@ module.exports = async () => {
     is = (n, a, w) => {
       if (JSON.stringify(a) !== JSON.stringify(w)) errs.push(`${n}: ${JSON.stringify(a)} ≠ ${JSON.stringify(w)}`);
     },
-    page = async gear => {
+    page = async (gear, fast = 4) => {
       const p = await (await b.newContext({ viewport: { width: 1194, height: 745 }, hasTouch: true })).newPage();
       p.on('pageerror', e => errs.push(e.stack));
       if (gear) await p.addInitScript(fake);
-      await require('./common.cjs').hurry(p, 4);
+      await require('./common.cjs').hurry(p, fast);
       p.setDefaultTimeout(8000);
       await p.goto(url);
       await fill(p);
@@ -54,8 +54,26 @@ module.exports = async () => {
     await p.tap('[data-cl=dose] [data-step="0.5"]');
     await p.selectOption('#d-ratio', '16');
     is('비율', await val(p, 'pour'), '256');
-    await p.selectOption('#d-way', 'five');
+    // 레시피를 고르면 값과 차례가 함께 바뀌고, 되돌릴 수 있다
+    await p.tap('#d-way');
+    is('레시피를 모두 보여 준다', await p.locator('#dlg [data-act=drip-way]').count(), 10);
+    await p.tap('#dlg [data-id=five]');
+    await p.waitForFunction(() => !document.getElementById('dlg').open);
     is('붓는 순서', await p.locator('#d-course .a').count(), 5);
+    is('레시피의 값', [await val(p, 'dose'), await val(p, 'pour'), await p.textContent('#d-way')], ['20', '300', '4:6 방식']);
+    is('고른 레시피', await p.locator('#d-rec [aria-pressed=true][data-id=five]').count(), 1);
+    await p.tap('#d-more>summary');
+    await p.tap('#d-more [data-key=at1][data-step="5"]');
+    is('차례를 고치면', [await p.textContent('#d-way'), await p.textContent('#d-more [data-at="1"]')], ['4:6 방식 고침', '0:50']);
+    await p.tap('#d-more>summary');
+    await p.tap('#d-rec [data-act=drip-recipes]');
+    await p.tap('#dlg [data-act=close]');
+    await p.waitForFunction(() => !document.getElementById('dlg').open);
+    is('닫아도 그대로', await p.textContent('#d-way'), '4:6 방식 고침');
+    await p.tap('#d-way');
+    await p.tap('#dlg [data-id=two]');
+    await p.waitForFunction(() => !document.getElementById('dlg').open);
+    is('평소 방식으로', [await val(p, 'dose'), await val(p, 'pour')], ['16', '300']);
     await p.selectOption('#d-grinderId', 'domus');
     is('그라인더마다 눈금', await val(p, 'grind'), '22.5');
     await p.selectOption('#d-grinderId', 'c40');
@@ -64,12 +82,12 @@ module.exports = async () => {
     await p.keyboard.press('Enter');
     await p.tap('#d-more>summary');
     await p.tap('#d-more [data-key=wait][data-step="5"]');
-    is('직접 정한 방식', await p.evaluate(() => document.getElementById('d-way').selectedOptions[0].textContent), '직접 정한 방식');
+    is('직접 정한 방식', await p.textContent('#d-way'), '직접 정한 방식');
     await p.tap('#nav-gear');
     await show(p, 'gear');
     await p.tap('#nav-brew');
     await show(p, 'dripplan');
-    is('떠났다 와도 그대로', [await val(p, 'grind'), await val(p, 'wait')], ['29', '50']);
+    is('떠났다 와도 그대로', [await val(p, 'grind'), await val(p, 'wait')], ['29', '45']);
     await p.tap('[data-act=drip-fit]');
     is('시작값대로', [await val(p, 'grind'), await val(p, 'pour')], ['26', '300']);
     await p.tap('#toast button');
@@ -96,7 +114,6 @@ module.exports = async () => {
     await p.tap('#dlg [type=submit]');
     await show(p, 'dripplan');
     is('새 원두', await p.textContent('#view-dripplan h1'), '드립용 원두');
-    await p.selectOption('#d-way', 'two');
     await p.tap('[data-act=drip-go]');
     await show(p, 'dripgo');
     await p.tap('[data-act=drip-alone]');
@@ -131,6 +148,32 @@ module.exports = async () => {
     await p.tap('#toast button');
     is('기록 안 함 되돌리기', await db(p, 'd.drips.length'), 1);
     is('에스프레소는 그대로', await db(p, 'JSON.stringify([d.setup,d.shots.length])'), was);
+    await p.context().close();
+  };
+  // 공개된 레시피: 스위치를 여닫는 때와 붓는 모양을 그때그때 알려 준다
+  const recipe = async () => {
+    const p = await page(false, 8);
+    await p.tap('#view-drip .hero');
+    await show(p, 'dripplan');
+    await p.tap('#d-way');
+    await p.tap('#dlg [data-id=devil]');
+    await p.waitForFunction(() => !document.getElementById('dlg').open);
+    await p.tap('[data-act=drip-go]');
+    await show(p, 'dripgo');
+    await p.tap('[data-act=drip-sim]');
+    const how = async t => is('붓는 법', (await p.textContent('#d-how')).includes(t), true);
+    await say(p, '뜸 60g까지');
+    await how('나선형');
+    await say(p, '찬물을 섞어 70℃로');
+    await say(p, '280g까지 붓기');
+    await how('바깥에서 안으로');
+    await how('닫힘');
+    await p.screenshot({ path: `${out}/drip-recipe-pour.png` });
+    await say(p, '스위치를 열어 주세요');
+    await how('열림');
+    await p.screenshot({ path: `${out}/drip-recipe-open.png` });
+    await say(p, '드리퍼를 들어');
+    await p.screenshot({ path: `${out}/drip-recipe-wait.png` });
     await p.context().close();
   };
   // 저울을 따라 내리기
@@ -407,7 +450,7 @@ module.exports = async () => {
     await p.context().close();
   };
   await Promise.all(
-    [alone(), scale(), log()].map(x =>
+    [alone(), scale(), log(), recipe()].map(x =>
       x.catch(e => errs.push(e.message.split('\n').slice(0, 3).join(' ') + ((e.stack || '').match(/drip\.cjs:\d+/) || [''])[0])),
     ),
   );

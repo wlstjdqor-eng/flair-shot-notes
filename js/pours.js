@@ -1,5 +1,38 @@
 // 핸드드립의 그림. 쌓인 물을 계단으로 그린다. 면은 채우지 않고 가는 선과 작은 점만 쓴다
-import { clockOf, lineOf } from './drip.js';
+import { SPEED, clockOf, lineOf, turnsOf } from './drip.js';
+
+// 붓는 모양을 위에서 본 그림. 바깥 원이 드리퍼, 안쪽 원이 커피다. 선이 물줄기가 지나갈 길이고 점이 시작하는 자리
+const coil = (r, turns, from = 0, back = false) => {
+  const n = Math.round(turns * 24),
+    p = Array.from({ length: n + 1 }, (_, i) => {
+      const a = (i / 24) * 2 * Math.PI - Math.PI / 2,
+        d = from + ((r - from) * i) / n;
+      return `${(60 + d * Math.cos(a)).toFixed(1)} ${(60 + d * Math.sin(a)).toFixed(1)}`;
+    });
+  return `<path class="go" pathLength="100" d="M${(back ? p.reverse() : p).join('L')}"/>`;
+};
+const DOT = '<circle class="dot" cx="60" cy="60" r="4"/>',
+  CONE = '<path d="M20 26h80L68 82H52z"/><path d="M52 82v10h16V82"/>',
+  ART = {
+    spread: () => coil(38, 4) + DOT,
+    spiral: () => coil(32, 3) + DOT,
+    inward: () => coil(36, 3, 0, true) + '<circle class="dot" cx="60" cy="24" r="4"/>',
+    ring: () => coil(12, 2, 6) + DOT,
+    center: () =>
+      '<circle class="wave" cx="60" cy="60" r="14"/><circle class="wave two" cx="60" cy="60" r="14"/><circle class="dot" cx="60" cy="60" r="6"/>',
+    swirl: () =>
+      '<path class="go" pathLength="100" d="M60 14a46 46 0 1 1-32.500 13.500"/><path class="tip" d="M17 32l11-5 3 12"/><path d="M34 60q13-9 26 0t26 0"/>',
+  };
+export const shape = k =>
+  ART[k]
+    ? `<svg viewBox="0 0 120 120" aria-hidden="true">${k === 'swirl' ? '<circle cx="60" cy="60" r="36"/>' : '<circle cx="60" cy="60" r="56"/><circle class="bed" cx="60" cy="60" r="43"/>'}${ART[k]()}</svg>`
+    : `<svg viewBox="0 0 120 120" aria-hidden="true">${CONE}${
+        k === 'cool'
+          ? '<path class="go" pathLength="100" d="M60 34v34"/><path class="tip" d="M53 61l7 8 7-8"/>'
+          : k === 'open'
+            ? '<path class="go" pathLength="100" d="M60 92v22"/>'
+            : '<path class="bar" d="M46 97h28"/>'
+      }</svg>`;
 
 const at = (l, t) => {
   const i = l.findIndex(p => p[0] >= t);
@@ -19,8 +52,11 @@ export function steps(stages, end) {
     stages
       .map((s, i) => {
         const x = X(i ? s.at + 3 : 1);
-        return `<span class="a" style="left:${x}%;bottom:calc(${100 - Y(s.to)}% + 8px)">${s.to}g<small>${['뜸 · 스위치 닫고', `${clockOf(s.at)} 스위치 열고`][i] || clockOf(s.at)}</small></span>`;
+        return `<span class="a" style="left:${x}%;bottom:calc(${100 - Y(s.to)}% + 8px)">${s.to}g<small>${i || s.sw !== 'close' || stages.length < 2 ? clockOf(s.at) : '뜸 ·'}${s.sw ? ` 스위치 ${s.sw === 'open' ? '열고' : '닫고'}` : ''}</small></span>`;
       })
+      .join('') +
+    turnsOf(stages)
+      .map(x => `<span class="e" style="left:${X(x.at)}%"><small>${clockOf(x.at)} 스위치 ${x.k === 'open' ? '열기' : '닫기'}</small></span>`)
       .join('') +
     `<span class="c" style="left:${X(end)}%;top:${Y(stages.at(-1).to)}%">${clockOf(end)}쯤<br>드리퍼 빼기</span>`
   );
@@ -67,12 +103,12 @@ export function draw(svg, o) {
     const [cur, ...rest] = stages.slice(o.i),
       from = Math.min(now + (14 * xMax) / (W - L - R), end),
       go = [[from, Math.max(last, at(line, from) > cur.to ? last : 0)]],
-      reach = Math.min(from + Math.max(0, cur.to - last) / 6, (rest[0] ? Math.max(rest[0].at, from) : end) - 0.5);
+      reach = Math.min(from + Math.max(0, cur.to - last) / (cur.rate || SPEED), (rest[0] ? Math.max(rest[0].at, from) : end) - 0.5);
     if (cur.to > last) go.push([Math.max(from, reach), cur.to]);
     for (const [k, s] of rest.entries()) {
       const next = rest[k + 1],
         t = Math.max(s.at, go.at(-1)[0]);
-      go.push([t, go.at(-1)[1]], [Math.min(t + (s.to - s.from) / 6, (next ? next.at : end) - 0.5), s.to]);
+      go.push([t, go.at(-1)[1]], [Math.min(t + (s.to - s.from) / (s.rate || SPEED), (next ? next.at : end) - 0.5), s.to]);
     }
     go.push([end, go.at(-1)[1]]);
     h += path(go, 'stroke="var(--ink)" stroke-opacity=".45" stroke-width="1.5"');
@@ -83,6 +119,10 @@ export function draw(svg, o) {
       }
     h += `<circle cx="${X(end).toFixed(1)}" cy="${Y(go.at(-1)[1]).toFixed(1)}" r="4" fill="var(--ink)" stroke="var(--bg)" stroke-width="2"/><text x="${X(end).toFixed(1)}" y="${(Y(go.at(-1)[1]) + 26).toFixed(1)}" text-anchor="middle" class="goal">${clockOf(end)}</text>`;
   }
+  // 스위치를 여닫는 때
+  for (const x of turnsOf(stages))
+    if (o.whole || x.at > now)
+      h += `<line x1="${X(x.at).toFixed(1)}" x2="${X(x.at).toFixed(1)}" y1="${T}" y2="${H - B}" stroke="var(--edge)" stroke-dasharray="2 5"/><text x="${(X(x.at) + 8).toFixed(1)}" y="${H - B - 10}" class="tag">${clockOf(x.at)} ${x.k === 'open' ? '열기' : '닫기'}</text>`;
   const seen = d.t.map((t, i) => [t, d.w[i]]).filter(p => p[1] != null);
   if (seen.length) {
     if (o.live) seen.push([now, last]);

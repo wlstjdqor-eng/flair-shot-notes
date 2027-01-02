@@ -2,6 +2,7 @@
 import { GRINDERS, LEVELS, Reader, bin, cupIdx, feltOf, fill, idx, listBits, pack, pick, unpack, words } from './code.js';
 import { DRIP_FEELS, DRIP_TONES, NAMES, bodyWord, dripTones, feelOf, noteWords } from './taste.js';
 import { FIELDS, WAYS, clockOf, drips, flowed, grainOf, ratioOf, sizeOf, stagesOf, usedOf } from './drip.js';
+import { ACTS, recipeOf, rootOf } from './recipes.js';
 import { coached, cupLines, moveOf, nextCup, pace } from './next.js';
 import { ageAt } from './fresh.js';
 
@@ -15,13 +16,14 @@ export const ASKS = [
   '최근 잔을 모두 보고 앞으로 어떤 순서로 개선하면 좋을지 알려 주세요.',
 ];
 const HEAD = 'd-',
-  VER = 1,
+  VER = 2, // 2: 레시피가 늘었다
   KEYS = Object.keys(FIELDS),
   GRAIN = ['지난 잔', '맛있던 지난 잔', '맛있던 잔'],
   OWN = WAYS.length; // 직접 정한 방식
 // [이름, 가장 작은 값, 한 칸, 비트 수]. code.js와 같은 규칙이다
 const SUP = [
-  ['way', 0, 1, 3],
+  ['way', 0, 1, 4],
+  ['mend', 0, 1, 1],
   ['grind', 0, 0.05, 11],
   ['dose', 5, 0.1, 9],
   ['water', 60, 0.5, 7],
@@ -64,9 +66,10 @@ const tasteBits = s =>
   pick({ overall: (s.taste || {}).overall, ...dripTones(s.taste) }, TASTE) + DRIP_FEELS.map(f => (feelOf(s.taste).includes(f) ? '1' : '0')).join('');
 const same = (db, s) => {
   const u = s.setup,
-    way = WAYS.findIndex(w => w.id === u.way.id);
+    way = WAYS.findIndex(w => w.id === rootOf(u.way));
   return {
     way: way < 0 ? OWN : way,
+    mend: !u.way.id && way >= 0,
     grind: u.grind,
     dose: u.dose,
     water: u.water,
@@ -199,7 +202,18 @@ export const rowsOf = d =>
     um: d.guess ? null : d.um,
     grain: d.grain == null ? null : { name: GRAIN[d.grain], gap: d.gapUm || 0 },
   });
-const wayName = d => (WAYS[d.way] || { name: '직접 정한 방식' }).name,
+const wayName = d => (WAYS[d.way] || { name: '직접 정한 방식' }).name + (d.mend ? '(차례를 조금 고침)' : ''),
+  // 공개된 레시피면 차례를 그대로 알려 준다
+  course = d => {
+    const way = WAYS[d.way];
+    if (!way || !way.steps || !(d.dose > 0) || !(d.pour > 0)) return '';
+    return `${recipeOf(way.id).who}의 레시피. 원래 차례: ${stagesOf({ dose: d.dose, pour: d.pour, way })
+      .map(
+        s =>
+          `${clockOf(s.at)} ${s.to}g까지${s.sw ? `(스위치 ${s.sw === 'open' ? '열고' : '닫고'})` : ''}${s.then.map(([t, k]) => `, ${clockOf(s.at + t)} ${ACTS[k][1]}`).join('')}`,
+      )
+      .join(', ')}. 목표 ${v(d.end, '초')}`;
+  },
   G = ['WPM 도무스', '코만단테 C40', '그라인더'],
   v = (x, u = '') => (x == null ? '기록 없음' : x + u);
 export const tasteLine = T =>
@@ -220,7 +234,7 @@ export function tell(d) {
     `원두: ${[d.bean, d.level != null && LEVELS[d.level], d.age != null && `로스팅 후 ${d.age}일`, d.cup && `봉투에 적힌 컵노트 ${d.cup.join(', ')}`].filter(Boolean).join(', ') || '기록 없음'}`,
     `그라인더: ${grinder}, 한 단계 ${v(d.step)}, 숫자를 ${d.up ? '늘리면' : '줄이면'} 고와짐`,
     `\n지금 이야기하는 잔${d.example ? ' [예시]' : ''}: ${d.ice ? '아이스(얼음은 따로)' : '핫'} · ${grinder} ${v(d.grind)}`,
-    `  설정: 원두 ${v(d.dose, 'g')}, 물 ${v(d.pour, 'g')}(1:${ratioOf(d)}), 물 온도 ${v(d.water, '℃')}, 붓는 법 ${wayName(d)}: 뜸 물 ${v(d.soak, 'g')}, 뜸 시간 ${v(d.wait, '초')}, 그 뒤 ${v(d.n, '번')}에 나눠 ${v(d.gap, '초')} 간격, 목표 ${v(d.end, '초')}`,
+    `  설정: 원두 ${v(d.dose, 'g')}, 물 ${v(d.pour, 'g')}(1:${ratioOf(d)}), 물 온도 ${v(d.water, '℃')}, 붓는 법 ${wayName(d)}: ${course(d) || `뜸 물 ${v(d.soak, 'g')}, 뜸 시간 ${v(d.wait, '초')}, 그 뒤 ${v(d.n, '번')}에 나눠 ${v(d.gap, '초')} 간격, 목표 ${v(d.end, '초')}`}`,
     `  실제: 원두 ${v(d.beans ?? d.dose, 'g')}, 부은 물 ${v(d.out, 'g')}, 총 시간 ${d.time == null ? '기록 없음' : `${d.time}초(${clockOf(d.time)})`}, 다 부은 뒤 드리퍼를 들 때까지 ${off ? `${off.v}(${off.say})` : '기록 없음'}`,
     d.flow.length && `  부은 차례: ${d.flow.map(f => `${f.at}초에 시작해 ${f.to}g까지`).join(', ')}`,
     d.um && `  입자 크기: 평균 ${d.um}μm${d.guess ? '(눈금으로 어림한 값)' : size && size.say ? `(${size.say})` : ''}`,
@@ -242,11 +256,12 @@ export function tell(d) {
 const SYSTEM = `당신은 하리오 V60으로 핸드드립을 내리는 한 사람의 추출 코치입니다. 사용자의 짧은 맛 피드백과 앱이 저울로 기록한 실제 추출 데이터를 함께 보고, 왜 그런 맛이 났는지와 다음 잔에 무엇을 바꾸면 좋을지 알려 줍니다.
 
 사용자: 과일향이 터지는 맛, 특히 딸기 노트를 좋아합니다.
-도구: 하리오 V60 02 스위치(뜸 들일 때만 닫습니다), 하리오 종이필터, 온도 조절이 안 되는 드립 주전자(온도계로 잽니다). 그라인더는 코만단테나 도무스입니다. 그라인더가 다른 잔끼리는 분쇄도 숫자를 바로 비교하지 않습니다.
+도구: 하리오 V60 02 스위치(평소 방식에서는 뜸 들일 때만 닫고, 공개된 레시피에서는 그 차례를 따릅니다), 하리오 종이필터, 온도 조절이 안 되는 드립 주전자(온도계로 잽니다). 그라인더는 코만단테나 도무스입니다. 그라인더가 다른 잔끼리는 분쇄도 숫자를 바로 비교하지 않습니다.
 
 데이터 읽는 법:
 - "설정"은 목표이고 "실제"는 저울로 잰 것입니다. 둘이 다르면 실제를 기준으로 판단합니다.
 - 서버와 드리퍼를 함께 저울에 올리므로 물이 빠지는 것은 볼 수 없습니다. 그래서 다 부은 뒤 드리퍼를 들 때까지의 시간을, 같은 원두를 비슷하게 내린 때와 견줍니다. 평소보다 길면 곱거나 막힌 쪽, 짧으면 굵거나 물길이 난 쪽일 수 있습니다.
+- 공개된 레시피로 내린 잔이면 차례와 스위치는 지키고 분쇄도와 물 온도부터 봅니다. 레시피마다 빠지는 시간이 달라 다른 레시피의 잔과 시간을 바로 비교하지 않습니다.
 - 나눠 붓는 수는 뜸 뒤에 붓는 횟수입니다. 아이스의 물에는 얼음이 들어 있지 않습니다.
 - 입자 크기는 사진으로 잰 평균이라 3%쯤은 오차입니다.
 - 신맛, 단맛, 쓴맛은 0부터 3까지, 떫은맛은 0부터 2까지 따로 적은 세기입니다. 핸드드립에서 신맛은 2까지가 기분 좋은 산미이고 3이 거슬리는 맛입니다. 쓴맛은 2부터, 떫은맛은 1부터 거슬립니다. 단맛은 높을수록 좋습니다. 적지 않은 맛은 모르는 것이니 없다고 보지 않습니다.
