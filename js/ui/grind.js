@@ -2,7 +2,7 @@
 import { db, uid } from '../store.js';
 import { COIN, STEPS, measure } from '../speck.js';
 import { sample } from '../sample.js';
-import { PHOTO, before, keep, measured, shotFor, toss, twin } from '../grind.js';
+import { PHOTO, before, keep, linked, measured, retag, shotFor, toss, twin } from '../grind.js';
 import { beansAt, dials, goodSize, points, sizeAt, usual } from '../sizes.js';
 import { about, learnDrips } from '../next.js';
 import { LEVELS } from '../fit.js';
@@ -121,6 +121,14 @@ function apart(d) {
         )
         .join('')}</dl><p class="mute">핸드드립의 시작 분쇄도에 반영돼요.</p></div>`;
 }
+// 이미 잰 것의 원두를 나중에 정한다. l: 함께 바꿀 기록들
+const owner = l => {
+  const free = l.filter(x => !linked(db, x)),
+    ids = [...new Set(free.map(x => x.beanId || ''))],
+    id = ids.length > 1 ? null : ids[0];
+  if (!free.length) return '';
+  return `<div class="line bean"><label for="g-owner">원두${free.length > 1 ? ` (${free.length}장 모두)` : ''}</label><label class="cap"><b>${esc(id == null ? `원두 ${ids.length}가지` : id ? dots([beanName(id), (by(db.beans, id) || {}).level]) : '원두 미지정')}</b>${CHEV}<select id="g-owner" data-ids="${esc(free.map(x => x.id).join(' '))}" aria-label="잰 기록의 원두">${id == null ? '<option value="-" selected disabled>여러 원두</option>' : ''}${beanOpts(id, true)}</select></label></div>`;
+};
 // 그라인더마다 모아 보기. 처음에는 마지막에 잰 그라인더와 눈금을 연다
 const here = () => by(db.grinders, me.by) || grinderOf(measured(db)[0].grinderId);
 const rowsOf = id => dials(db, id);
@@ -154,7 +162,7 @@ function together() {
             o =>
               `<li><button type="button" data-act="grind-open" data-g="${o.grind}" aria-pressed="${o === d}" aria-expanded="${o === d && !me.shut}"><span><b>${esc(dialName(o))}</b><small>${dots([`${o.n}장`, ...o.levels.map(v => v.name)])}</small></span><em>${o.um}<small>μm</small></em></button>${
                 o === d && !me.shut && o.ids.length
-                  ? `<ul>${measured(db)
+                  ? `${owner(measured(db).filter(x => o.ids.includes(x.id)))}<ul>${measured(db)
                       .filter(x => o.ids.includes(x.id))
                       .map(x => one(x, ''))
                       .join('')}</ul>`
@@ -280,7 +288,7 @@ export function renderGrind() {
           ? `${numbers(me.draft, true)}${warns(me.draft)}${form(me.draft)}<div class="ask-now"><div class="duo"><button type="button" class="btn" data-act="grind-drop">취소</button><button type="button" class="btn main" data-act="grind-keep">저장</button></div></div>`
           : all
             ? together()
-            : `${x ? numbers(x, fresh) : ''}${x && !x.example ? `<p class="mute">${esc(dots([when(x.at), x.beanId && beanName(x.beanId), x.level]))}</p><div class="acts2"><button type="button" class="link" data-act="grind-del">이 기록 삭제</button></div>` : HOW}`;
+            : `${x ? numbers(x, fresh) : ''}${x && !x.example ? `<p class="mute">${esc(dots([when(x.at), ...(linked(db, x) ? [x.beanId && beanName(x.beanId), x.level] : [])]))}</p>${owner([x])}<div class="acts2"><button type="button" class="link" data-act="grind-del">이 기록 삭제</button></div>` : HOW}`;
   v.innerHTML = `<div class="left"><div class="top">${x && !x.example && !me.draft && !me.busy ? '<button type="button" class="back" data-act="grind-all" aria-label="모아 보기로"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>' : ''}<h2>분쇄도</h2><button type="button" class="btn" data-act="grind-pick"${me.busy ? ' disabled' : ''}>사진 고르기</button><button type="button" class="btn main" data-act="grind-paste"${me.busy ? ' disabled' : ''}>사진 붙여넣기</button><input type="file" id="g-file" accept="image/*" multiple hidden></div>
     <div class="photo">${
       me.busy || fresh
@@ -555,6 +563,21 @@ $('view-grind').addEventListener('change', e => {
     me.draft.beanId = e.target.value;
     spread();
     renderGrind();
+  } else if (e.target.id === 'g-owner') {
+    const ids = e.target.dataset.ids.split(' '),
+      l = measured(db).filter(x => ids.includes(x.id)),
+      id = e.target.value,
+      back = retag(db, l, id),
+      done = () => {
+        learnDrips(db);
+        persist();
+        if (S.view === 'grind') renderGrind();
+      };
+    done();
+    toast(`${l.length > 1 ? `${l.length}장의 ` : ''}원두를 ${id ? '바꿨어요' : '비웠어요'}.`, () => {
+      back();
+      done();
+    });
   } else if (e.target.id === 'g-file') {
     const l = [...e.target.files];
     e.target.value = '';

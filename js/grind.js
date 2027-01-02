@@ -117,6 +117,15 @@ export function keep(db, x) {
   const s = (db.drips || []).find(s => s.id === x.shotId);
   if (s) s.um = x.old ? x.um : mean(db, s.id);
 }
+// 핸드드립에 이어 둔 것은 그 잔의 원두를 따른다
+export const linked = (db, x) => (db.drips || []).some(s => s.id === x.shotId);
+// 이미 잰 것의 원두를 바꾼다. 되돌리는 함수를 준다
+export function retag(db, l, beanId) {
+  const b = (db.beans || []).find(b => b.id === beanId),
+    was = l.filter(x => !linked(db, x)).map(x => [x, x.beanId, x.level]);
+  for (const [x] of was) Object.assign(x, { beanId: b ? b.id : '', level: (b && b.level) || '' });
+  return () => was.forEach(([x, beanId, level]) => Object.assign(x, { beanId, level }));
+}
 export function toss(db, x) {
   const s = (db.drips || []).find(s => s.id === x.shotId),
     same = s && s.um === (x.old ? x.um : mean(db, s.id)); // 손으로 고쳐 적었으면 그대로 둔다

@@ -75,9 +75,10 @@ export const arts = (box, bean) =>
     drawArt(el);
     if (sized) sized.observe(el);
   });
-export function beanOpts(val) {
+// all: 다 마신 원두도 고를 수 있게
+export function beanOpts(val, all) {
   const { groups, done } = grouped(),
-    now = done.filter(b => b.id === val),
+    now = done.filter(b => all || b.id === val),
     list = now.length ? [...groups, { name: '다 마심', beans: now }] : groups;
   const one = g =>
       opts(

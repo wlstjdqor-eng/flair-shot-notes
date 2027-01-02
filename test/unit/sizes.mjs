@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { beansAt, dialFor, dials, evened, goodSize, sizeAt, usual } from '../../js/sizes.js';
 import { clickTo, firstOf, leanOf, recipeFor, startOf, swap } from '../../js/drip.js';
 import { nextCup } from '../../js/next.js';
-import { keep } from '../../js/grind.js';
+import { keep, retag } from '../../js/grind.js';
 import { ok } from './common.mjs';
 
 const near = (a, b, by) => assert.ok(Math.abs(a / b - 1) <= by, `${a} ≠ ${b}`),
@@ -127,6 +127,16 @@ ok('맛있던 잔보다 굵게 갈려 시면 그 크기의 눈금으로, 맛이 
   // 눈금이 같아도 잰 크기가 다르면 안다
   d.drips[1] = cup('q', 2, { grind: 24 }, sour, { um: 1120 });
   assert.deepEqual(nextCup(d, d.drips[1]).apply, { k: 'grind', to: 23 });
+});
+ok('이미 잰 것의 원두를 한꺼번에 바꾸고 되돌린다. 잔에 이은 것은 그 잔을 따른다', () => {
+  const d = base();
+  d.drips = [cup('s', 1, {})];
+  d.grinds = [one('1', 'c40', 24, 1000, { beanId: '' }), one('2', 'c40', 24, 1010), one('3', 'c40', 24, 1000, { shotId: 's' })];
+  const back = retag(d, d.grinds, 'z'),
+    now = () => d.grinds.map(x => x.beanId);
+  assert.deepEqual([now(), d.grinds[0].level], [['z', 'z', 'a'], '강배전']);
+  back();
+  assert.deepEqual(now(), ['', 'a', 'a']);
 });
 ok('저장하면 원두와 배전도가 함께 남고, 이은 잔의 원두를 따른다', () => {
   const d = base(),

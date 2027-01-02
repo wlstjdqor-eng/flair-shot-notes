@@ -290,7 +290,11 @@ module.exports = async () => {
     await p.tap('[data-act=grind-item][data-i="0"]');
     await p.waitForSelector('[data-i="0"][aria-pressed=true]');
     await p.tap('[data-act=grind-dial][data-d="-1"]');
-    is('따로 정한 것은 그대로', (await rows()).filter(t => /코만|도무스/.test(t)).map(t => /(\d+(\.\d+)?)(?:클릭)?( ·.*)? \d+ ?μm/.exec(t)[1])[2], '28');
+    is(
+      '따로 정한 것은 그대로',
+      (await rows()).filter(t => /코만|도무스/.test(t)).map(t => /(\d+(\.\d+)?)(?:클릭)?( ·.*)? \d+ ?μm/.exec(t)[1])[2],
+      '28',
+    );
     is('평균', await p.locator('#view-grind .mean').count(), 1);
     // 떠났다 와도 그대로, 못 잰 사진과 열 수 없는 사진도 눌러 볼 수 있다
     await p.tap('#nav-gear');
@@ -325,6 +329,15 @@ module.exports = async () => {
     is('떠났다 와도 접힌 채', await unfolded(), [2, 0]);
     await p.tap('[data-act=grind-open][data-g="28"]');
     is('한 번 더 누르면 펴진다', await unfolded(), [2, 1]);
+    // 잰 뒤에 원두를 정한다
+    const beanOf = () => db(p, '(d.grinds.find(x=>x.grind===28&&!x.example)||{}).beanId'),
+      was = await beanOf(),
+      to = await db(p, `d.beans.find(b=>b.id!=='${was}').id`);
+    await p.selectOption('#g-owner', to);
+    is('원두를 바꾼다', await beanOf(), to);
+    is('바꿔도 펼친 채', await unfolded(), [2, 1]);
+    await p.tap('#toast button');
+    is('원두 되돌리기', await beanOf(), was);
     // 잰 크기가 내리는 법에 보인다
     await p.goto(url + '#dripplan');
     await p.waitForFunction(() => /^약 \d+0μm$/.test(document.getElementById('d-um').textContent));
