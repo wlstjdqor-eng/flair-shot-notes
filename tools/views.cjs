@@ -268,6 +268,7 @@ module.exports = {
   dripshotsize: ['#dripshot/d2', ground],
   dripfit: ['#dripplan', leant(26), '[data-act=drip-fit]'],
   dripfitask: ['#dripplan', leant(26)],
+  grindboard: ['#grind', 2, '[data-act=grind-board]'],
   grindpaste: ['#grind', 2, '[data-act=grind-paste]'],
   dripshot: ['#dripshot/d1', drank],
   driptaste: ['#dripshot/d1', d => (drank(d), (d.drips[0].draft = { notes: ['딸기'], lv: { 딸기: 1 }, memo: '메모', overall: 4, sour: 3, dry: 1 }))],

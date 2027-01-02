@@ -250,7 +250,9 @@ function onFlow(ev) {
 let lock = null,
   used = -1e9;
 export async function stayOn() {
-  const want = !document.hidden && (rec.mode !== 'idle' || S.dripping || (anyLive() && now() - used < 600));
+  const want =
+    !document.hidden &&
+    (rec.mode !== 'idle' || S.dripping || ($('dlg-form').dataset.kind === 'board' && $('dlg').open) || (anyLive() && now() - used < 600));
   if (!want) {
     const l = lock;
     lock = null;

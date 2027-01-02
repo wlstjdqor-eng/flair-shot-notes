@@ -1,6 +1,6 @@
-// 분쇄도 (#grind). 아이폰에서 복사한 가루 사진을 붙여넣으면 100원 동전을 자로 삼아 크기를 잰다. 사진은 이 기기 안에서만 보고 저장하지 않는다
+// 분쇄도 (#grind). 아이폰에서 복사한 가루 사진을 붙여넣으면 측정판이나 100원 동전을 자로 삼아 크기를 잰다. 사진은 이 기기 안에서만 보고 저장하지 않는다
 import { db, uid } from '../store.js';
-import { COIN, STEPS, measure } from '../speck.js';
+import { BOARD, COIN, STEPS, heft, measure } from '../speck.js';
 import { sample } from '../sample.js';
 import { PHOTO, before, keep, linked, measured, retag, shotFor, toss, twin } from '../grind.js';
 import { beansAt, dials, goodSize, points, sizeAt, usual } from '../sizes.js';
@@ -11,7 +11,7 @@ import { S } from './state.js';
 import { $, beanName, by, dots, esc, grinderOf, persist, r2, toast, when } from './base.js';
 import { mine } from './drip.js';
 import { CHEV, MINUS, PLUS } from './plan.js';
-import { atWin, bar, pop } from './window.js';
+import { SHUT, atWin, bar, pop } from './window.js';
 import { goTo } from './nav.js';
 
 // photo: 보고 있는 사진(그린 canvas), res: 잰 결과, taps: 짚어 준 동전, draft: 저장하기 전의 기록, id: 고른 기록
@@ -35,8 +35,8 @@ const me = {
 };
 const MOST = 125e5; // 아이패드 사파리의 canvas가 감당하는 크기
 const WHY = {
-    coin: ['동전을 찾지 못했어요', '사진에서 100원 동전을 눌러 주세요. 그래도 안 되면 동전 전체가 보이게 다시 찍어 주세요.'],
-    dark: ['바탕이 어두워요', '흰 접시나 냅킨처럼 밝고 무늬 없는 곳에 뿌려 주세요.'],
+    coin: ['동그라미를 찾지 못했어요', '사진에서 측정판의 동그라미나 100원 동전을 눌러 주세요. 그래도 안 되면 전체가 보이게 다시 찍어 주세요.'],
+    dark: ['바탕이 어두워요', '측정판이나 흰 종이처럼 밝고 무늬 없는 곳에 뿌려 주세요.'],
     few: ['가루가 잘 보이지 않아요', '밝고 무늬 없는 곳에 한 꼬집 뿌리고, 가까이에서 찍어 주세요.'],
     open: ['사진을 열지 못했어요', '아이폰에서 다시 찍거나, 다른 사진을 골라 주세요.'],
     clump: ['가루가 뭉쳐 있어요', '양을 줄이고 톡톡 쳐서 서로 닿지 않게 펴 주세요.'],
@@ -47,7 +47,7 @@ const WHY = {
     clump: '뭉친 가루는 빼고 쟀어요. 더 넓게 펴면 정확해요.',
     few: '가루가 적어 덜 정확해요.',
   };
-const SHORT = { coin: '동전 없음', dark: '어두움', few: '가루 적음', clump: '뭉침', open: '열 수 없음', far: '멂', tilt: '비스듬함' };
+const SHORT = { coin: '동그라미 없음', dark: '어두움', few: '가루 적음', clump: '뭉침', open: '열 수 없음', far: '멂', tilt: '비스듬함' };
 const shownOf = () => {
   const l = measured(db);
   return me.draft || by(l, me.id) || (l[0] && l[0].example ? l[0] : null);
@@ -70,8 +70,8 @@ function curve(x, old, W, H) {
         .join('')}`;
     };
   return `<svg class="bell" viewBox="0 0 ${W} ${H}" role="img" aria-label="입자 크기의 분포"><path d="M0 ${base}H${W}" stroke="var(--line)"/><path d="M${X(x.um).toFixed(1)} 20V${base}" stroke="var(--edge)"/>${
-    old ? `<path d="${line(old.curve)}" fill="none" stroke="var(--ghost)" stroke-width="1.5" stroke-linejoin="round"/>` : ''
-  }<path d="${line(x.curve)}" fill="none" stroke="var(--f)" stroke-width="2" stroke-linejoin="round"/>${[200, 400, 800, 1600]
+    old ? `<path d="${line(heft(old.curve))}" fill="none" stroke="var(--ghost)" stroke-width="1.5" stroke-linejoin="round"/>` : ''
+  }<path d="${line(heft(x.curve))}" fill="none" stroke="var(--f)" stroke-width="2" stroke-linejoin="round"/>${[200, 400, 800, 1600]
     .map(v => `<text x="${X(v).toFixed(1)}" y="${H - 6}" text-anchor="middle">${v}</text>`)
     .join('')}</svg>`;
 }
@@ -267,7 +267,7 @@ const many = err => {
     also = !err && after().length ? '뒤의 사진에도 같이 적용돼요.' : '';
   return `${top}<div class="also"><span class="mute">${also}</span><button type="button" class="link" data-act="grind-out">이 사진 빼기</button></div>${lot()}<div class="ask-now"><div class="duo"><button type="button" class="btn" data-act="grind-drop">취소</button><button type="button" class="btn main" data-act="grind-keep"${n ? '' : ' disabled'}>${n}장 저장</button></div></div>`;
 };
-const HOW = `<ol class="how"><li>밝고 무늬 없는 곳에 가루를 한 꼬집 뿌리고, 서로 닿지 않게 톡톡 폅니다.</li><li>100원 동전 두세 개를 가루 둘레에 놓고 바로 위에서 찍습니다. 플래시는 끕니다.</li><li>아이폰에서 사진을 복사하고, 여기서 사진 붙여넣기를 눌러 빈 칸에 붙여넣습니다. 사진 고르기로는 여러 장을 한 번에 잴 수 있습니다.</li></ol>`;
+const HOW = `<ol class="how"><li>측정판을 화면에 띄우고 가루를 조금 뿌려, 서로 닿지 않게 폅니다. 흰 종이에 100원 동전 두세 개를 놓아도 됩니다.</li><li>화면에 전등이 비치지 않게 하고, 네 동그라미가 다 보이게 바로 위에서 찍습니다.</li><li>가루를 새로 떠서 세 장 넘게 찍으면 정확합니다. 사진 고르기로 한 번에 잽니다.</li></ol>`;
 
 export function renderGrind() {
   const v = $('view-grind'),
@@ -289,7 +289,7 @@ export function renderGrind() {
           : all
             ? together()
             : `${x ? numbers(x, fresh) : ''}${x && !x.example ? `<p class="mute">${esc(dots([when(x.at), ...(linked(db, x) ? [x.beanId && beanName(x.beanId), x.level] : [])]))}</p>${owner([x])}<div class="acts2"><button type="button" class="link" data-act="grind-del">이 기록 삭제</button></div>` : HOW}`;
-  v.innerHTML = `<div class="left"><div class="top">${x && !x.example && !me.draft && !me.busy ? '<button type="button" class="back" data-act="grind-all" aria-label="모아 보기로"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>' : ''}<h2>분쇄도</h2><button type="button" class="btn" data-act="grind-pick"${me.busy ? ' disabled' : ''}>사진 고르기</button><button type="button" class="btn main" data-act="grind-paste"${me.busy ? ' disabled' : ''}>사진 붙여넣기</button><input type="file" id="g-file" accept="image/*" multiple hidden></div>
+  v.innerHTML = `<div class="left"><div class="top">${x && !x.example && !me.draft && !me.busy ? '<button type="button" class="back" data-act="grind-all" aria-label="모아 보기로"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>' : ''}<h2>분쇄도</h2><button type="button" class="btn" data-act="grind-board">측정판</button><button type="button" class="btn" data-act="grind-pick"${me.busy ? ' disabled' : ''}>사진 고르기</button><button type="button" class="btn main" data-act="grind-paste"${me.busy ? ' disabled' : ''}>사진 붙여넣기</button><input type="file" id="g-file" accept="image/*" multiple hidden></div>
     <div class="photo">${
       me.busy || fresh
         ? ''
@@ -298,7 +298,7 @@ export function renderGrind() {
           : all
             ? `${spots(here())}${liked()}`
             : '<p class="mute">사진을 붙여넣으면 여기에 보여요.</p>'
-    }</div>${fresh && r && me.photo && !me.busy ? `<p class="mute">${r.coins.length ? `동그라미 친 것이 100원 동전 ${r.coins.length}개예요.${me.of === 'new' ? ' 틀렸으면 눌러서 빼거나 더해 주세요.' : x && x.example ? ' 이 사진은 그려서 만든 예시예요.' : ''}` : '사진에서 100원 동전을 눌러 주세요.'}</p>` : ''}</div>
+    }</div>${fresh && r && me.photo && !me.busy ? `<p class="mute">${r.coins.length ? (r.board ? '측정판의 동그라미 네 개로 쟀어요.' : `동그라미 친 것이 100원 동전 ${r.coins.length}개예요.${me.of === 'new' ? ' 틀렸으면 눌러서 빼거나 더해 주세요.' : x && x.example ? ' 이 사진은 그려서 만든 예시예요.' : ''}`) : '사진에서 동그라미나 100원 동전을 눌러 주세요.'}</p>` : ''}</div>
     <div class="right">${right}</div>`;
   if (me.photo && (fresh || me.busy)) {
     v.querySelector('.photo').append(me.photo);
@@ -506,7 +506,7 @@ function tap(e) {
   weigh(++turn).then(() => {
     if (me.res && !me.busy && me.res.coins.length === had) {
       me.taps.pop();
-      toast('거기에서는 동전을 찾지 못했어요.');
+      toast('거기에서는 동그라미를 찾지 못했어요.');
     }
   });
 }
@@ -600,7 +600,18 @@ export const grindOf = id => {
   }
   goTo('#grind');
 };
+// 측정판: 화면에 띄우는 동그라미 넷. 아이패드 프로 11인치에서 1mm는 132/25.4칸이라 100원 동전과 같은 크기로 보인다. 다른 화면에서는 동전을 대 보고 쓴다
+const sheet = () => {
+  const w = BOARD.w + COIN,
+    h = BOARD.h + COIN,
+    wide = ((w * 132) / 25.4).toFixed(2),
+    r = COIN / 2;
+  return `<div class="board">${SHUT}<svg viewBox="0 0 ${w} ${h}" style="width:${wide}px" role="img" aria-label="측정판의 동그라미 네 개">${[r, w - r]
+    .flatMap(x => [r, h - r].map(y => `<circle cx="${x}" cy="${y}" r="${r}"/>`))
+    .join('')}</svg><p>100원 동전이 동그라미에 꼭 맞아야 해요</p></div>`;
+};
 export const grindActs = {
+  'grind-board': () => pop('board', sheet(), { cls: 'sheet' }),
   'grind-pick': () => $('g-file').click(),
   'grind-paste': async () => {
     const c = navigator.clipboard;

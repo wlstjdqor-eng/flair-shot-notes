@@ -76,7 +76,7 @@ $('dlg').addEventListener(
   e => {
     const t = e.touches[0];
     pull =
-      e.touches.length > 1 || zoomed() || e.target === $('dlg') || e.target.closest('input,select,textarea,.box,#toast') || rolls(e.target)
+      e.touches.length > 1 || zoomed() || e.target === $('dlg') || e.target.closest('input,select,textarea,.box,.board,#toast') || rolls(e.target)
         ? null
         : { x: t.clientX, y: t.clientY, at: e.timeStamp, d: 0 };
   },

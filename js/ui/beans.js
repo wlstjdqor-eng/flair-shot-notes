@@ -172,7 +172,7 @@ export function pouring(ev) {
     $(S.weighTo || 'b-size').value = g;
     if (S.weighTo) billed();
   }
-  el.dataset.step = !on ? 'off' : g && Math.abs(S.pour.now - g) < 0.3 ? 'done' : S.pour.step;
+  el.dataset.at = !on ? 'off' : g && Math.abs(S.pour.now - g) < 0.3 ? 'done' : S.pour.step;
   put(
     $('wb-say'),
     !on

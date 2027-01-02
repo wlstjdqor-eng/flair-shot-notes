@@ -1,6 +1,9 @@
-// 가루 사진에서 입자 크기를 잰다. 100원 동전(지름 24mm)을 찾아 자로 쓰고, 밝은 바탕 위의 어두운 알갱이를 하나씩 센다
+// 가루 사진에서 입자 크기를 잰다. 측정판(화면에 띄운 동그라미 넷)이나 100원 동전(지름 24mm)을 찾아 자로 쓰고, 밝은 바탕 위의 어두운 알갱이를 하나씩 센다
 // 사진은 { w, h, data }로 받는다. data는 RGBA. 화면도 저장도 모른다
 export const COIN = 24;
+// 측정판에서 동그라미 가운데끼리의 거리(mm). 동그라미는 동전과 같은 크기다
+export const BOARD = { w: 100, h: 70 };
+const REACH = 62; // 측정판의 가운데에서 위아래로 이만큼(mm)까지만 센다. 그 밖에는 화면의 글과 닫기 단추가 있다
 
 const med = l => [...l].sort((a, b) => a - b)[l.length >> 1];
 const gray = ({ w, h, data }) => {
@@ -139,7 +142,8 @@ function circles(img, near) {
 
 // 동전의 가장자리를 다시 짚는다. 동전에는 테두리의 안쪽 선과 구슬 무늬가, 한쪽에는 두께와 그림자의 선이 더 있다.
 // 가운데와 크기를 조금씩 옮기며 둘레의 선이 얼마나 또렷하게 이어지는지 재고, 가장 또렷한 것에 버금가는 원 가운데 바깥 것을 고른다
-function rim(g, w, h, c) {
+// sure: 거기에 동그라미가 있는 줄 이미 안다. 안에 가루가 쌓여 있어도 된다
+function rim(g, w, h, c, sure) {
   const k = Math.max(1, c.r / 110),
     R = c.r / k,
     half = Math.ceil(R * 1.4),
@@ -198,7 +202,7 @@ function rim(g, w, h, c) {
   }
   const top = Math.max(...rings.map(o => o.q)),
     out = rings.findLast((o, i) => o.q >= top * 0.94 && o.q >= (rings[i - 1]?.q || 0) && o.q >= (rings[i + 1]?.q || 0));
-  if (!out || top < 0.45) return null;
+  if (!out || top < (sure ? 0.5 : 0.45)) return null;
   // 가루가 둥글게 모인 자리는 동전이 아니다. 동전의 안은 밝기가 고르다
   let sum = 0,
     sq = 0,
@@ -211,8 +215,92 @@ function rim(g, w, h, c) {
       sq += v * v;
       m++;
     }
-  if (Math.sqrt(Math.max(0, sq / m - (sum / m) ** 2)) > (sum / m) * 0.24) return null;
-  return { x: c.x + (out.x - half) * k, y: c.y + (out.y - half) * k, r: out.r * k };
+  if (!sure && Math.sqrt(Math.max(0, sq / m - (sum / m) ** 2)) > (sum / m) * 0.24) return null;
+  return { x: c.x + (out.x - half) * k, y: c.y + (out.y - half) * k, r: out.r * k, edge: out.q };
+}
+
+// 측정판의 동그라미 넷을 차례대로(긴 변을 따라 둘, 맞은편 둘). 가루에 덮여 못 찾은 것은 나머지의 자리에서 짚어 찾는다. 측정판이 아니면 null
+function board(g, w, h, l) {
+  const far = (a, b) => Math.hypot(a.x - b.x, a.y - b.y),
+    diag = Math.hypot(BOARD.w, BOARD.h),
+    lean = Math.atan2(BOARD.h, BOARD.w),
+    guess = [];
+  for (const a of l)
+    for (const b of l) {
+      const one = (a.r + b.r) / COIN, // 1mm
+        d = far(a, b) / one,
+        way = Math.atan2(b.y - a.y, b.x - a.x),
+        at = (x, y, t) => ({
+          x: a.x + (x * Math.cos(t) - y * Math.sin(t)) * one,
+          y: a.y + (x * Math.sin(t) + y * Math.cos(t)) * one,
+          r: (a.r + b.r) / 2,
+        });
+      for (const [side, turn] of [
+        [BOARD.w, 0],
+        [BOARD.h, -Math.PI / 2],
+        [diag, -lean],
+      ])
+        if (Math.abs(d / side - 1) < 0.08)
+          for (const s of [1, -1])
+            guess.push([at(0, 0, 0), at(BOARD.w, 0, way + turn * s), at(BOARD.w, BOARD.h * s, way + turn * s), at(0, BOARD.h * s, way + turn * s)]);
+    }
+  let best = null;
+  for (const q of guess) {
+    const own = q.map(p => l.find(c => far(c, p) < p.r * 0.5)),
+      n = own.filter(Boolean).length;
+    if (n < 2 || (best && n < best.n)) continue;
+    if (best && best.n === n && n > 2) continue;
+    // 셋을 알면 넷째는 평행사변형의 나머지 꼭짓점이다
+    const all = own.map((c, i) => {
+      if (c) return { ...c, edge: 1 };
+      const [e, f, k] = [1, 2, 3].map(j => own[(i + j) % 4]),
+        p = e && f && k ? { x: e.x + k.x - f.x, y: e.y + k.y - f.y, r: (e.r + k.r) / 2 } : q[i];
+      let top = null;
+      for (const dy of [0, -0.15, 0.15])
+        for (const dx of [0, -0.15, 0.15]) {
+          const c = top && top.edge > 0.75 ? null : rim(g, w, h, { x: p.x + dx * p.r, y: p.y + dy * p.r, r: p.r }, true);
+          if (c && Math.abs(c.r / p.r - 1) < 0.1 && (!top || c.edge > top.edge)) top = c;
+        }
+      return top;
+    });
+    if (all.some(c => !c)) continue;
+    const sum = all.reduce((s, c) => s + c.edge, 0);
+    if (!best || n > best.n || sum > best.sum) best = { n, sum, all };
+  }
+  return best && best.all.map(({ x, y, r }) => ({ x, y, r }));
+}
+// 측정판의 네 자리에서, 사진의 어디에서나 1mm가 몇 칸인지. 비스듬히 찍은 것도 바로잡힌다
+function plane(q) {
+  // mm의 네모(0~1)를 사진의 네 점으로 옮기는 투영
+  const [a, b, c, d] = q,
+    sx = a.x - b.x + c.x - d.x,
+    sy = a.y - b.y + c.y - d.y,
+    x1 = b.x - c.x,
+    x2 = d.x - c.x,
+    y1 = b.y - c.y,
+    y2 = d.y - c.y,
+    det = x1 * y2 - x2 * y1,
+    G = (sx * y2 - x2 * sy) / det,
+    H = (x1 * sy - sx * y1) / det,
+    A = b.x - a.x + G * b.x,
+    B = d.x - a.x + H * d.x,
+    D = b.y - a.y + G * b.y,
+    E = d.y - a.y + H * d.y,
+    // 사진의 자리에서 네모의 자리로 되돌려 그 둘레의 넓이 비율을 본다
+    J = A * (E - H * a.y) - B * (D - G * a.y) + a.x * (D * H - E * G);
+  const scale = (x, y) => {
+    const u = (E - a.y * H) * x + (a.x * H - B) * y + B * a.y - a.x * E,
+      v = (a.y * G - D) * x + (A - a.x * G) * y + a.x * D - A * a.y,
+      k = (D * H - E * G) * x + (B * G - A * H) * y + A * E - B * D,
+      W = (G * u + H * v) / k + 1;
+    return Math.sqrt(Math.abs(J / W ** 3) / (BOARD.w * BOARD.h));
+  };
+  scale.out = (x, y) => {
+    const v = (a.y * G - D) * x + (A - a.x * G) * y + a.x * D - A * a.y,
+      k = (D * H - E * G) * x + (B * G - A * H) * y + A * E - B * D;
+    return Math.abs(v / k - 0.5) * BOARD.h > REACH;
+  };
+  return scale;
 }
 
 // 멀리서 찍은 사진은 알갱이가 몇 칸밖에 되지 않아 작은 것을 놓친다. 매끄럽게 키워 놓고 센다
@@ -383,23 +471,42 @@ const bell = l => {
     top = Math.max(...o);
   return o.map(v => Math.round((v / top) * 100));
 };
-// 평균 크기: 한 알씩 센 지름의 평균. 언스페셜티처럼 사진으로 재는 곳의 숫자와 견줄 수 있다(무게로 내면 큰 알에 끌려 1.3배쯤 크다).
-// 아주 작은 먼지는 사진이 얼마나 또렷한지에 따라 세기도 하고 못 세기도 하므로, 무게로 가운데인 크기의 35%보다 작은 것은 늘 뺀다
-export function average(sizes, least = 0) {
-  const l = [...sizes].sort((a, b) => a - b),
-    all = l.reduce((s, d) => s + d ** 3, 0);
+// 한 알씩의 분포(curve)를 무게의 분포로. 그래프는 이것을 그린다. 평균 크기가 그 가운데에 온다
+export const heft = curve => {
+  const l = curve.map((v, i) => v * STEPS[i] ** 3),
+    top = Math.max(...l);
+  return l.map(v => (v / top) * 100);
+};
+// 크기 순으로 늘어놓고 무게를 쌓아 올려 q만큼 되는 크기
+const weighed = (l, q) => {
+  const all = l.reduce((s, [d, n]) => s + n * d ** 3, 0);
   let s = 0;
-  const mid = l.find(d => (s += d ** 3) >= all / 2) || 0,
-    use = l.filter(d => d >= Math.max(mid * 0.35, least)),
-    at = q => Math.round(use[Math.min(use.length - 1, Math.floor(use.length * q))]);
-  return {
-    um: Math.round(use.reduce((s, d) => s + d, 0) / use.length),
-    lo: at(0.1),
-    hi: at(0.9),
-    n: use.length,
-    floor: mid * 0.35,
-    curve: bell(use),
-  };
+  for (const [d, n] of l) {
+    const v = n * d ** 3;
+    if (s + v >= all * q) return [d, (all * q - s) / v];
+    s += v;
+  }
+  return [l.at(-1)[0], 1];
+};
+// 예전 기록(한 알씩의 평균)을 지금의 평균으로. 곡선에 남은 분포에서 셈한다. 곡선을 그릴 때 번진 만큼(0.11) 되돌린다
+export function fromCurve(curve) {
+  const step = Math.log(2) / 6.4,
+    l = curve.map((n, i) => [100 * 2 ** (i / 6.4), n]),
+    at = q => {
+      const [d, t] = weighed(l, q);
+      return Math.round(d * Math.exp((t - 0.5) * step - 3 * 0.11 ** 2));
+    };
+  return { um: at(0.5), lo: at(0.1), hi: at(0.9) };
+}
+// 평균 크기: 무게로 가운데인 크기(이보다 굵은 가루와 고운 가루의 무게가 같다). 한 알씩의 평균은 잔가루가 몇 알 떨어졌는지에 따라 크게 흔들린다.
+// 실제 사진(24, 27, 30클릭을 다섯 장씩)에서 한 알씩의 평균은 17%, 1%씩 커졌고 이것은 9%, 8%씩 고르게 커졌다.
+// 아주 작은 먼지는 사진이 얼마나 또렷한지에 따라 세기도 하고 못 세기도 하므로, 그 35%보다 작은 것은 개수에서 뺀다
+export function average(sizes, least = 0) {
+  const l = [...sizes].sort((a, b) => a - b).map(d => [d, 1]),
+    [mid] = weighed(l, 0.5),
+    use = l.filter(([d]) => d >= Math.max(mid * 0.35, least)),
+    at = q => Math.round(weighed(use, q)[0]);
+  return { um: at(0.5), lo: at(0.1), hi: at(0.9), n: use.length, floor: mid * 0.35, curve: bell(use.map(([d]) => d)) };
 }
 
 // taps: 사람이 짚어 준 자리(사진의 칸). 동전이 있는 곳을 누르면 넣고, 이미 찾은 동전을 누르면 뺀다
@@ -435,28 +542,48 @@ export function measure(img, taps = []) {
       .sort((a, b) => Math.hypot(a.x - t.x, a.y - t.y) - Math.hypot(b.x - t.x, b.y - t.y))[0];
     if (got) coins.push(got);
   }
-  const base = { w, h, coins: coins.map(({ x, y, r }) => ({ x, y, r })), spots: [] };
+  // 측정판이면 넷을 다 쓴다. 사람이 짚어 고쳤으면 그대로 따른다
+  const four = taps.length ? null : board(g, w, h, coins);
+  if (four) coins = four;
+  const base = { w, h, board: !!four, coins: coins.map(({ x, y, r }) => ({ x, y, r })), spots: [] };
   if (!coins.length) return { ...base, err: 'coin' };
   // 1mm가 20칸쯤 되게 키운다. 이미 크거나 사진이 너무 크면 그대로 센다
   const zoom = Math.min(2, 20 / ((2 * med(coins.map(c => c.r))) / COIN), Math.sqrt(125e5 / (w * h)));
-  if (zoom < 1.15) return { ...base, ...count(g, w, h, coins, seen) };
+  if (zoom < 1.15) return { ...base, ...count(g, w, h, coins, seen, four, tint(img, 1)) };
   const big = c => ({ x: c.x * zoom, y: c.y * zoom, r: c.r * zoom }),
-    r = count(enlarge(g, w, h, zoom), Math.floor(w * zoom), Math.floor(h * zoom), coins.map(big), seen.map(big));
+    r = count(
+      enlarge(g, w, h, zoom),
+      Math.floor(w * zoom),
+      Math.floor(h * zoom),
+      coins.map(big),
+      seen.map(big),
+      four && four.map(big),
+      tint(img, zoom),
+    );
   return { ...base, ...r, spots: r.spots.map(p => p.map(v => v / zoom)) };
 }
-// 동전으로 자를 만들고 가루를 센다. seen: 동전이 아닌 동그라미까지. 그 안은 세지 않는다
-function count(g, w, h, coins, seen) {
-  // 1mm가 몇 칸인지. 가까운 동전을 더 믿는다
-  const mm = (x, y) => {
-    let s = 0,
-      n = 0;
-    for (const c of coins) {
-      const v = 1 / (Math.hypot(c.x - x, c.y - y) ** 2 + c.r ** 2);
-      s += v * ((2 * c.r) / COIN);
-      n += v;
-    }
-    return s / n;
+// 사진의 한 칸이 얼마나 붉고 누런지
+const tint =
+  ({ w, h, data }, k) =>
+  (x, y) => {
+    const i = (Math.min(h - 1, Math.floor(y / k)) * w + Math.min(w - 1, Math.floor(x / k))) * 4;
+    return data[i] - data[i + 2];
   };
+// 동전으로 자를 만들고 가루를 센다. seen: 동전이 아닌 동그라미까지. 그 안은 세지 않는다
+function count(g, w, h, coins, seen, four, hue) {
+  // 1mm가 몇 칸인지. 가까운 동전을 더 믿는다
+  const mm = four
+    ? plane(four)
+    : (x, y) => {
+        let s = 0,
+          n = 0;
+        for (const c of coins) {
+          const v = 1 / (Math.hypot(c.x - x, c.y - y) ** 2 + c.r ** 2);
+          s += v * ((2 * c.r) / COIN);
+          n += v;
+        }
+        return s / n;
+      };
   const bg = ground(g, w, h, [...coins, ...seen]),
     f = flat(g, w, h, bg),
     away = new Uint8Array(w * h);
@@ -481,6 +608,7 @@ function count(g, w, h, coins, seen) {
     least = Math.max(3.5, size * 0.12),
     seenAt = away,
     stack = new Int32Array(w * h),
+    found = [],
     grains = [],
     spots = [];
   let lumps = 0,
@@ -513,8 +641,9 @@ function count(g, w, h, coins, seen) {
     }
     if (n < least * least * 0.78 || !box.x0 || !box.y0 || box.x1 === w - 1 || box.y1 === h - 1) continue;
     const cx = (box.x0 + box.x1) / 2,
-      cy = (box.y0 + box.y1) / 2,
-      m = mm(cx, cy),
+      cy = (box.y0 + box.y1) / 2;
+    if (mm.out && mm.out(cx, cy)) continue;
+    const m = mm(cx, cy),
       long = Math.max(box.x1 - box.x0, box.y1 - box.y0) / m;
     if (long > 9) {
       lumps += n;
@@ -522,11 +651,13 @@ function count(g, w, h, coins, seen) {
     }
     const px = Array.from(stack.subarray(0, n)),
       rows = Array.from({ length: box.y1 - box.y0 + 1 }, () => [w, 0]);
-    let tone = 0;
+    let tone = 0,
+      warm = 0;
     for (const p of px) {
       const r = rows[((p / w) | 0) - box.y0],
         x = p % w;
       tone += f[p];
+      warm += hue(x, (p / w) | 0);
       if (x < r[0]) r[0] = x;
       if (x > r[1]) r[1] = x;
     }
@@ -538,6 +669,12 @@ function count(g, w, h, coins, seen) {
       lumps += n;
       continue;
     }
+    found.push({ parts, m, cx, cy, n, warm: warm / n });
+  }
+  // 은피는 원두보다 훨씬 누렇다. 조명에 따라 색이 다르므로 이 사진의 가루들에 견준다
+  const usual = found.length ? med(found.map(o => o.warm)) : 0;
+  for (const { parts, m, cx, cy, n, warm } of found) {
+    if (warm > usual + 28) continue;
     for (const a of parts) {
       const d = (2 * Math.sqrt(a / Math.PI)) / m;
       if (d * m < least) continue;
@@ -550,7 +687,8 @@ function count(g, w, h, coins, seen) {
     }
     spots.push([cx, cy, Math.sqrt(n / Math.PI)]);
   }
-  if (lumps > fine) return { spots: [], err: 'clump' };
+  // 뭉친 데가 많아도 낱낱이 떨어진 것이 넉넉하면 그것으로 잰다
+  if (lumps > fine * (grains.length < 300 ? 1 : 3)) return { spots: [], err: 'clump' };
   if (grains.length < 40) return { spots: [], err: dark > 105 && all > w * h * 0.02 ? 'dark' : 'few' };
   const r = average(grains, (least / size) * 1000),
     rs = coins.map(c => c.r),
@@ -558,7 +696,7 @@ function count(g, w, h, coins, seen) {
       (r.floor / 1000) * size < least && 'far',
       lumps > fine * 0.3 && 'clump',
       grains.length < 150 && 'few',
-      Math.max(...rs) / Math.min(...rs) > 1.07 && 'tilt',
+      Math.max(...rs) / Math.min(...rs) > (four ? 1.25 : 1.07) && 'tilt',
     ].filter(Boolean);
   return { um: r.um, lo: r.lo, hi: r.hi, n: r.n, curve: r.curve, spots, warn };
 }

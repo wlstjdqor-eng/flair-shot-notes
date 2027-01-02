@@ -1,11 +1,12 @@
 // 사진으로 입자 크기 재기: 답을 아는 지어낸 사진을 재고, 잰 기록을 견주고 잇기
 import assert from 'node:assert/strict';
-import { average, measure } from '../../js/speck.js';
+import { BOARD, COIN, average, fromCurve, measure } from '../../js/speck.js';
 import { sample } from '../../js/sample.js';
-import { PHOTO, before, examples, keep, measured, oldSizes, shotFor, toss, twin } from '../../js/grind.js';
+import { PHOTO, before, examples, keep, measured, newSizes, oldSizes, shotFor, toss, twin } from '../../js/grind.js';
 import { allDrips, drips, grainOf, grains } from '../../js/drip.js';
 import { ok } from './common.mjs';
 
+const x = (id, at, grinderId, grind, um) => ({ id, at, grinderId, grind, um });
 const off = (r, p) => Math.abs(r.um / p.um - 1);
 const close = { w: 1800, h: 1350, scale: 17, blur: 1, noise: 5 };
 ok('동전을 자로 삼아 크기를 5% 안으로 잰다: 곱게, 굵게, 그늘, 나무 바탕', () => {
@@ -18,9 +19,48 @@ ok('동전을 자로 삼아 크기를 5% 안으로 잰다: 곱게, 굵게, 그�
     assert.equal(Math.max(...r.curve), 100);
   }
 });
-ok('평균은 한 알씩의 평균이고, 먼지는 세지 않는다', () => {
-  assert.equal(average([800, 1000, 1200]).um, 1000);
-  assert.equal(average([...Array(500).fill(60), 800, 1000, 1200]).um, 1000);
+ok('평균은 무게로 가운데인 크기이고, 잔가루가 많아도 그대로다', () => {
+  const l = Array.from({ length: 200 }, (_, i) => 700 + 4 * i);
+  const { um, n } = average(l);
+  assert.ok(um > 1100 && um < 1300, um);
+  assert.equal(average([...Array(500).fill(60), ...l]).n, n); // 먼지는 세지 않는다
+  assert.ok(Math.abs(average([...Array(60).fill(520), ...l]).um / um - 1) < 0.03);
+  assert.ok(Math.abs(fromCurve(average(l).curve).um / um - 1) < 0.03);
+});
+const plate = (o = {}) => {
+  const w = 1600, h = 1200, scale = 10.5; // prettier-ignore
+  return sample({ w, h, scale, um: 1000, n: 420, seed: 3, blur: 1, coins: [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]) => [0.5 + (x * BOARD.w * scale) / 2 / w, 0.5 + (y * BOARD.h * scale) / 2 / h]), ...o }); // prettier-ignore
+};
+ok('측정판은 네 동그라미로 재고, 가루에 덮인 동그라미도 찾아낸다', () => {
+  const p = plate(),
+    r = measure(p);
+  assert.deepEqual([r.board, r.coins.length], [true, 4]);
+  assert.ok(off(r, p) < 0.05, `참 ${p.um} 잰 ${r.um}`);
+  // 한 동그라미 안에 검은 가루를 쏟는다
+  const c = p.coins[2];
+  for (let k = 0; k < 260; k++) {
+    const a = k * 2.4, d = c.r * 0.85 * Math.sqrt(k / 260), x0 = Math.round(c.x + d * Math.cos(a)), y0 = Math.round(c.y + d * Math.sin(a)); // prettier-ignore
+    if (k % 3) for (let y = y0 - 4; y < y0 + 4; y++) for (let x = x0 - 4; x < x0 + 4; x++) p.data.set([15, 14, 18], (y * p.w + x) * 4);
+  }
+  const s = measure(p);
+  assert.deepEqual([s.board, s.coins.length], [true, 4]);
+  assert.ok(Math.abs(s.um / r.um - 1) < 0.02);
+  assert.ok(s.coins.every(o => Math.abs(o.r / c.r - 1) < 0.05));
+  assert.equal(measure(p, [p.coins[0]]).board, false); // 사람이 짚어 빼면 그대로 따른다
+  assert.equal(COIN, 24);
+});
+ok('한 알씩의 평균으로 적은 기록은 곡선에서 다시 셈하고, 손으로 적은 것은 견주지 않는다', () => {
+  const a = average(Array.from({ length: 300 }, (_, i) => 500 + 4 * i)),
+    cup = (id, um) => ({ id, at: 1, um, setup: { grinderId: 'c40', grind: 24 } }),
+    d = {
+      grinds: [{ ...x('a', 1, 'c40', 24, 900), curve: a.curve, shotId: 's' }, { ...x('b', 1, 'c40', 24, 950), curve: a.curve, old: true }, x('c', 1, 'c40', 24, 950)], // prettier-ignore
+      drips: [cup('s', 900), cup('t', 980)],
+    };
+  newSizes(d);
+  const [g, h, k] = d.grinds;
+  assert.ok(Math.abs(g.um / a.um - 1) < 0.03);
+  assert.deepEqual([g.was, h.um, k.um, k.old], [900, 950, 950, true]);
+  assert.deepEqual([d.drips[0].um, d.drips[1].um, d.drips[1].oldUm], [g.um, 980, 980]);
 });
 ok('같은 가루는 멀리서 찍어도, 흐려도 비슷하게 나온다', () => {
   const l = [{ scale: 26, w: 2700, h: 2000 }, { scale: 13, w: 1400, h: 1050 }, { blur: 4 }].map(o => measure(sample({ ...close, um: 1300, n: 300, ...o })).um); // prettier-ignore
@@ -59,7 +99,6 @@ ok('찾은 동전을 누르면 빼고, 다시 누르면 넣는다', () => {
   assert.equal(measure(p, [a, a]).coins.length, 2);
   assert.equal(measure(p, [{ x: p.w / 2, y: p.h / 2 }]).coins.length, 2);
 });
-const x = (id, at, grinderId, grind, um) => ({ id, at, grinderId, grind, um });
 ok('예시의 숫자는 예시 사진을 잰 것과 같고, 실제 기록이 생기면 보이지 않는다', () => {
   const d = examples({}),
     [e] = d.grinds,
@@ -111,7 +150,7 @@ ok('예전 방식으로 잰 것은 남겨 두되 새로 잰 것과 견주지 않
   const e = examples({});
   e.grinds[0].um = 764;
   oldSizes(e);
-  assert.equal(e.grinds[0].um, 1097);
+  assert.equal(e.grinds[0].um, 1414);
 });
 ok('방금 내린 잔의 가루면 그 기록에도 적고, 지우면 함께 지운다', () => {
   const s = { id: 's', at: 1000, setup: { grinderId: 'c40', grind: 26, beanId: 'k' } },

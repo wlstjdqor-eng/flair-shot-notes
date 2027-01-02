@@ -27,6 +27,9 @@
   --w:var(--f);
   --ghost:light-dark(#c8c3be,#57524e);
   --warn:light-dark(#8f5b00,#e8b04a);
+  --sheet:#fff; /* 측정판. 어두운 화면에서도 희다 */
+  --disc:#6e6e6e;
+  --word:#767676;
 }
 :root[data-theme=light]{color-scheme:light}
 :root[data-theme=dark]{color-scheme:dark}
@@ -202,16 +205,16 @@ dialog.pic{width:min(860px,calc(100vw - 32px));padding:0;overflow:hidden}
 .wb>p:first-child{font-size:var(--fs-l);font-weight:500;letter-spacing:-.02em}
 .wb output{position:relative;font-size:104px;line-height:1.1;font-weight:200;letter-spacing:-.055em;font-variant-numeric:tabular-nums;color:var(--mute)}
 .wb output small{position:absolute;left:100%;bottom:.75em;margin-left:8px;font-size:var(--fs-xl);font-weight:400;letter-spacing:0;color:var(--mute)}
-.wb[data-step=pour] output,.wb[data-step=done] output{color:var(--ink)}
-.wb[data-step=off] output{font-size:var(--fs-m);letter-spacing:-.01em;padding-top:12px}
+.wb[data-at=pour] output,.wb[data-at=done] output{color:var(--ink)}
+.wb[data-at=off] output{font-size:var(--fs-m);letter-spacing:-.01em;padding-top:12px}
 .wb .tip{min-height:20px}
-.wb[data-step=off] .tip{display:none}
+.wb[data-at=off] .tip{display:none}
 .wb .btn{background:var(--ink);color:var(--on)}
 .weigh{display:flex;flex-wrap:wrap;gap:0 24px;margin-top:-6px}
 .weigh>.wb{flex:1;padding:16px 16px 12px}
 .weigh>.wb output{font-size:76px}
 .weigh .by{font-size:var(--fs-s);color:var(--mute)}
-.weigh>.wb[data-step=off] output{font-size:var(--fs-m)}
+.weigh>.wb[data-at=off] output{font-size:var(--fs-m)}
 .mix{display:grid;gap:10px}
 .mix:empty{display:none}
 .pic .in>.acts2{position:sticky;bottom:-32px;z-index:1;background:light-dark(#fff,#121110);margin:0 -32px -32px;padding:14px 32px 32px}
@@ -660,6 +663,13 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:18px;heigh
 .box:empty::before{content:attr(data-hint);color:var(--mute)}
 .box img{max-width:100%;max-height:100%}
 .oops{display:grid;gap:8px}
+dialog.sheet{width:100vw;height:100dvh;max-width:none;max-height:none;padding:0;overflow:hidden;background:var(--sheet)}
+.sheet #dlg-form{height:100%}
+.board{position:relative;height:100%;display:grid;place-items:center;touch-action:none;-webkit-user-select:none;user-select:none}
+.board svg{display:block;flex:none;max-width:none}
+.board circle{fill:var(--disc)}
+.board .shut{position:absolute;top:10px;right:10px;color:var(--word)}
+.board p{position:absolute;left:0;right:0;bottom:12px;text-align:center;font-size:var(--fs-s);color:var(--word)}
 
 /* 샷 상세 */
 #view-dripshot .pours{flex:1 0 300px;padding:8px 0}

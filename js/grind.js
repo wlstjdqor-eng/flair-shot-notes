@@ -1,6 +1,7 @@
 // 가루 크기를 잰 기록(db.grinds)과 예시. 화면을 모른다
 // 하나의 모양: { id, at, grinderId, grind, um, lo, hi, n, curve, beanId?, level?, shotId?, example?, old?, lot? }. level은 잴 때의 배전도(원두를 지워도 남는다), lot는 한꺼번에 고른 사진들의 표시이고, shotId는 그 가루로 내린 핸드드립이다
 import { grains, startOf } from './drip.js';
+import { fromCurve } from './speck.js';
 
 export const EX = 'ex-bean'; // 예시 기록의 원두
 // 예시의 사진. sample.js로 그린다
@@ -28,9 +29,9 @@ export function examples(x, now = Date.now()) {
         example: true,
         grinderId: 'c40',
         grind: 26,
-        um: 1097,
-        lo: 702,
-        hi: 1611,
+        um: 1414,
+        lo: 922,
+        hi: 2220,
         n: 412,
         curve: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 8, 20, 33, 48, 69, 92, 100, 97, 87, 65, 45, 33, 23, 15, 9, 3, 1, 0],
         shotId: 'ex-drip',
@@ -48,7 +49,7 @@ export function examples(x, now = Date.now()) {
         starts: [0, 42, 88],
         endT: 158,
         w: 301,
-        um: 1097,
+        um: 1414,
         taste: {
           overall: 4,
           sour: 2,
@@ -73,6 +74,24 @@ export function oldSizes(x) {
     o.old = true;
     const s = x.drips.find(s => s.id === o.shotId);
     if (s && s.um === o.um) s.oldUm = s.um;
+  }
+  examples(x);
+}
+// 그다음에는 한 알씩의 평균을 썼다. 잔가루가 몇 알 떨어졌는지에 따라 흔들려 다시 무게로 가운데인 크기로 바꾼다(speck.js의 average).
+// 잰 기록은 곡선에서 다시 셈해 새로 잰 것과 견줄 수 있게 한다. 앞의 숫자는 was에 둔다. 잔에 손으로 적은 크기는 옮길 수 없으니 보이기만 한다
+export function newSizes(x) {
+  x.grinds = (x.grinds || []).filter(o => !o.example);
+  x.drips = (x.drips || []).filter(s => !s.example);
+  const had = new Map(x.drips.map(s => [s, mean(x, s.id)]));
+  for (const o of x.grinds) {
+    if (o.old) continue;
+    if (!o.curve || !o.curve.some(v => v > 0)) o.old = true;
+    else Object.assign(o, { was: o.um }, fromCurve(o.curve));
+  }
+  for (const [s, um] of had) {
+    if (!s.um || s.um === s.oldUm) continue;
+    if (s.um === um && mean(x, s.id)) s.um = mean(x, s.id);
+    else s.oldUm = s.um;
   }
   examples(x);
 }

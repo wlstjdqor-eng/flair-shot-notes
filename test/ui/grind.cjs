@@ -71,7 +71,7 @@ module.exports = async () => {
     const p = await open('#brew');
     await p.tap('#nav-grind');
     await p.waitForSelector('#view-grind canvas');
-    is('예시', [await text(p, '.size .tag'), await text(p, '.size>b')], ['예시', '1097μm']);
+    is('예시', [await text(p, '.size .tag'), await text(p, '.size>b')], ['예시', '1414μm']);
     is('예시는 지울 수 없다', await p.locator('[data-act=grind-del]').count(), 0);
     await p.tap('#nav-log');
     await p.tap('#view-log .ways a >> nth=1');
@@ -79,6 +79,37 @@ module.exports = async () => {
     await p.tap('#view-driplog .shots a');
     await show(p, 'dripshot');
     await p.tap('#nav-grind');
+    // 측정판: 화면을 꽉 채우고, 찍으면 네 동그라미를 찾는다. 닦는 손짓에는 닫히지 않는다
+    await p.tap('[data-act=grind-board]');
+    await p.waitForSelector('.board svg');
+    const sheet = await p.evaluate(() => {
+      const q = s => document.querySelector(s).getBoundingClientRect(),
+        d = q('#dlg'),
+        b = q('.board svg'),
+        r = q('.board circle');
+      return [d.width === innerWidth && d.height === innerHeight, b.top > 0 && b.bottom < innerHeight, Math.round((r.width / 132) * 254) / 10];
+    });
+    is('측정판', sheet, [true, true, 24]);
+    await p.waitForTimeout(400);
+    const seen = await p.evaluate(
+      async src => {
+        const { measure } = await import('./js/speck.js'),
+          i = new Image();
+        i.src = src;
+        await i.decode();
+        const c = Object.assign(document.createElement('canvas'), { width: i.width, height: i.height }),
+          g = c.getContext('2d');
+        g.drawImage(i, 0, 0);
+        const r = measure({ w: c.width, h: c.height, data: g.getImageData(0, 0, c.width, c.height).data });
+        return [r.board, r.coins.length, r.err];
+      },
+      'data:image/png;base64,' + (await p.screenshot()).toString('base64'),
+    );
+    is('빈 측정판', seen, [true, 4, 'few']);
+    await p.touchscreen.tap(600, 360);
+    is('눌러도 그대로', await p.locator('.board').count(), 1);
+    await shut(p);
+    await show(p, 'grind');
     // 클립보드에서
     const um = await give(p, 'clip', { um: 700, seed: 21, w: 1600, h: 1200, scale: 15 });
     await p.tap('[data-act=grind-paste]');
@@ -172,7 +203,7 @@ module.exports = async () => {
     await p.waitForSelector('#view-grind canvas');
     await give(p, 'file', { coins: [] });
     await p.waitForSelector('.oops');
-    is('동전이 없으면', await text(p, '.oops h3'), '동전을 찾지 못했어요');
+    is('동전이 없으면', await text(p, '.oops h3'), '동그라미를 찾지 못했어요');
     const dim = await p.evaluate(faint);
     if (dim.length) errs.push('안 보이는 글자: ' + JSON.stringify(dim));
     // 잘못된 것 위에 새 사진을 바로 넣는다
@@ -277,7 +308,7 @@ module.exports = async () => {
     await p.waitForFunction(() => /재고 있어요 \d \/ 5/.test(document.querySelector('#view-grind h3').textContent));
     await p.waitForSelector('[data-act=grind-item]');
     is('다섯 장', await p.locator('[data-act=grind-item]').count(), 5);
-    is('못 잰 것은 까닭을', (await rows()).slice(1, 3), ['사진 2 동전 없음', '사진 3 열 수 없음']);
+    is('못 잰 것은 까닭을', (await rows()).slice(1, 3), ['사진 2 동그라미 없음', '사진 3 열 수 없음']);
     is('저장할 것만 센다', await text(p, '[data-act=grind-keep]'), '3장 저장');
     // 눈금은 뒤의 사진에도 같이, 따로 정하면 그것만
     await p.fill('#g-dial', '24');
