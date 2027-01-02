@@ -16,7 +16,7 @@ import { forget } from './dripgo.js';
 import { dripForm, drawTaste, takeMemo, tasteCard, writing } from './taste.js';
 import { grindOf } from './grind.js';
 import { DONE, bar, pop } from './window.js';
-import { goTo, route, tops } from './nav.js';
+import { dripFrom, goTo, route, tops } from './nav.js';
 
 const iceTag = s => (s.setup.ice ? '<span class="tag">아이스</span>' : '') + (s.example ? '<span class="tag">예시</span>' : '');
 const timeOf = s => (s.endT == null ? '' : clockOf(s.endT)),
@@ -106,7 +106,7 @@ export function renderDripShot() {
     top0 = v.dataset.id === s.id ? v.scrollTop : 0;
   v.dataset.id = s.id;
   $('view-shot').replaceChildren(); // 같은 이름의 칸을 쓴다
-  v.innerHTML = `<div class="left"><div class="top"><a class="back" href="#driplog" aria-label="기록으로"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a><div class="name"><h2>${esc(beanName(su.beanId))}</h2><p class="mute">${when(s.at)}${iceTag(s)}</p></div>${jump(list[i - 1], '더 최근 기록', 'M5 15l7-7 7 7')}${jump(list[i + 1], '더 이전 기록', 'M5 9l7 7 7-7')}<button class="back" data-act="drip-drop" aria-label="기록 삭제"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.500 7h15M9.500 7V4.500h5V7M6.500 7l.8 12.500h9.400L17.500 7M10.200 11v5M13.800 11v5"/></svg></button></div>
+  v.innerHTML = `<div class="left"><div class="top"><a class="back" href="#${dripFrom}" aria-label="${dripFrom === 'dripcoach' ? '코치로' : '기록으로'}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></a><div class="name"><h2>${esc(beanName(su.beanId))}</h2><p class="mute">${when(s.at)}${iceTag(s)}</p></div>${jump(list[i - 1], '더 최근 기록', 'M5 15l7-7 7 7')}${jump(list[i + 1], '더 이전 기록', 'M5 9l7 7 7-7')}<button class="back" data-act="drip-drop" aria-label="기록 삭제"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.500 7h15M9.500 7V4.500h5V7M6.500 7l.8 12.500h9.400L17.500 7M10.200 11v5M13.800 11v5"/></svg></button></div>
     <dl class="facts">${fact('시간', timeOf(s) || '–')}${s.w == null ? '' : fact('물', Math.round(s.w), `g · 1:${ratio(s)}`)}${fact('원두', n1(usedOf(s)), 'g')}${fact('분쇄도', su.grind, ' ' + grinderOf(su.grinderId).name)}${fact('온도', su.water, '℃')}<button class="link fix" data-act="drip-fix">고치기</button></dl>
     ${seen(s) ? '' : '<p class="mute">저울 없이 시간만 적은 기록이에요.</p>'}
     <div class="pours"><svg id="ds-plot" role="img" aria-label="부은 물 그래프"></svg></div>
@@ -151,7 +151,7 @@ export function saveGrain() {
   learnDrips(db);
 }
 // 그 원두로 마지막에 내린 잔이라 다음 잔이 여기서 이어지는지
-const fresh = s => {
+export const fresh = s => {
   const b = by(db.beans, s.setup.beanId);
   return !!b && !b.done && drips(db, b.id, s.setup.ice)[0] === s;
 };
@@ -266,8 +266,8 @@ export const dripLogActs = {
     grindOf(id);
   },
   // 그 원두가 남아 있으면 그 원두로, 없으면 지금 원두에 값만 옮긴다
-  'drip-again': () => {
-    const s = now(),
+  'drip-again': el => {
+    const s = (el && by(db.drips, el.dataset.id)) || now(),
       b = by(db.beans, s.setup.beanId);
     mine();
     forget();

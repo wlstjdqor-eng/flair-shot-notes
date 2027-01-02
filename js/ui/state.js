@@ -1,7 +1,7 @@
 // 여러 화면이 함께 보고 고치는 값. 화면 하나만 쓰는 값은 그 화면의 파일에 둔다
 export const S = {
   // 보고 있는 것
-  view: 'brew', // 지금 화면. brew 원두 고르기, plan 내리는 법, go 추출, drip과 dripplan과 dripgo는 핸드드립의 같은 세 화면, log 기록, shot 샷 하나, driplog와 dripshot은 핸드드립의 같은 두 화면, coach 코치, gear 설정
+  view: 'brew', // 지금 화면. brew 원두 고르기, plan 내리는 법, go 추출, drip과 dripplan과 dripgo는 핸드드립의 같은 세 화면, log 기록, shot 샷 하나, driplog와 dripshot은 핸드드립의 같은 두 화면, coach 코치, dripcoach 핸드드립 코치, gear 설정
   shotId: null, // 보고 있는 샷
   cursor: null, // 샷 그래프에서 짚은 시각(초)
   detail: null, // 샷 화면에 그려 둔 그래프
@@ -29,6 +29,7 @@ export const S = {
   typedG: false, // 그 무게를 손으로 적었는지
   // 코치
   talkId: null, // 이야기 나누는 샷
+  talkDrip: null, // 코치에서 펼쳐 둔 핸드드립
   draft: '', // 묻다 만 글
   chatErr: '',
 };

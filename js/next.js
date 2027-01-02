@@ -2,7 +2,7 @@
 // 서버와 드리퍼를 함께 저울에 올려 물이 빠지는 것은 볼 수 없다. 그래서 다 부은 뒤 드리퍼를 들 때까지를 재어, 같은 원두로 내리던 때와 견준다
 // 분쇄도는 맛과 시간이, 또는 맛과 가루 크기가 같은 쪽을 가리킬 때만 바꾼다. 크기는 같은 원두로 맛있던 잔과 견준다. 시간이 다르게 말하거나 견줄 것이 없으면 물 온도를 바꾸고, 맛은 괜찮은데 묽거나 진하기만 하면 물의 양을 바꾼다
 import { dripTones, feelOf } from './taste.js';
-import { change, drips, ratiosOf, same, sizeOf } from './drip.js';
+import { change, clockOf, drips, grainOf, ratiosOf, same, sizeOf } from './drip.js';
 import { dialFor, umOf } from './sizes.js';
 import { LEVELS } from './fit.js';
 
@@ -167,4 +167,34 @@ export function learnDrips(db) {
     moved = moved || d.plans[k] !== su;
   }
   return moved;
+}
+
+// 코치 화면의 네 줄. 에스프레소의 read.js와 같은 모양 [{ k, v, say, off }]
+export function cupRows(db, s) {
+  const u = s.setup,
+    { d, usual, off } = pace(db, s),
+    more = s.w == null ? 0 : Math.round(s.w - u.pour),
+    wide = Math.abs(more) >= Math.max(10, u.pour * 0.05),
+    [g] = grainOf(db, s);
+  return [
+    s.w != null && { k: '물', v: `${Math.round(s.w)}g`, say: wide ? `${Math.abs(more)}g ${more < 0 ? '적게' : '많이'}` : '목표대로', off: wide },
+    s.endT != null && { k: '시간', v: clockOf(s.endT), say: u.way.name, off: false },
+    d != null && {
+      k: '다 부은 뒤',
+      v: `${d}초`,
+      say: off ? `평소보다 ${Math.abs(off)}초 ${off < 0 ? '빨리' : '늦게'}` : usual == null ? '견줄 기록이 아직 없음' : '평소와 비슷',
+      off: !!off,
+    },
+    s.um && {
+      k: '입자 크기',
+      v: `${s.um}μm`,
+      say: !g ? '' : g.gap ? `${g.name}보다 ${Math.abs(g.gap)}μm ${g.gap > 0 ? '굵음' : '고움'}` : `${g.name}과 비슷`,
+      off: !!(g && g.gap),
+    },
+  ].filter(Boolean);
+}
+// 그 한 가지를 그대로 따라 내린 바로 다음 잔
+export function triedCup(db, s, { apply }) {
+  const n = apply && drips(db, s.setup.beanId, s.setup.ice).findLast(x => x.at > s.at);
+  return n && n.setup.grinderId === s.setup.grinderId && n.setup[apply.k] === apply.to ? n : null;
 }

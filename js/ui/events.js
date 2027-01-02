@@ -42,7 +42,8 @@ import { renderShot, saveFix, fixShot } from './shot.js';
 import { pop, bar, DONE, away } from './window.js';
 import { readAdvice, openAdvice } from './advice.js';
 import { finishBean, leaveBean, priced, billed, typedWon, grams, offered, newBag, editBean, takeKit, saveBag, nameCup, beanMenu } from './beans.js';
-import { shotOfAdvice, PLAN, busy, send, renderCoach, waitingTab, talkOn } from './coach.js';
+import { coachActs } from './coachlist.js';
+import { shotOfAdvice, PLAN, busy, send, setTalk, renderCoach, waitingTab, talkOn } from './coach.js';
 import { toggleMic } from './mic.js';
 import { dripActs } from './dripgo.js';
 import { dripLogActs, dropDrips, renderDripLog, saveDripFix, saveGrain } from './driplog.js';
@@ -137,7 +138,7 @@ export const acts = {
   'ask-again': () => {
     const m = db.chat[db.chat.length - 1];
     if (!m || m.role !== 'user') return renderCoach();
-    if (by(db.shots, m.shotId)) S.talkId = m.shotId;
+    if (by(db.shots, m.shotId)) setTalk(m.shotId);
     send(m.text);
   },
   'drop-here': () => {
@@ -146,15 +147,16 @@ export const acts = {
   },
   'stop-ask': () => busy && busy.abort(),
   mic: toggleMic,
-  'clear-chat': () => {
-    if (busy) busy.abort();
-    const old = db.chat;
-    db.chat = [];
+  // 답을 가져오지 않은 질문을 거둔다
+  'drop-ask': () => {
+    const m = db.chat[db.chat.length - 1];
+    if (!m || m.role !== 'user') return;
+    db.chat.pop();
     S.chatErr = '';
     persist();
     renderCoach();
-    toast('대화를 지웠어요. 받은 피드백은 기록에 남아 있어요.', () => {
-      db.chat = old;
+    toast('질문을 거뒀어요.', () => {
+      db.chat.push(m);
       persist();
       if (S.view === 'coach') renderCoach();
     });
@@ -168,6 +170,7 @@ export const acts = {
   },
   ...dripActs,
   ...dripLogActs,
+  ...coachActs,
   ...grindActs,
   'drip-last': likeLast,
   'drip-take': takeNext,
@@ -198,7 +201,7 @@ export const acts = {
   // 한 번 누르면 바로 묻는다
   talk: () => {
     if (now() - keptAt < 0.6) return;
-    S.talkId = S.shotId; // 저장을 두 번 눌렀을 때 바로 분석이 열리지 않게
+    setTalk(S.shotId); // 저장을 두 번 눌렀을 때 바로 분석이 열리지 않게
     if (embedded()) {
       goTo('#coach');
       S.view = 'coach';

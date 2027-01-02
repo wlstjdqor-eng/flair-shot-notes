@@ -88,11 +88,22 @@ module.exports = async () => {
   await p.click('[data-act=drop-change]');
   await val('#s-water', '94', '취소');
   await val('#s-dose', '18.4', '취소');
-  // 대화를 지워도 내역에서 다시 고를 수 있다
+  // 대화에서 밀려나도 샷과 내역에 남아 다시 고를 수 있다
   await p.evaluate(() => {
     location.hash = '#coach';
   });
-  await p.click('[data-act=clear-chat]');
+  await p.evaluate(async () => {
+    const st = await import('./js/store.js');
+    st.db.chat = [];
+    st.save();
+    location.hash = '#gear';
+  });
+  await p.waitForTimeout(150);
+  await p.evaluate(() => {
+    location.hash = '#coach';
+  });
+  await p.waitForSelector('.msgs [data-act=set-advice]');
+  if (!(await p.textContent('.msgs')).includes('끝이 시었어요')) errs.push('밀려난 대화의 질문이 안 보임');
   await p.evaluate(() => {
     location.hash = '#plan';
   });
@@ -140,7 +151,7 @@ module.exports = async () => {
   await val('#s-water', '94', '내역에서 취소');
   await p.click('#dlg [data-act=close]');
   await closed(p);
-  // 받은 피드백은 대화를 지워도 기록에 남아 있다
+  // 받은 피드백은 대화에서 밀려나도 기록에 남아 있다
   await p.evaluate(() => {
     location.hash = '#log';
   });

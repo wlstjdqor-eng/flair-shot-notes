@@ -213,6 +213,17 @@ ok('분쇄도는 맛과 시간이 같은 쪽을 가리킬 때만 바꾼다', () 
   const two = (a, b) => box(poured('a', 0, a, SOUR, { grinderId: 'domus', grind: 23 }), poured('b', 1, b, ok4, { grinderId: 'domus', grind: 23 }));
   assert.deepEqual(said(two(38, 52)), ['grind', 22.5]);
 });
+ok('코치의 네 줄과, 그대로 따라 내린 다음 잔', () => {
+  const late = box(poured('a', 0, 80, DRY), poured('b', 1, 50, ok4), poured('c', 2, 52, ok4)),
+    row = nx.cupRows(late, late.drips[0]).find(r => r.k === '다 부은 뒤');
+  assert.ok(row.off && /^평소보다 \d+초 늦게$/.test(row.say), row.say);
+  const db = box(poured('a', 0, 51, null, { water: 90 }), poured('b', 1, 51, DRY)),
+    [a, b] = db.drips;
+  assert.equal(nx.triedCup(db, b, nx.nextCup(db, b)), a);
+  a.setup.water = 92;
+  assert.equal(nx.triedCup(db, b, nx.nextCup(db, b)), null);
+  assert.equal(nx.triedCup(db, a, { apply: { k: 'water', to: 92 } }), null); // 뒤에 내린 잔이 없다
+});
 ok('맛은 괜찮은데 묽거나 진하기만 하면 물의 양을, 그 밖에는 값을 두고 말로만', () => {
   const plain = { overall: 3, sour: 1, sweet: 1, bitter: 1, dry: 0, body: 0 };
   assert.deepEqual(said(box(poured('a', 0, 50, { ...plain, body: -1 }))), ['pour', 280]);

@@ -3,7 +3,7 @@ import { load, db, uid, noteShots, changed as storeChanged, peek } from '../stor
 import { spark } from '../chart.js';
 import { embedded, toRecord, parsePasted, context, ask } from '../ai.js';
 import { balWord } from '../taste.js';
-import { card, split } from '../answer.js';
+import { card, split, thread } from '../answer.js';
 import { readShot } from '../read.js';
 import { readBean } from '../beans.js';
 import { ASKS, WORDS, encode } from '../code.js';
@@ -18,6 +18,7 @@ import { useShot } from './plan.js';
 import { advised, tasteWord } from './log.js';
 import { renderBar } from './shot.js';
 import { pop } from './window.js';
+import { frame } from './coachlist.js';
 import { offerBean, offerKit } from './beans.js';
 import { canTalk, mic, stopMic } from './mic.js';
 import { quiet, route, goTo, tops, home } from './nav.js';
@@ -28,6 +29,7 @@ export const QUICK = ASKS.slice(1, 5),
   PLAN = ASKS[5],
   HINT = '예: 끝이 시었어요';
 export let busy = null,
+  busyOn = null, // 답을 쓰고 있는 샷
   noAI = false,
   typed = '';
 const talkShot = () => by(db.shots, S.talkId) || latest()[0] || null;
@@ -56,7 +58,7 @@ const lookText = () => {
 // 잰 값은 앱이 바로 보여 주고, Claude의 말은 써지는 대로 그 둘레에 채운다
 export const ran = s => (s && (readShot(s) || {}).rows) || [];
 const live = t =>
-  card(t, { rows: ran(talkShot()), move: '<div class="sug"><div><span>다음 샷에 바꿀 한 가지</span><b class="big">–</b></div></div>' }) ||
+  card(t, { rows: ran(by(db.shots, busyOn)), move: '<div class="sug"><div><span>다음 샷에 바꿀 한 가지</span><b class="big">–</b></div></div>' }) ||
   esc(split(t).text);
 function showTyped(t) {
   typed = t;
@@ -68,15 +70,15 @@ function showTyped(t) {
   if (t && $('look')) $('look').remove();
   if (end) m.scrollTop = m.scrollHeight;
 }
-// 어느 샷 이야기인지. 샷이 바뀔 때와 새로 분석을 받을 때 한 번 적는다
+// 펼쳐 둔 샷. 누르면 기록으로 간다
 const about = s => {
   const T = s.taste || {};
-  return `<a class="about" href="#shot/${esc(s.id)}">${spark(s.data, s.endT)}<div><b>${esc(when(s.at))}</b><span>${esc([`분쇄도 ${s.setup.grind}`, balWord(T), score(T)].filter(Boolean).join(' · '))}</span></div></a>`;
+  return `<a class="about" href="#shot/${esc(s.id)}">${spark(s.data, s.endT)}<div><b>${esc(beanName(s.setup.beanId))}</b><span>${esc([when(s.at), `분쇄도 ${s.setup.grind}`, balWord(T), score(T)].filter(Boolean).join(' · '))}</span></div></a>`;
 };
 const tried = id => db.shots.find(s => s.planned && s.planned.adviceId === id);
 // 카드 안에 크게 적는 다음 샷. 숫자는 크게, 말로 된 퍽 준비는 한 단계 작게
 export const moveText = ad =>
-  `<span>다음 샷에 바꿀 한 가지${ad.apply.note ? ' · 퍽 준비' : ''}</span><b class="big${ad.apply.note ? ' text' : ''}">${esc(ad.apply.note ? ad.detail : advised(ad))}</b>`;
+  `<span>다음 샷에 바꿀 한 가지${ad.title === PREP ? ' · 퍽 준비' : ''}</span><b class="big${ad.title === PREP ? ' text' : ''}">${esc(ad.title === PREP ? ad.detail : advised(ad))}</b>`;
 // 맛있었던 샷은 바꿀 것 대신 그대로 따라 할 값을 적는다
 const keepCard = s =>
   `<div class="sug"><div><span>다음 샷</span><b class="big text">그대로 한 번 더</b><span>${esc(dots([`분쇄도 ${s.setup.grind}`, `${aimed(s.setup)}g → ${Math.round(s.finalW || s.recipe.yield)}g`, `${Math.round(s.endT)}초`]))}</span></div></div>`;
@@ -86,51 +88,58 @@ function sugCard(ad, newest, big) {
     s = tried(ad.id);
   return `<div class="sug"><div>${big ? moveText(ad) : `<b>${esc(ad.title)}</b><span>${esc(ad.detail)}</span>`}${s ? `<a class="link" href="#shot/${esc(s.id)}">이대로 내린 샷 · ${esc([tasteWord(s.taste), score(s.taste)].filter(Boolean).join(' · '))}</a>` : ''}</div>${on ? '<button class="btn" data-act="drop-here">적용 안 함</button>' : `<button class="btn${newest && !s ? ' main' : ''}" data-act="set-advice" data-id="${esc(ad.id)}">${s ? '다시 적용' : '다음 샷에 적용'}</button>`}</div>`;
 }
+// 목록의 한 줄에 적을 것. 마지막에 받은 결론과, 그대로 내려 보니 어땠는지
+const PREP = '퍽 준비 바꾸기',
+  told = s => {
+    const l = thread(db, s).filter(m => m.role !== 'user');
+    if (!l.length) return null;
+    const m = l.findLast(m => split(m.text).head) || l.findLast(m => m.adviceId || m.title) || l.at(-1),
+      x = split(m.text),
+      ad = by(db.advice || [], m.adviceId) || (m.title ? m : null),
+      got = m.adviceId && tried(m.adviceId);
+    return {
+      head: x.head || x.text.split(/(?<=[.!?])\s/)[0],
+      move: ad ? (ad.title === PREP ? '퍽 준비' : advised(ad)) : m.keep ? '그대로 한 번 더' : '',
+      got: got ? `이대로 내려 ${score(got.taste) || '평가 전'}` : '',
+    };
+  };
 export function renderCoach() {
   const s = talkShot(),
     on = !noAI && embedded(),
-    chat = db.chat || (db.chat = []);
+    chat = db.chat || (db.chat = []),
+    mine = s ? thread(db, s) : chat.filter(m => !m.shotId);
   const last = chat[chat.length - 1],
-    waiting = !on && last && last.role === 'user',
+    asked = !on && last && last.role === 'user' ? last : null,
+    waiting = asked && mine.includes(asked),
     fresh = waiting && Date.now() - (last.at || 0) < 20 * 6e4,
-    newest = (chat.findLast(m => m.adviceId) || {}).adviceId;
-  let prev;
-  const talk = chat
-    .map(m => {
-      const x = by(db.shots, m.shotId),
-        mine = m.role === 'user',
-        plain = mine && m.text === ASKS[0],
-        head = x && (plain || m.shotId !== prev) ? about(x) : '',
-        ad = m.adviceId && by(db.advice, m.adviceId),
-        sug = ad ? sugCard(ad, m.adviceId === newest, !!split(m.text).head) : x && !mine && (m.keep || m.change) ? keepCard(x) : '',
-        full = mine ? null : card(m.text, { rows: ran(x), move: sug });
-      if (x) prev = m.shotId;
-      return (
-        head +
-        (plain && x
-          ? ''
-          : full
-            ? `<div class="msg">${full}</div>`
-            : `<div class="msg${mine ? ' me' : ''}"><p>${esc(mine ? (m.text === PLAN ? '앞으로의 계획' : m.text) : split(m.text).text)}</p>${ad ? sug : ''}</div>`)
-      );
+    newest = (mine.findLast(m => m.adviceId) || {}).adviceId,
+    live1 = busy && busyOn === (s && s.id);
+  const talk = mine
+    .map((m, i) => {
+      if (m.role === 'user') {
+        const plain = m.text === ASKS[0];
+        return plain && !i ? '' : `<div class="msg me"><p>${esc(plain ? '다시 분석' : m.text === PLAN ? '앞으로의 계획' : m.text)}</p></div>`;
+      }
+      const ad = by(db.advice || [], m.adviceId),
+        big = !!split(m.text).head,
+        sug = ad
+          ? sugCard(ad, m.adviceId === newest, big)
+          : m.title
+            ? `<div class="sug"><div>${moveText(m)}</div></div>`
+            : s && (m.keep || m.change)
+              ? keepCard(s)
+              : '';
+      return `<div class="msg">${card(m.text, { rows: ran(s), move: sug }) || `<p>${esc(split(m.text).text)}</p>${ad || m.title ? sug : ''}`}</div>`;
     })
     .join('');
-  $('view-coach').innerHTML = `<div class="talk">
-    <div class="top"><h2>코치</h2>${chat.length ? '<button class="link" data-act="clear-chat">대화 지우기</button>' : ''}</div>
-    <div class="msgs" id="msgs" aria-live="polite">${talk || `<div class="hello">${s ? `<a class="mini" href="#shot/${esc(s.id)}" aria-label="샷 자세히 보기">${spark(s.data, s.endT)}</a>` : ''}<h3>${s ? '이 샷은 어땠나요?' : '아직 내린 샷이 없어요'}</h3></div>`}
-      ${waiting ? `<div class="wait"><p>${fresh ? '코치 창에서 답하고 있어요' : '답을 아직 가져오지 않았어요'}</p><button class="btn" data-act="ask-again">${fresh ? '코치 창 다시 열기' : '다시 묻기'}</button></div>` : ''}${busy ? `<div class="msg live"><div id="typed">${live(typed)}</div>${typed ? '' : `<p class="mute" id="look">${esc(lookText())} 읽고 생각하는 중</p>`}</div>` : ''}${S.chatErr ? `<p class="err" role="alert">${esc(S.chatErr)}</p>` : ''}</div>
-    <div class="ask">${
-      s
-        ? `<select id="talk-shot" aria-label="이야기할 샷">${opts(
-            latest()
-              .slice(0, 30)
-              .map(x => [x.id, [when(x.at), beanName(x.setup.beanId)].join(' · ')]),
-            s.id,
-          )}</select>`
-        : ''
-    }<div class="chips">${QUICK.map(q => `<button type="button" data-quick="${q}">${q}</button>`).join('')}<button type="button" data-act="plan">앞으로의 계획</button>${s && (s.coach || []).length ? '<button type="button" data-act="again-ask">처음부터 다시 분석</button>' : ''}</div>
-      <form id="ask-form"><textarea id="ask" rows="1"${on ? '' : ` maxlength="${WORDS}"`} aria-label="피드백" placeholder="${HINT}">${esc(S.draft)}</textarea>${canTalk() ? `<button class="btn mic" type="button" data-act="mic" aria-label="음성으로 입력" aria-pressed="${!!mic}"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg></button>` : ''}${busy ? '<button class="btn" type="button" data-act="stop-ask">멈추기</button>' : `<button class="btn main" type="submit">${on ? '보내기' : '분석 받기'}</button>`}</form></div>
-  </div>`;
+  frame(
+    'coach',
+    { list: latest(), sel: s, told, say: x => (asked && asked.shotId === x.id ? '답을 기다리는 중' : '코칭 전') },
+    `${s ? about(s) : ''}<div class="msgs" id="msgs" aria-live="polite">${talk || (waiting || live1 ? '' : `<div class="hello"><h3>${s ? '이 샷은 어땠나요?' : '아직 내린 샷이 없어요'}</h3></div>`)}
+      ${waiting ? `<div class="wait"><p>${fresh ? '코치 창에서 답하고 있어요' : '답을 아직 가져오지 않았어요'}</p><button class="btn" data-act="ask-again">${fresh ? '코치 창 다시 열기' : '다시 묻기'}</button><button class="link" data-act="drop-ask">그만두기</button></div>` : ''}${live1 ? `<div class="msg live"><div id="typed">${live(typed)}</div>${typed ? '' : `<p class="mute" id="look">${esc(lookText())} 읽고 생각하는 중</p>`}</div>` : ''}${S.chatErr ? `<p class="err" role="alert">${esc(S.chatErr)}</p>` : ''}</div>
+    <div class="ask"><div class="chips">${QUICK.map(q => `<button type="button" data-quick="${q}">${q}</button>`).join('')}<button type="button" data-act="plan">앞으로의 계획</button>${s && (s.coach || []).length ? '<button type="button" data-act="again-ask">처음부터 다시 분석</button>' : ''}</div>
+      <form id="ask-form"><textarea id="ask" rows="1"${on ? '' : ` maxlength="${WORDS}"`} aria-label="피드백" placeholder="${HINT}">${esc(S.draft)}</textarea>${canTalk() ? `<button class="btn mic" type="button" data-act="mic" aria-label="음성으로 입력" aria-pressed="${!!mic}"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg></button>` : ''}${busy ? '<button class="btn" type="button" data-act="stop-ask">멈추기</button>' : `<button class="btn main" type="submit">${on ? '보내기' : '분석 받기'}</button>`}</form></div>`,
+  );
   $('ask').oninput = e => {
     S.draft = e.target.value;
     keepAsk();
@@ -139,18 +148,12 @@ export function renderCoach() {
     e.preventDefault();
     send(S.draft);
   };
-  if ($('talk-shot'))
-    $('talk-shot').onchange = e => {
-      S.talkId = e.target.value;
-      keepAsk();
-      renderCoach();
-    };
   const m = $('msgs');
   m.scrollTop = m.scrollHeight;
   // 답이 화면보다 길면 끝이 아니라 결론부터 보인다
   const end = m.querySelector('.msg:last-child:not(.me,.live)'),
-    top = end && (end.previousElementSibling && end.previousElementSibling.matches('.about,.me') ? end.previousElementSibling : end);
-  if (top && top.offsetTop < m.scrollTop) m.scrollTop = top.offsetTop + (top.matches('.about') ? 20 : 0); // 샷 사이의 줄과 그 아래 여백은 지나친다
+    top = end && (end.previousElementSibling && end.previousElementSibling.matches('.me') ? end.previousElementSibling : end);
+  if (top && top.offsetTop < m.scrollTop) m.scrollTop = top.offsetTop;
 }
 // 쓰다 만 말과 이야기하던 샷은 앱을 닫았다 열어도 남는다
 const keepAsk = () => {
@@ -162,9 +165,12 @@ export const shotOfAdvice = a =>
   by(db.shots, a.shotId || ((db.chat || []).find(m => m.adviceId === a.id) || {}).shotId) ||
   db.shots.find(s => (s.coach || []).some(n => n.text === a.text)) ||
   null;
-export function talkOn(id) {
+export const setTalk = id => {
   S.talkId = id;
   keepAsk();
+};
+export function talkOn(id) {
+  setTalk(id);
   goTo('#coach');
 }
 const say = m => {
@@ -336,6 +342,7 @@ export async function send(text) {
   S.chatErr = '';
   typed = '';
   busy = ctl;
+  busyOn = s && s.id;
   renderCoach();
   try {
     const r = await ask(chat, data, ctl.signal, t => busy === ctl && showTyped(t));

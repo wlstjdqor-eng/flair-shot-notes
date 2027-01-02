@@ -123,8 +123,11 @@ export function migrate(x) {
 }
 // 코치의 답을 그 샷에도 적어 둔다(s.coach, 최신순). 대화를 지우거나 오래된 말이 밀려나도 기록에서 볼 수 있다. 여러 번 불러도 같은 답은 한 번만 적는다
 const note = (s, n) => {
-  const l = s.coach || [];
-  if (n.text && !l.some(y => y.text === n.text)) s.coach = [n, ...l].sort((a, b) => b.at - a.at).slice(0, 5);
+  const l = s.coach || [],
+    was = l.find(y => y.text === n.text);
+  if (was) {
+    if (n.q && !was.q) was.q = n.q;
+  } else if (n.text) s.coach = [n, ...l].sort((a, b) => b.at - a.at).slice(0, 10);
 };
 export function noteShots(x) {
   let q = null; // 바로 앞의 질문
@@ -136,7 +139,13 @@ export function noteShots(x) {
     const s = x.shots.find(y => y.id === m.shotId),
       a = (x.advice || []).find(y => y.id === m.adviceId);
     if (!s || q === ASKS[5]) continue; // 앞으로의 계획은 샷 하나의 이야기가 아니다
-    note(s, { at: m.at ?? (a ? a.at : s.at), text: m.text, ...(a ? { title: a.title, detail: a.detail } : {}) });
+    note(s, {
+      at: m.at ?? (a ? a.at : s.at),
+      text: m.text,
+      ...(q && { q }),
+      ...(m.keep && { keep: true }),
+      ...(a ? { title: a.title, detail: a.detail } : {}),
+    });
   }
 }
 // 예전에 받은 답을 샷에 옮긴다. 대화를 지워 코치 내역에만 남은 것은 그때 설정이 똑같은 샷을 찾아 붙인다

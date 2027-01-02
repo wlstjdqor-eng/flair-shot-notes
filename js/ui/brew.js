@@ -23,10 +23,15 @@ export const tabs = on =>
         ['log', '에스프레소'],
         ['driplog', '핸드드립'],
       ]
-    : [
-        ['brew', '에스프레소'],
-        ['drip', '핸드드립'],
-      ]
+    : /coach$/.test(on)
+      ? [
+          ['coach', '에스프레소'],
+          ['dripcoach', '핸드드립'],
+        ]
+      : [
+          ['brew', '에스프레소'],
+          ['drip', '핸드드립'],
+        ]
   )
     .map(([v, t]) => `<a href="#${v}"${v === on ? ' aria-current="page"' : ''}>${t}</a>`)
     .join('')}</h1>`;

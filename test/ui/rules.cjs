@@ -322,7 +322,7 @@ module.exports = async () => {
       { width: 390, height: 780 },
     ].map(size => async () => {
       const p = await start('#log', size);
-      for (const h of ['#brew', '#plan', '#log', '#shot/s1', '#coach', '#gear', '#go', '#drip', '#dripplan', '#dripgo', '#driplog']) {
+      for (const h of ['#brew', '#plan', '#log', '#shot/s1', '#coach', '#gear', '#go', '#drip', '#dripplan', '#dripgo', '#driplog', '#dripcoach']) {
         await p.evaluate(h => {
           location.hash = h;
         }, h);
@@ -361,8 +361,8 @@ module.exports = async () => {
       const p = await start('#coach');
       await p.tap('[data-quick=시었어요]').catch(() => 0);
       for (const q of p.context().pages()) if (q !== p) await q.close();
-      await p.waitForSelector('[data-act=clear-chat]');
-      await p.tap('[data-act=clear-chat]');
+      await p.waitForSelector('[data-act=drop-ask]');
+      await p.tap('[data-act=drop-ask]');
       await p.waitForSelector('#toast:not([hidden])');
       for (const h of ['#coach', '#gear', '#log', '#plan', '#brew']) {
         await p.evaluate(h => {

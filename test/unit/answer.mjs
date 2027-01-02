@@ -1,6 +1,6 @@
 // 코치의 답을 항목으로 나누고 카드로 그리기, 코치 창의 추출 표
 import assert from 'node:assert/strict';
-import { brief, card, rest, split } from '../../js/answer.js';
+import { brief, card, rest, split, thread } from '../../js/answer.js';
 import { RECIPES, simShot } from '../../js/coach.js';
 import { flowSent, readShot } from '../../js/read.js';
 import * as cd from '../../js/code.js';
@@ -29,6 +29,42 @@ ok('줄글로 받은 예전 답은 그대로 두고, 어디에도 줄 머리가 
   assert.equal(rest(T), '확인할 것: 28초 안팎인지\n첫 문장이에요.\n둘째 문장이에요.');
   assert.equal(rest('줄글'), '');
   assert.ok(!/\[/.test(card(T)) && card('[결론] <b>x</b>').includes('&lt;b&gt;'));
+});
+ok('샷 하나의 코칭을 모은다. 대화에서 밀려난 것은 샷과 코치 내역에서 채운다', () => {
+  const s = {
+      id: 'a',
+      coach: [
+        { at: 2, text: 'B', q: 'b?' },
+        { at: 1, text: 'A', title: '분쇄도 바꾸기', detail: '5 → 4' },
+      ],
+    },
+    db = {
+      chat: [
+        { role: 'user', text: 'b?', shotId: 'a', at: 2 },
+        { role: 'assistant', text: 'B', shotId: 'a', at: 2 },
+        { role: 'assistant', text: 'X', shotId: 'z', at: 2 },
+      ],
+      advice: [
+        { id: '1', shotId: 'a', text: 'A', q: 'a?', at: 1 },
+        { id: '2', shotId: 'z', text: 'X', at: 2 },
+        { id: '3', shotId: 'a', text: 'P', q: '계획', at: 0 },
+      ],
+    };
+  assert.deepEqual(
+    thread(db, s).map(m => [m.text, m.adviceId]),
+    [
+      ['계획', undefined],
+      ['P', '3'],
+      ['a?', undefined],
+      ['A', '1'],
+      ['b?', undefined],
+      ['B', undefined],
+    ],
+  );
+  assert.deepEqual(
+    thread({ chat: [] }, s).map(m => m.text),
+    ['A', 'b?', 'B'],
+  );
 });
 ok('코치 창의 추출 표는 앱의 표와 같다. 흔들림을 못 보면 고르다고 하지 않는다', () => {
   let n = 0;

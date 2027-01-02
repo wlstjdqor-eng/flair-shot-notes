@@ -16,6 +16,7 @@ import { writing, leaveTaste, openCup } from './taste.js';
 import { renderShot } from './shot.js';
 import { zoomed } from './window.js';
 import { renderCoach, waitingTab, syncTabs, receive } from './coach.js';
+import { renderDripCoach } from './dripcoach.js';
 import { stopMic } from './mic.js';
 import { renderGear, BUILD } from './gear.js';
 import { acts } from './events.js';
@@ -35,8 +36,12 @@ export const quiet = to => {
 };
 // 추출 탭의 첫 화면. 마지막에 쓰던 갈래를 연다
 export const home = () => (db.settings.way === 'drip' ? '#drip' : '#brew');
-const VIEWS = ['brew', 'plan', 'go', 'drip', 'dripplan', 'dripgo', 'log', 'shot', 'driplog', 'dripshot', 'grind', 'coach', 'gear'],
-  LOGS = ['log', 'driplog'],
+const VIEWS = ['brew', 'plan', 'go', 'drip', 'dripplan', 'dripgo', 'log', 'shot', 'driplog', 'dripshot', 'grind', 'coach', 'dripcoach', 'gear'],
+  PAIRS = [
+    ['log', 'driplog'],
+    ['coach', 'dripcoach'],
+  ], // 에스프레소와 핸드드립이 나란한 탭
+  pairOf = v => PAIRS.find(l => l.includes(v)),
   lanes = () => [BREW, DRIP],
   laneOf = v => lanes().find(l => l.includes(v)),
   // 추출 탭을 떠났다 돌아왔을 때 보던 내리는 법으로 갈 수 있는지 견주는 것
@@ -46,6 +51,7 @@ const VIEWS = ['brew', 'plan', 'go', 'drip', 'dripplan', 'dripgo', 'log', 'shot'
 export let openShot = null,
   cameFrom = 'log',
   openDrip = null, // 핸드드립에서 같은 것
+  dripFrom = 'driplog',
   via = '',
   lane = null;
 export const tops = {};
@@ -100,7 +106,7 @@ export function route() {
   const now = laneOf(to),
     before = laneOf(S.view),
     way = now === DRIP || to.startsWith('drip') ? 'drip' : 'brew'; // 기록에서 갈래를 바꿔도 추출 탭이 따라온다
-  if ((now || LOGS.includes(to)) && (db.settings.way || 'brew') !== way) {
+  if ((now || pairOf(to)) && (db.settings.way || 'brew') !== way) {
     db.settings.way = way;
     persist();
   }
@@ -109,17 +115,18 @@ export function route() {
     if (S.view === 'brew' && to === 'plan') tops.plan = 0;
     if (S.view === 'drip' && to === 'dripplan') tops.dripplan = 0;
     if (to === 'shot') cameFrom = via || (['plan', 'coach', 'brew'].includes(S.view) ? S.view : 'log');
+    if (to === 'dripshot') dripFrom = !via && S.view === 'dripcoach' ? 'dripcoach' : 'driplog';
     if (before && !now) lane = { view: S.view, at: mark(before) };
   }
   via = '';
-  const back = (S.view === 'shot' && to === cameFrom) || (S.view === 'dripshot' && to === 'driplog'),
+  const back = (S.view === 'shot' && to === cameFrom) || (S.view === 'dripshot' && to === dripFrom),
     near = now && before,
     step = near ? (now === before ? now.indexOf(to) - now.indexOf(S.view) : lanes().indexOf(now) - lanes().indexOf(before)) : 0;
   if (S.view !== to) {
     if (to === 'shot' || to === 'dripshot') from = [28, 0];
     else if (back) from = [-28, 0];
     else if (near) from = [step > 0 ? 28 : -28, 0];
-    else if (LOGS.includes(to) && LOGS.includes(S.view)) from = [to === 'driplog' ? 28 : -28, 0];
+    else if (pairOf(to) && pairOf(to) === pairOf(S.view)) from = [to.startsWith('drip') ? 28 : -28, 0];
     else from = [0, 8];
   }
   S.view = to;
@@ -130,7 +137,7 @@ export function route() {
   S.picked = null;
   document.body.dataset.view = S.view;
   for (const v of VIEWS) $('view-' + v).hidden = v !== S.view;
-  const tab = 'nav-' + (now ? 'brew' : ['shot', 'driplog', 'dripshot'].includes(S.view) ? 'log' : S.view);
+  const tab = 'nav-' + (now ? 'brew' : ['shot', 'driplog', 'dripshot'].includes(S.view) ? 'log' : S.view === 'dripcoach' ? 'coach' : S.view);
   for (const n of document.querySelectorAll('nav a')) {
     if (n.id === tab) n.setAttribute('aria-current', 'page');
     else n.removeAttribute('aria-current');
@@ -155,9 +162,11 @@ export function route() {
     dripshot: renderDripShot,
     grind: renderGrind,
     coach: renderCoach,
+    dripcoach: renderDripCoach,
     gear: renderGear,
   })[S.view]();
-  if (from && !['shot', 'dripshot', 'grind', 'coach', 'go', 'dripgo'].includes(S.view)) $('view-' + S.view).scrollTop = tops[S.view] || 0;
+  if (from && !['shot', 'dripshot', 'grind', 'coach', 'dripcoach', 'go', 'dripgo'].includes(S.view))
+    $('view-' + S.view).scrollTop = tops[S.view] || 0;
   else if (from && openCup()) $('view-' + S.view).scrollTop = 0;
   if (openCup() && toast.of === openCup()) hush();
   settle();
@@ -176,26 +185,32 @@ document.querySelector('nav').addEventListener('click', e => {
           : S.view !== 'dripshot' && by(db.drips || [], openDrip)
             ? '#dripshot/' + openDrip
             : '#driplog'
-        : a.id === 'nav-log' && !['log', 'shot'].includes(S.view) && by(db.shots, openShot)
-          ? '#shot/' + openShot
-          : a.id === 'nav-brew'
-            ? !laneOf(S.view) &&
-              lane &&
-              ['plan', 'dripplan'].includes(lane.view) &&
-              laneOf(lane.view).includes(home().slice(1)) &&
-              lane.at === mark(laneOf(lane.view))
-              ? '#' + lane.view
-              : S.view !== home().slice(1) && home() === '#drip'
-                ? home()
-                : ''
-            : '';
+        : a.id === 'nav-coach' && home() === '#drip'
+          ? S.view === 'dripcoach'
+            ? ''
+            : '#dripcoach'
+          : a.id === 'nav-log' && !['log', 'shot'].includes(S.view) && by(db.shots, openShot)
+            ? '#shot/' + openShot
+            : a.id === 'nav-brew'
+              ? !laneOf(S.view) &&
+                lane &&
+                ['plan', 'dripplan'].includes(lane.view) &&
+                laneOf(lane.view).includes(home().slice(1)) &&
+                lane.at === mark(laneOf(lane.view))
+                ? '#' + lane.view
+                : S.view !== home().slice(1) && home() === '#drip'
+                  ? home()
+                  : ''
+              : '';
   if (to) {
     e.preventDefault();
     via = 'log';
     goTo(to);
     return;
   }
-  const again = a && ((a.id === 'nav-brew' && S.view === 'drip') || (a.id === 'nav-log' && S.view === 'driplog'));
+  const again =
+    a &&
+    ((a.id === 'nav-brew' && S.view === 'drip') || (a.id === 'nav-log' && S.view === 'driplog') || (a.id === 'nav-coach' && S.view === 'dripcoach'));
   if (again) e.preventDefault();
   if (a && (again || a.hash === '#' + S.view)) $('view-' + S.view).scrollTo({ top: 0, behavior: calm.matches ? 'auto' : 'smooth' });
 });

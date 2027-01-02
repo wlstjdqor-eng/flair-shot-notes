@@ -151,7 +151,8 @@ module.exports = async () => {
   await show('coach');
   is('그 샷의 이야기', await p.inputValue('#talk-shot'), 'r0');
   await p.fill('#ask', '물 온도는요?');
-  await p.selectOption('#talk-shot', 'r1');
+  if (!(await p.locator('.runs [data-id=r1]').count())) await p.click('[data-act=talk-all]');
+  await p.click('.runs [data-id=r1]');
   await p.click('#nav-brew');
   await p.waitForTimeout(700);
   await p.goto('about:blank');

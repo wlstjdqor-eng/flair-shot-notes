@@ -242,6 +242,12 @@ module.exports = {
   coach: ['#coach'],
   coachasked: ['#coach', asked(1000)],
   coachlate: ['#coach', asked(36e5)],
+  coachall: ['#coach', '[data-act=talk-all]'],
+  coachnew: ['#coach', '[data-act=talk-all]', '.runs li:not(.of) button >> nth=1'],
+  coachdrip: ['#dripcoach', lateCup],
+  coachdripgood: ['#dripcoach', grained, '.runs [data-id=d2]'],
+  coachdripwait: ['#dripcoach', drank],
+  coachdripnone: ['#dripcoach', d => (d.drips = [])],
   coachnone: ['#coach', none],
   coachkeep: [
     '#coach',
