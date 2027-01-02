@@ -2,7 +2,7 @@
 import { db, uid } from '../store.js';
 import { BOARD, COIN, STEPS, heft, measure } from '../speck.js';
 import { sample } from '../sample.js';
-import { PHOTO, before, keep, linked, measured, retag, shotFor, toss, twin } from '../grind.js';
+import { PHOTO, beanCalled, before, keep, linked, measured, retag, shotFor, toss, twin } from '../grind.js';
 import { beansAt, dials, goodSize, points, sizeAt, usual } from '../sizes.js';
 import { about, learnDrips } from '../next.js';
 import { LEVELS } from '../fit.js';
@@ -600,6 +600,29 @@ export const grindOf = id => {
   }
   goTo('#grind');
 };
+// 주소로 받은 기록. 눈금마다의 평균과 원두를 보여 주고, 누르면 넣는다
+let come = null;
+export function offerGrinds(x) {
+  come = { ...x, beanId: (beanCalled(db, x.bean) || {}).id || '' };
+  askGrinds();
+}
+function askGrinds() {
+  const { list, beanId, bean } = come,
+    m = new Map();
+  for (const o of list) m.set(o.grind, [...(m.get(o.grind) || []), o.um]);
+  pop(
+    'grains',
+    `${bar(`잰 기록 ${list.length}장을 넣을까요?`, esc(dots([grinderOf(come.grinderId).name, bean])))}<dl class="grains">${[...m]
+      .sort((a, b) => a[0] - b[0])
+      .map(
+        ([grind, l]) =>
+          `<div><dt><b>${esc(dialName({ ...come, grind }))}</b> ${l.length}장</dt><dd>${Math.round(l.reduce((s, v) => s + v, 0) / l.length)}μm</dd></div>`,
+      )
+      .join('')}</dl><label>원두<select id="g-come">${beanOpts(beanId, true)}</select></label>${
+      bean && !beanId ? `<p class="warn">${esc(bean)} 원두를 찾지 못했어요. 골라 주세요.</p>` : ''
+    }<div class="acts2"><button type="button" class="btn main" data-act="grind-come">기록 넣기</button></div>`,
+  );
+}
 // 측정판: 화면에 띄우는 동그라미 넷. 아이패드 프로 11인치에서 1mm는 132/25.4칸이라 100원 동전과 같은 크기로 보인다. 다른 화면에서는 동전을 대 보고 쓴다
 const sheet = () => {
   const w = BOARD.w + COIN,
@@ -611,6 +634,28 @@ const sheet = () => {
     .join('')}</svg><p>100원 동전이 동그라미에 꼭 맞아야 해요</p></div>`;
 };
 export const grindActs = {
+  'grind-come': () => {
+    if (!come) return;
+    const beanId = $('g-come').value,
+      l = come.list.filter(x => !db.grinds.some(o => o.id === x.id)),
+      // 예시는 실제 기록이 생기면 저절로 숨는다
+      back = () => {
+        db.grinds = db.grinds.filter(x => !l.some(o => o.id === x.id));
+        tidy();
+      },
+      tidy = () => {
+        learnDrips(db);
+        persist();
+        if (S.view === 'grind') renderGrind();
+      };
+    l.forEach(x => keep(db, { ...x, ...(beanId && { beanId }) }));
+    clear();
+    Object.assign(me, { id: null, by: come.grinderId, dial: come.list[0].grind, shut: false });
+    come = null;
+    $('dlg').close();
+    tidy();
+    toast(l.length ? `${l.length}장을 넣었어요.` : '이미 넣은 기록이에요.', l.length ? back : null);
+  },
   'grind-board': () => pop('board', sheet(), { cls: 'sheet' }),
   'grind-pick': () => $('g-file').click(),
   'grind-paste': async () => {

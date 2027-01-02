@@ -154,6 +154,36 @@ module.exports = async () => {
     is('되돌리기', await p.locator('[data-act=grind-see]').count(), 1);
     await p.close();
   };
+  // 주소로 받은 기록: 원두를 찾아 놓고, 한 번만 들어가고, 되돌릴 수 있다
+  const sent = async () => {
+    const p = await open('#grind', true),
+      { packGrinds } = await import('../../js/grind.js'),
+      { average } = await import('../../js/speck.js'),
+      a = average(Array.from({ length: 300 }, (_, i) => 700 + 4 * i)),
+      [id, name] = await db(p, 'd.beans.filter(b=>!b.done).map(b=>[b.id,b.name])[1]'),
+      link = packGrinds({ grinderId: 'c40', bean: name, at: Date.now(), list: [24, 24, 27].map(grind => ({ ...a, grind })) }),
+      go = async () => {
+        await p.evaluate(h => (location.hash = h), link);
+        await p.waitForSelector('#g-come');
+      },
+      count = () => db(p, 'd.grinds.filter(x=>!x.example).length');
+    await go();
+    is('넣을 것', [await p.locator('#dlg .grains div').count(), await p.inputValue('#g-come')], [2, id]);
+    await shut(p);
+    is('닫으면 넣지 않는다', await count(), 0);
+    await go();
+    await p.tap('[data-act=grind-come]');
+    await closed(p);
+    is('넣은 뒤', await db(p, 'd.grinds.filter(x=>!x.example).map(x=>[x.grind,x.beanId]).sort()'), [[24, id], [24, id], [27, id]]); // prettier-ignore
+    is('눈금마다', await p.locator('[data-act=grind-open]').count(), 2);
+    await go();
+    await p.tap('[data-act=grind-come]');
+    await closed(p);
+    is('두 번 열어도 한 번만', await count(), 3);
+    await p.reload();
+    is('다시 열어도', await count(), 3);
+    await p.close();
+  };
   const linked = async () => {
     const p = await open('#grind', true);
     await p.evaluate(async () => {
@@ -383,7 +413,7 @@ module.exports = async () => {
     await p.close();
   };
   // 클립보드는 모든 화면이 함께 쓰므로 그것을 쓰는 둘은 차례로
-  await Promise.all([first().then(wrong), linked(), boxed(), several()].map(x => x.catch(e => errs.push(e.stack))));
+  await Promise.all([first().then(wrong), linked(), sent(), boxed(), several()].map(x => x.catch(e => errs.push(e.stack))));
   await b.close();
   srv.close();
   done(errs);

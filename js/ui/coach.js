@@ -8,6 +8,8 @@ import { readShot } from '../read.js';
 import { readBean } from '../beans.js';
 import { ASKS, WORDS, encode } from '../code.js';
 import { readKit } from '../kit.js';
+import { readGrinds } from '../grind.js';
+import { offerGrinds } from './grind.js';
 import { readAnswer, COACH } from '../relay.js';
 import { S } from './state.js';
 import { aimed } from '../coach.js';
@@ -266,6 +268,18 @@ export async function receive() {
         : rec.mode !== 'idle' || S.dripping
           ? toast('추출이 끝난 뒤에 다시 열어 주세요.')
           : offerKit(g),
+    );
+    return false;
+  }
+  const w = readGrinds(location.hash);
+  if (w !== null) {
+    quiet('#grind');
+    setTimeout(() =>
+      !w
+        ? toast('잰 기록을 읽지 못했어요. 주소를 처음부터 끝까지 복사해 주세요.')
+        : rec.mode !== 'idle' || S.dripping
+          ? toast('추출이 끝난 뒤에 다시 열어 주세요.')
+          : offerGrinds(w),
     );
     return false;
   }

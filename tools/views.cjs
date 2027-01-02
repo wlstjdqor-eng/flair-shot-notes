@@ -9,6 +9,8 @@ const OLD =
     '#bean-eyJuIjoi7JeQ7Yuw7Jik7ZS87JWEIOyVjOuhnCDtg4Drr7jro6gg7YyM7ZS87LSIIOuvuOuLiCA3NDE1OCDrgrTstpTrn7QiLCJyIjoi7Luk64Sl7Lig7Luk7ZS8IiwibCI6IuykkeyVveuwsOyghCIsImMiOiLrlLjquLAsIOyekOuRkCwg6r-AIiwiZyI6WzIwMF0sInAiOlsyMTAwMF19',
   NEW =
     '#bean-eyJuIjoi6528IOyXkOyKpO2OmOuegOyCrCDsm4zsi5zrk5wiLCJ0Ijoi6rO87YWM66eQ6528IOudvCDsl5DsiqTtjpjrnoDsgqwg7JuM7Iuc65OcIiwiciI6Iu2FjOyKpO2KuCDroZzsiqTthLDrpqwiLCJsIjoi7KSR67Cw7KCEIiwiYyI6IuyCrOqzvCwg7LqQ65-s66mcIiwiZyI6WzIwMF0sInAiOlsxNzAwMF19',
+  GRAIN =
+    '#grain-eyJnIjoiYzQwIiwiYiI6IuyyvOuyoOyCrCIsInQiOjE3OTAwMDAwMDAwMDAsInIiOltbMjQsMTI3Niw5MjAsMTQ2MCwyMDAsIjAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDIwYjB5MW4yMTJiMmsyczJsMW0wajAzMDAwMDAwMDAwMCJdLFsyNCwxMzEyLDk1MiwxNTAwLDIwMCwiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMTA1MG0xZDF5MmEyajJzMnExeDByMDUwMDAwMDAwMDAwIl0sWzI3LDEzNDgsOTg4LDE1NDAsMjAwLCIwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDIwYzEwMXEyNjJnMnEyczI2MTAwODAxMDAwMDAwMDAiXV19',
   KIT =
     '#gear-W3siayI6ImIiLCJuIjoi7ZSM66CI7Ja0NTgg6riw67O4IDE4ZyIsInMiOiLsp4DrpoQgNThtbSIsImwiOiJmbGF0In0seyJrIjoidCIsIm4iOiLtg6ztjbwiLCJzIjoiNTguNW1tIn1d';
 const day = 864e5,
@@ -190,6 +192,7 @@ module.exports = {
   again: [OLD],
   price: [OLD, '[data-act=bean-price]'],
   kitlink: [KIT],
+  grindlink: [GRAIN],
   weigh: ['#brew', coming, '.shelf [data-act=got-bean]'],
   plan: ['#plan'],
   planmore: ['#plan', MORE],
@@ -205,7 +208,16 @@ module.exports = {
   menu: ['#plan', MENU],
   menuprice: ['#plan', priced, MENU],
   edit: ['#plan', MENU, '[data-act=edit-bean]'],
-  editblend: ['#plan', d => Object.assign(d.beans.find(b => b.id === d.setup.beanId), { origin: '블렌드', mix: ['에티오피아', '브라질'] }), MENU, '[data-act=edit-bean]'],
+  editblend: [
+    '#plan',
+    d =>
+      Object.assign(
+        d.beans.find(b => b.id === d.setup.beanId),
+        { origin: '블렌드', mix: ['에티오피아', '브라질'] },
+      ),
+    MENU,
+    '[data-act=edit-bean]',
+  ],
   editweigh: ['#plan', MENU, '[data-act=edit-bean]', '[data-act=weigh-in] >> nth=-1'],
   newbag: ['#plan', MENU, '[data-act=new-bag]'],
   advice: ['#plan', '[data-act=advice]'],

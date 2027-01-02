@@ -292,7 +292,7 @@ export function rested() {
     rec.mode !== 'idle' ||
     S.dripping ||
     $('dlg').open ||
-    /^#(a|d|set|cup|bean|gear)-/.test(location.hash)
+    /^#(a|d|set|cup|bean|gear|grain)-/.test(location.hash)
   )
     return false;
   openShot = openDrip = lane = null;
@@ -301,7 +301,7 @@ export function rested() {
   return true;
 }
 addEventListener('hashchange', async () => {
-  if (/^#(a|d|set|cup|bean|gear)-/.test(location.hash)) {
+  if (/^#(a|d|set|cup|bean|gear|grain)-/.test(location.hash)) {
     if (!embedded()) await receive();
     else return;
   }

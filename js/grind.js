@@ -1,7 +1,8 @@
 // 가루 크기를 잰 기록(db.grinds)과 예시. 화면을 모른다
 // 하나의 모양: { id, at, grinderId, grind, um, lo, hi, n, curve, beanId?, level?, shotId?, example?, old?, lot? }. level은 잴 때의 배전도(원두를 지워도 남는다), lot는 한꺼번에 고른 사진들의 표시이고, shotId는 그 가루로 내린 핸드드립이다
 import { grains, startOf } from './drip.js';
-import { fromCurve } from './speck.js';
+import { STEPS, fromCurve } from './speck.js';
+import { fromLink, text, toLink } from './beans.js';
 
 export const EX = 'ex-bean'; // 예시 기록의 원두
 // 예시의 사진. sample.js로 그린다
@@ -145,6 +146,42 @@ export function retag(db, l, beanId) {
   for (const [x] of was) Object.assign(x, { beanId: b ? b.id : '', level: (b && b.level) || '' });
   return () => was.forEach(([x, beanId, level]) => Object.assign(x, { beanId, level }));
 }
+// 다른 곳에서 잰 기록을 주소 하나에 담는다(tools/grain.mjs). 그 주소를 열면 넣을 것을 보여 준다
+// bean: 원두를 부르는 말(이름의 일부), list: [{ grind, um, lo, hi, n, curve }]. 곡선은 두 글자씩 줄여 적는다
+export const packGrinds = ({ grinderId, bean, at, list }) =>
+  '#grain-' +
+  toLink({
+    g: grinderId,
+    b: bean || '',
+    t: at,
+    r: list.map(x => [x.grind, x.um, x.lo, x.hi, x.n, x.curve.map(v => v.toString(36).padStart(2, '0')).join('')]),
+  });
+// 없으면 null, 깨졌으면 false. id는 주소에서 정해지므로 같은 주소를 두 번 열어도 한 번만 들어간다
+export function readGrinds(from) {
+  const m = String(from || '').match(/#grain-([\w-]+)/);
+  if (!m) return null;
+  try {
+    const { g, b, t, r } = fromLink(m[1]),
+      good = (v, lo, hi) => typeof v === 'number' && v >= lo && v <= hi;
+    if (!good(t, 1e12, 1e13) || !Array.isArray(r) || !r.length || r.length > 60) return false;
+    const list = r.map(([grind, um, lo, hi, n, c], i) => {
+      const curve = (String(c).match(/../g) || []).map(v => parseInt(v, 36));
+      if (!good(grind, 0, 200) || ![um, lo, hi].every(v => good(v, 50, 4000)) || !good(n, 1, 1e5)) throw 0;
+      if (curve.length !== STEPS.length || !curve.every(v => good(v, 0, 100))) throw 0;
+      return { id: `u${t.toString(36)}-${i}`, at: t - i, lot: `u${t.toString(36)}`, grinderId: text(g, 20), grind, um, lo, hi, n, curve };
+    });
+    return { grinderId: text(g, 20), bean: text(b, 40), list };
+  } catch {
+    return false;
+  }
+}
+// 이름, 상품명에 그 말이 든 원두. 마시는 것 가운데 먼저 찾는다
+export const beanCalled = (db, word) => {
+  const flat = s => String(s || '').replace(/[^0-9a-z가-힣]/gi, '').toLowerCase(), // prettier-ignore
+    w = flat(word),
+    l = [...(db.beans || [])].sort((a, b) => !!a.done - !!b.done);
+  return (w && l.find(b => [b.name, b.title].some(v => flat(v).includes(w)))) || null;
+};
 export function toss(db, x) {
   const s = (db.drips || []).find(s => s.id === x.shotId),
     same = s && s.um === (x.old ? x.um : mean(db, s.id)); // 손으로 고쳐 적었으면 그대로 둔다

@@ -88,4 +88,5 @@ git, Node.js 22 이상이 있어야 한다. 이 폴더에서 `npm install`, `npx
                                            # 화면: brew plan menu add go ready run drip dripplan driprun driplog dripshot log shot rate coach gear
     node tools/ship.mjs <커밋 글 파일> [--tested]
     node tools/bean.mjs, tools/gear.mjs    # 원두와 도구를 등록하는 주소 만들기
+    node tools/grain.mjs c40 "원두" 24=a.jpg,b.jpg  # 가루 사진을 재어 그 기록을 넣는 주소 만들기
     node tools/replay.mjs <백업 파일>      # 받은 신호를 지금 코드에 다시 흘려 보기

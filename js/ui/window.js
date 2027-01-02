@@ -146,7 +146,7 @@ export function away() {
     kind = f.dataset.kind;
   if (kind === 'back') return acts['tab-stay']();
   const keep =
-      ['goods', 'again'].includes(kind) ||
+      ['goods', 'again', 'grains'].includes(kind) ||
       (kind === 'bean' && S.editing && 'sizes' in S.editing) ||
       (!['advice', 'fit', 'menu'].includes(kind) && typedIn(f)),
     was = { ...f.dataset },

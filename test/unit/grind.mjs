@@ -2,7 +2,21 @@
 import assert from 'node:assert/strict';
 import { BOARD, COIN, average, fromCurve, measure } from '../../js/speck.js';
 import { sample } from '../../js/sample.js';
-import { PHOTO, before, examples, keep, measured, newSizes, oldSizes, shotFor, toss, twin } from '../../js/grind.js';
+import {
+  PHOTO,
+  before,
+  examples,
+  keep,
+  beanCalled,
+  measured,
+  newSizes,
+  oldSizes,
+  packGrinds,
+  readGrinds,
+  shotFor,
+  toss,
+  twin,
+} from '../../js/grind.js';
 import { allDrips, drips, grainOf, grains } from '../../js/drip.js';
 import { ok } from './common.mjs';
 
@@ -48,6 +62,18 @@ ok('측정판은 네 동그라미로 재고, 가루에 덮인 동그라미도 �
   assert.ok(s.coins.every(o => Math.abs(o.r / c.r - 1) < 0.05));
   assert.equal(measure(p, [p.coins[0]]).board, false); // 사람이 짚어 빼면 그대로 따른다
   assert.equal(COIN, 24);
+});
+ok('잰 기록을 주소에 담고 그대로 꺼낸다', () => {
+  const a = average(Array.from({ length: 300 }, (_, i) => 500 + 4 * i)),
+    one = grind => ({ grind, um: a.um, lo: a.lo, hi: a.hi, n: a.n, curve: a.curve }),
+    link = packGrinds({ grinderId: 'c40', bean: 'K7', at: 1.7e12, list: [one(24), one(27)] }),
+    { list, bean, grinderId } = readGrinds('https://x/' + link);
+  assert.deepEqual([bean, grinderId, list.length, list[1].grind, list[0].um, list[0].curve], ['K7', 'c40', 2, 27, a.um, a.curve]);
+  assert.notEqual(list[0].id, list[1].id);
+  assert.equal(readGrinds(link).list[0].id, list[0].id);
+  assert.deepEqual([readGrinds('#grind'), readGrinds(link.slice(0, -30))], [null, false]);
+  const beans = [{ id: 'a', name: '우일라 k-7', done: true }, { id: 'b', name: 'K7 워시드' }, { id: 'c', name: '다른 것' }]; // prettier-ignore
+  assert.deepEqual([beanCalled({ beans }, 'k7').id, beanCalled({ beans }, '없음'), beanCalled({ beans }, '')], ['b', null, null]);
 });
 ok('한 알씩의 평균으로 적은 기록은 곡선에서 다시 셈하고, 손으로 적은 것은 견주지 않는다', () => {
   const a = average(Array.from({ length: 300 }, (_, i) => 500 + 4 * i)),
