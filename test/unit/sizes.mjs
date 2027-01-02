@@ -1,9 +1,10 @@
 // 그라인더마다 눈금과 입자 크기: 모으기, 어림하기, 핸드드립의 시작값과 다음 잔에 쓰기
 import assert from 'node:assert/strict';
-import { beansAt, dialFor, dials, evened, goodSize, sizeAt, usual } from '../../js/sizes.js';
+import { dialFor, dials, evened, goodSize, roasts, sizeAt, usual } from '../../js/sizes.js';
 import { clickTo, firstOf, leanOf, recipeFor, startOf, swap } from '../../js/drip.js';
 import { nextCup } from '../../js/next.js';
 import { keep, retag } from '../../js/grind.js';
+import { STEPS } from '../../js/speck.js';
 import { ok } from './common.mjs';
 
 const near = (a, b, by) => assert.ok(Math.abs(a / b - 1) <= by, `${a} ≠ ${b}`),
@@ -83,10 +84,30 @@ ok('원두마다 다르게 갈리는 만큼 시작값과 레시피의 눈금을 
   assert.deepEqual([leanOf(d, { ...startOf(b), grind: 26 }), leanOf(d, { ...startOf(z), grind: 26 })], [1, -1]);
   assert.equal(firstOf(d, b, {}).su.grind, evened(d, 'c40', startOf(b).grind, 1, 'b'));
   assert.ok(recipeFor(d, startOf(b), 'devil').grind < recipeFor({ ...d, grinds: [] }, startOf(b), 'devil').grind);
-  assert.deepEqual(beansAt(d, 'c40', 26).map(x => [x.id, x.n]), [['a', 6], ['b', 6], ['z', 6]]); // prettier-ignore
   // 한 장만 잰 원두는 조금만 믿는다
   d.grinds = [...lot('a', 1080), ...lot('b', 1180, 1)];
   assert.ok(sizeAt(d, 'c40', 26, 1, 'b').um < 1160);
+});
+ok('한 눈금에서 배전도마다의 평균과 분포', () => {
+  const d = base(),
+    lump = at => STEPS.map((_, i) => (Math.abs(i - at) < 2 ? 100 : 0)),
+    shot = (id, um, level, at) => one(id, 'c40', 24, um, { beanId: '', level, lo: um - 200, hi: um + 200, curve: at && lump(at) });
+  d.grinds = [
+    shot('1', 1000, '중배전', 18),
+    shot('2', 1100, '중배전', 20),
+    shot('3', 1200, '약배전', 22),
+    shot('4', 900, '', 0),
+    one('5', 'c40', 27, 1300),
+  ];
+  const l = roasts(d, 'c40', 24);
+  assert.deepEqual(l.map(x => [x.name, x.um, x.lo, x.n]), [['약배전', 1200, 1000, 1], ['중배전', 1050, 850, 2], ['', 900, null, 1]]); // prettier-ignore
+  for (const x of l.slice(0, 2))
+    near(
+      x.curve.reduce((s, v) => s + v, 0),
+      1,
+      1e-9,
+    );
+  assert.equal(l[2].curve, null);
 });
 ok('같은 가루를 여러 장 찍은 것은 한 번 갈아 본 것으로 친다', () => {
   const d = base(),

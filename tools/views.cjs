@@ -124,6 +124,12 @@ const day = 864e5,
       },
     ];
   },
+  // 그 크기 둘레로 퍼진 분포
+  bell = um => ({
+    lo: Math.round(um * 0.66),
+    hi: Math.round(um * 1.55),
+    curve: Array.from({ length: 33 }, (_, i) => Math.round(100 * Math.exp(-0.5 * ((i - 6.4 * Math.log2((um * 0.75) / 100)) / 2.9) ** 2))),
+  }),
   // 분쇄도 탭에서 여러 번 쟀다
   ground = d => {
     const [x] = d.grinds;
@@ -147,6 +153,7 @@ const day = 864e5,
       grinderId,
       grind,
       um,
+      ...bell(um),
     }));
   },
   // 원두마다 달리 갈렸다
@@ -164,6 +171,7 @@ const day = 864e5,
           level: d.beans.find(b => b.id === id).level,
           at: x.at - (i + 2) * day,
           um: (j ? 985 : 1205) + i * 6,
+          ...bell((j ? 985 : 1205) + i * 6),
         });
   },
   // 가루를 재어 둔 원두로 처음 내린다. on: 재기 전의 분쇄도 그대로
@@ -274,7 +282,9 @@ module.exports = {
   grindnone: ['#grind', d => (d.grinds = [])],
   grindlist: ['#grind', ground],
   grindbeans: ['#grind', sorted],
-  grindone: ['#grind', ground, '[data-act=grind-see] >> nth=0'],
+  grindrecs: ['#grind', sorted, '[data-act=grind-list]'],
+  grindhow: ['#grind', ground, '[data-act=grind-how]'],
+  grindone: ['#grind', ground, '[data-act=grind-list]', '[data-act=grind-see] >> nth=0'],
   grindempty: ['#grind', d => (ground(d), (d.grinds = d.grinds.filter(x => x.grinderId === 'c40'))), '[data-act=grind-of][data-id=domus]'],
   dripplansize: ['#dripplan', ground],
   dripshotsize: ['#dripshot/d2', ground],

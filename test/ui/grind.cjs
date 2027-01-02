@@ -133,25 +133,34 @@ module.exports = async () => {
     is('저장', await db(p, 'd.grinds.filter(x=>!x.example).map(x=>[x.grinderId,x.grind,x.um])'), [['domus', 21.2, v]]);
     is('사진은 저장하지 않는다', (await db(p, 'JSON.stringify(d.grinds).length')) < 1200, true);
     await p.reload();
-    await p.waitForSelector('.sizes');
+    await p.waitForSelector('.kinds');
     is(
       '다시 열면 그라인더마다 모아서',
       [
         await p.getAttribute('[data-act=grind-of][data-id=domus]', 'aria-pressed'),
-        parseInt(await text(p, '.size>b')),
-        await p.locator('[data-act=grind-see]').count(),
+        parseInt(await text(p, '.kinds dd b')),
+        await text(p, '[data-act=grind-list]'),
+        await p.locator('#view-grind .photo circle').count(),
       ],
-      ['true', v, 1],
+      ['true', v, '잰 기록 1장', 1],
     );
     await p.tap('[data-act=grind-of][data-id=c40]');
     is('재지 않은 그라인더', await text(p, '.oops h3'), '아직 잰 기록이 없어요');
     await p.tap('[data-act=grind-of][data-id=domus]');
+    await p.tap('[data-act=grind-list]');
     await p.tap('[data-act=grind-see]');
+    await closed(p);
     await p.tap('[data-act=grind-del]');
     is('지우면 다시 예시', await db(p, 'd.grinds.map(x=>x.id)'), ['ex-grind']);
     await p.tap('#toast button');
     await p.tap('[data-act=grind-all]');
-    is('되돌리기', await p.locator('[data-act=grind-see]').count(), 1);
+    is('되돌리기', await text(p, '[data-act=grind-list]'), '잰 기록 1장');
+    // 재는 단추들은 창 하나에 모여 있다
+    await p.tap('[data-act=grind-how]');
+    await p.tap('#dlg [data-act=grind-board]');
+    await p.waitForSelector('.board svg');
+    await shut(p);
+    await show(p, 'grind');
     await p.close();
   };
   // 주소로 받은 기록: 원두를 찾아 놓고, 한 번만 들어가고, 되돌릴 수 있다
@@ -377,28 +386,23 @@ module.exports = async () => {
     await p.waitForSelector('[data-act=grind-open]');
     is('눈금마다 하나씩', await p.locator('[data-act=grind-open]').count(), 2);
     await p.tap('[data-act=grind-open][data-g="28"]');
-    is('고른 눈금', Math.abs(parseInt(await text(p, '.size>b')) / ums[2] - 1) < 0.07, true);
-    // 펼친 것을 다시 누르면 접히고, 한 번 더 누르면 펴진다
-    const unfolded = async () => [await p.locator('[data-act=grind-open]').count(), await p.locator('.sizes ul [data-act=grind-see]').count()];
-    is('고르면 펼친다', await unfolded(), [2, 1]);
+    is('고른 눈금', Math.abs(parseInt(await text(p, '.kinds dd b')) / ums[2] - 1) < 0.07, true);
     is('코만단테는 클릭', await text(p, '[data-act=grind-open][data-g="28"] b'), '28클릭');
-    await p.tap('[data-act=grind-open][data-g="28"]');
-    is('다시 누르면 접힌다', await unfolded(), [2, 0]);
     await p.tap('#nav-gear');
     await show(p, 'gear');
     await p.tap('#nav-grind');
-    is('떠났다 와도 접힌 채', await unfolded(), [2, 0]);
-    await p.tap('[data-act=grind-open][data-g="28"]');
-    is('한 번 더 누르면 펴진다', await unfolded(), [2, 1]);
+    is('떠났다 와도 고른 눈금', await p.getAttribute('[data-act=grind-open][data-g="28"]', 'aria-pressed'), 'true');
     // 잰 뒤에 원두를 정한다
     const beanOf = () => db(p, '(d.grinds.find(x=>x.grind===28&&!x.example)||{}).beanId'),
       was = await beanOf(),
       to = await db(p, `d.beans.find(b=>b.id!=='${was}').id`);
+    await p.tap('[data-act=grind-list]');
     await p.selectOption('#g-owner', to);
     is('원두를 바꾼다', await beanOf(), to);
-    is('바꿔도 펼친 채', await unfolded(), [2, 1]);
+    is('창은 그대로', [await p.inputValue('#g-owner'), await p.locator('#dlg [data-act=grind-see]').count()], [to, 1]);
     await p.tap('#toast button');
-    is('원두 되돌리기', await beanOf(), was);
+    is('원두 되돌리기', [await beanOf(), await p.inputValue('#g-owner')], [was, was]);
+    await shut(p);
     // 잰 크기가 내리는 법에 보인다
     await p.goto(url + '#dripplan');
     await p.waitForFunction(() => /^약 \d+0μm$/.test(document.getElementById('d-um').textContent));

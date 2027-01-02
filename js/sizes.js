@@ -1,6 +1,7 @@
 // 그라인더마다 눈금과 입자 크기의 관계. 사진으로 잰 기록을 모아 다음 잔의 분쇄도를 고르는 데 쓴다. 화면을 모르는 순수한 계산.
 // 크기는 눈금의 거듭제곱을 따른다고 보고(ln 크기 = a + b·ln 눈금 + c·배전도 + 그 원두만의 차이) 잰 것에 맞춘다. 기록이 적을 때는 b와 c를 흔한 값 가까이에 두고, 쌓일수록 잰 것을 따른다
 import { LEVELS } from './fit.js';
+import { heft } from './speck.js';
 
 const RISE = { c40: 1, domus: 0.7 }, // 눈금이 1% 커질 때 크기가 몇 % 커지는지의 첫 어림
   LOOSE = 0.35, // 그 어림을 얼마나 못 믿는지
@@ -61,6 +62,32 @@ export function dials(db, grinderId) {
         levels = LEVELS.map((name, i) => [name, mine.filter(p => p.level === i)]).filter(x => x[1].length);
       return { grinderId, grind, ...pool(mine), ids: mine.map(p => p.id).filter(Boolean), levels: levels.map(([name, x]) => ({ name, ...pool(x) })) };
     });
+}
+// 한 눈금에서 배전도마다 얼마나 굵고 어떻게 퍼졌는지. 옅게 볶은 것부터, 배전도를 모르는 것(name이 빈 글자)은 끝에.
+// curve: 크기의 칸(STEPS)마다 든 무게의 몫을 사진끼리 평균한 것. 더하면 1이라 배전도끼리 견줄 수 있다. 크기를 손으로만 적었으면 null
+export function roasts(db, grinderId, grind) {
+  const l = points(db).filter(p => p.grinderId === grinderId && p.grind === grind);
+  return [...LEVELS.keys(), null]
+    .map(level => {
+      const mine = l.filter(p => p.level === level),
+        shots = mine.map(p => p.id && by(db.grinds, p.id)).filter(x => x && x.curve && x.curve.some(v => v > 0)),
+        part = shots.map(x => {
+          const h = heft(x.curve),
+            all = h.reduce((s, v) => s + v, 0);
+          return h.map(v => v / all);
+        }),
+        mid = k => (shots.length ? Math.round(avg(shots.map(x => x[k]))) : null);
+      return mine.length
+        ? {
+            name: LEVELS[level] || '',
+            ...pool(mine),
+            lo: mid('lo'),
+            hi: mid('hi'),
+            curve: part.length ? part[0].map((_, i) => avg(part.map(c => c[i]))) : null,
+          }
+        : null;
+    })
+    .filter(Boolean);
 }
 
 // 연립방정식의 역행렬
@@ -143,18 +170,6 @@ export function evened(db, grinderId, grind, level, beanId) {
   for (let k = 1; k <= 4; k++)
     for (const g of [grind - k * unitOf(db, grinderId), grind + k * unitOf(db, grinderId)]) if (off(g) < off(best)) best = g;
   return Math.round(best * 100) / 100;
-}
-// 이 그라인더로 재어 본 원두들을 같은 눈금으로 갈았을 때. 옅게 볶은 것부터. same: 여느 원두와 같은 크기가 나오는 눈금
-export function beansAt(db, grinderId, grind) {
-  const l = points(db).filter(p => p.grinderId === grinderId && by(db.beans, p.beanId));
-  return [...new Set(l.map(p => p.beanId))]
-    .map(id => {
-      const level = step(by(db.beans, id)),
-        s = sizeAt(db, grinderId, grind, level, id);
-      return s && { id, level, um: s.um, n: l.filter(p => p.beanId === id).length, same: evened(db, grinderId, grind, level, id) };
-    })
-    .filter(Boolean)
-    .sort((a, b) => (a.level ?? 9) - (b.level ?? 9) || a.um - b.um);
 }
 // 그 잔의 가루 크기. 재지 않았으면 눈금에서 어림한다
 export const umOf = (db, s) =>
